@@ -22,7 +22,7 @@ This branch adds an independent mobile dashboard beside the existing desktop UI.
 
 ## Start (Windows PowerShell)
 
-1. Keep H3-tela Studio running normally. Its local API is expected at `http://127.0.0.1:8770` by default.
+1. Keep H3-tela Studio running normally. The launcher reads `webui_port` from `webui/data/settings.json` (default `8770`) and checks that configured local API port.
 2. Copy the `webui` folder from this branch into the same relative location in the program directory, preserving the existing desktop files.
 3. Open PowerShell and run:
 
@@ -30,7 +30,7 @@ This branch adds an independent mobile dashboard beside the existing desktop UI.
    powershell -NoProfile -ExecutionPolicy Bypass -File ".\webui\start_mobile_studio.ps1"
    ```
 
-   The launcher uses the bundled interpreter at `<program directory>\python\python.exe` (the same runtime path documented by the project's MCP setup). It checks that the local H3-tela API is already responding, lists the computer's IPv4 addresses, verifies the selected address belongs to this PC, and asks for explicit confirmation before binding. It then generates a random 256-bit bearer token and starts the gateway.
+   The launcher uses the bundled interpreter at `<program directory>\python\python.exe` (the same runtime path documented by the project's MCP setup). It reads the configured WebUI port, checks that the local H3-tela API is already responding, lists the computer's IPv4 addresses, verifies the selected address belongs to this PC, and asks for explicit confirmation before binding. It then generates a random 256-bit bearer token and starts the gateway.
 
 4. On the phone, connect WireGuard, open the URL printed by the launcher, and enter the one-time token shown in the PowerShell window.
 
