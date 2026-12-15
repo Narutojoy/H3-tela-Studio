@@ -1,0 +1,52 @@
+name: Mobile Studio source checks
+
+on:
+  push:
+    branches:
+      - mobile-studio-mvp
+    paths:
+      - "webui/mobile_server.py"
+      - "webui/mobile/**"
+      - "webui/start_mobile_studio.ps1"
+      - ".github/workflows/mobile-studio-check.yml"
+  pull_request:
+    paths:
+      - "webui/mobile_server.py"
+      - "webui/mobile/**"
+      - "webui/start_mobile_studio.ps1"
+      - ".github/workflows/mobile-studio-check.yml"
+
+jobs:
+  python-and-javascript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Compile mobile gateway
+        run: python -m py_compile webui/mobile_server.py
+      - name: Check mobile JavaScript syntax
+        run: node --check webui/mobile/app.js
+
+  powershell-parse:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse Windows launcher
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path "webui/start_mobile_studio.ps1"),
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
