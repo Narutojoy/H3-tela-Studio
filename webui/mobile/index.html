@@ -70,6 +70,13 @@
       </section>
 
       <section class="panel">
+        <div class="section-heading compact"><h2>上传素材</h2><span class="muted-text">单个文件最大 256 MB</span></div>
+        <input id="upload-files" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.bmp,.mp4,.mov,.webm,.mkv,.avi,.m4v,.wav,.mp3,.flac,.m4a,.ogg,.aac">
+        <button id="upload-start" class="primary">上传到素材库</button>
+        <p id="upload-status" class="muted-text" role="status">支持图片、视频和音频文件。</p>
+      </section>
+
+      <section class="panel">
         <div class="section-heading compact"><h2>最近素材</h2><span id="input-count" class="muted-text"></span></div>
         <div id="inputs" class="simple-list"><p class="muted-text">尚未读取</p></div>
       </section>
