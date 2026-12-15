@@ -228,6 +228,7 @@ class MobileGatewayTests(unittest.TestCase):
                 "status": {"tela": {"state": "ready", "caps": {"cn": True, "lup": True, "ups": True, "dial": True, "audio_win": True}, "new": True}},
                 "inputs": {"items": [{"kind": "video", "path": str(video_path), "name": "motion.mp4",
                                       "meta": {"duration": 12.5}}]},
+                "refmods": {"refmods": [{"name": "hero", "kb": 512}]},
             }
             handler = types.SimpleNamespace(
                 path="/m/api/options",
@@ -255,6 +256,9 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertEqual([x["id"] for x in result["upscalers"]], ["relayvsr"])
             self.assertTrue(result["supports_dial"])
             self.assertTrue(result["supports_audio_window"])
+            self.assertTrue(result["supports_refmods"])
+            self.assertEqual(result["refmods"][0]["name"], "hero")
+            self.assertNotIn("dir", result)
             self.assertEqual(result["dials"][0]["id"], "dials/cinematic.safetensors")
 
     def test_mobile_t2v_job_sends_allowlisted_latent_split_second_pass(self):
@@ -398,6 +402,58 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual(captured["payload"]["extras"]["dials"], [
                 {"file": "dials/cinematic.safetensors", "strength": -0.5, "hold": True}
+            ])
+
+    def test_mobile_reference_video_job_sends_existing_refmod(self):
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as folder:
+            model = Path(folder) / "ref2va_pruned_int8.safetensors"
+            video = Path(folder) / "guide.mp4"
+            model.write_bytes(b"model")
+            video.write_bytes(b"video")
+            body = json.dumps({
+                "mode": "ref", "prompt": "replace the actor",
+                "model_id": "H3/ref2va_pruned_int8.safetensors",
+                "seconds": 4, "size": "640x1152", "steps": 6, "seed": 42,
+                "reference_video_id": video.name, "clip_start": 0, "clip_end": 4,
+                "audio_mode": "generate",
+                "refmods": [{"name": "hero", "strength": 0.8, "copies": 2}],
+            }).encode()
+            payloads = {
+                "config": {"checkpoints": [{
+                    "rel": "H3/ref2va_pruned_int8.safetensors", "name": model.name,
+                    "bad": False, "path": str(model),
+                }], "loras": [], "loras_more": []},
+                "status": {"tela": {"state": "ready", "new": True}},
+                "inputs": {"items": [{"kind": "video", "path": str(video),
+                                      "meta": {"duration": 6}}]},
+                "refmods": {"refmods": [{"name": "hero", "kb": 512}]},
+            }
+            captured = {}
+            class FakeResponse:
+                status = 200
+                def read(self, _limit):
+                    return b'{"ok":true,"id":"0123456789abcdef0123456789abcdef"}'
+            class FakeConnection:
+                def __init__(self, host, port, timeout=15): pass
+                def request(self, method, path, body, headers):
+                    captured["payload"] = json.loads(body.decode("utf-8"))
+                def getresponse(self): return FakeResponse()
+                def close(self): pass
+            handler = types.SimpleNamespace(
+                headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+                rfile=io.BytesIO(body),
+                server=types.SimpleNamespace(upstream="http://127.0.0.1:8770"),
+                upstream_json=lambda key: payloads[key],
+                send_json=lambda value, status=200, extra_headers=(): (status, value),
+            )
+            with patch.object(mobile_server.http.client, "HTTPConnection", FakeConnection):
+                status, result = mobile_server.MobileHandler.submit_text_video(handler)
+            self.assertEqual(status, 200)
+            self.assertEqual(captured["payload"]["refmods"], [
+                {"name": "hero", "strength": 0.8, "copies": 2}
             ])
 
     def test_mobile_reference_video_job_sends_original_audio_window(self):
