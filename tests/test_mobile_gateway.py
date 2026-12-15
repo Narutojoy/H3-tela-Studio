@@ -294,6 +294,7 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertEqual(captured["path"], "/api/jobs")
             payload = captured["payload"]
             self.assertEqual(payload["tab"], "ref")
+            self.assertTrue(payload["expand"])
             self.assertEqual(payload["request"]["refs"], [video.name])
             self.assertEqual(payload["request"]["audio"], "forced")
             self.assertEqual(payload["profile"]["loras"], [
