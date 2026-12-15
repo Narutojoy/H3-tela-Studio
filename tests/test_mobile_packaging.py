@@ -80,6 +80,10 @@ class MobilePackagingTests(unittest.TestCase):
         self.assertIn("if (hasMeta) wrapper.append(label);", app)
         self.assertIn('data-tab-panel="create"', html)
         self.assertIn('data-tab-panel="assets"', html)
+        self.assertIn('data-tab-panel="enhance"', html)
+        self.assertIn('data-tab-panel="params"', html)
+        self.assertIn('data-tab-panel="tasks"', html)
+        self.assertEqual(html.count('data-tab="'), 5)
         self.assertIn('class="mobile-tabbar"', html)
 
     def test_mobile_allowlist_does_not_open_arbitrary_webui_files(self):
