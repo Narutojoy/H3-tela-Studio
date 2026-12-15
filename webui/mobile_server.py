@@ -556,6 +556,32 @@ class MobileHandler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 return self.send_json({"ok": False, "error": str(exc)}, 400)
 
+            raw_looks = body.get("looks", [])
+            if not isinstance(raw_looks, list) or len(raw_looks) not in (0, len(person_ids)) or len(raw_looks) > 12:
+                return self.send_json({"ok": False, "error": "每张参考图都必须对应一个外观 / 环境描述项"}, 400)
+            look_fields = {"who", "hair", "hairColor", "top", "bottom", "acc", "other",
+                           "place", "time", "weather", "light", "mood", "envOther", "scene"}
+            mobile_looks = []
+            for index, item in enumerate(raw_looks):
+                if item is None:
+                    mobile_looks.append(None)
+                    continue
+                if not isinstance(item, dict) or set(item) - look_fields:
+                    return self.send_json({"ok": False, "error": "参考图描述包含不支持的字段"}, 400)
+                clean = {}
+                for key, value in item.items():
+                    if key == "scene":
+                        if not isinstance(value, bool):
+                            return self.send_json({"ok": False, "error": "场景图标记必须为布尔值"}, 400)
+                        if index == 0 and value:
+                            return self.send_json({"ok": False, "error": "第一张参考图固定作为人物图，不能标记为场景图"}, 400)
+                        clean[key] = value
+                    else:
+                        if not isinstance(value, str) or len(value) > 80:
+                            return self.send_json({"ok": False, "error": "参考图描述每项不能超过 80 个字符"}, 400)
+                        clean[key] = re.sub(r"[<>\\r\\n（）()]+", " ", value).strip()
+                mobile_looks.append(clean or None)
+
             additional_video_ids = body.get("additional_video_ids", [])
             if not isinstance(additional_video_ids, list) or len(additional_video_ids) > 3:
                 return self.send_json({"ok": False, "error": "附加参考视频最多选择 3 段"}, 400)
