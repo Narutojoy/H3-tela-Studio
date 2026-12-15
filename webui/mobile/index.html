@@ -41,8 +41,12 @@
       </div>
       <section class="panel">
         <div class="section-heading compact"><h2>生成任务</h2><span class="muted-text">T2V · 首尾帧 · 参考视频</span></div>
-        <label for="job-mode">生成模式</label>
-        <select id="job-mode"><option value="t2v">文本转视频（T2V）</option><option value="fl">首尾帧图生视频（I2V）</option><option value="ref">参考视频生成（动作/镜头参考）</option></select>
+        <div class="mode-switch" role="group" aria-label="生成模式">
+          <button type="button" class="mode-card active" data-mode="t2v" aria-pressed="true"><strong>文生视频</strong><small>文字描述直接生成</small></button>
+          <button type="button" class="mode-card" data-mode="fl" aria-pressed="false"><strong>首尾帧</strong><small>用图片控制画面起止</small></button>
+          <button type="button" class="mode-card" data-mode="ref" aria-pressed="false"><strong>参考生视频</strong><small>参考动作与镜头</small></button>
+        </div>
+        <select id="job-mode" class="visually-hidden" aria-hidden="true" tabindex="-1"><option value="t2v">文本转视频（T2V）</option><option value="fl">首尾帧图生视频（I2V）</option><option value="ref">参考视频生成（动作/镜头参考）</option></select>
         <div id="job-frame-assets" hidden>
           <label for="job-first-frame">首帧图片（必选）</label>
           <select id="job-first-frame"><option value="">读取素材库中…</option></select>
@@ -54,7 +58,9 @@
           <select id="job-ref-preset"><option value="default">标准参考视频</option><option value="remake">Viggle Remake（6 步 / CFG 1）</option></select>
           <p class="muted-text">Remake 会自动将参考视频排在人物图之前，并使用桌面端同款 Sigma 和参数。需要主参考视频，以及至少一张人物图或一个 RefMod。</p>
           <label for="job-reference-video">参考视频（必选）</label>
-          <select id="job-reference-video"><option value="">读取素材库中…</option></select>
+          <div class="asset-picker-heading"><span>参考视频素材</span><button id="job-assets-refresh" type="button" class="text-button">刷新素材</button></div>
+          <select id="job-reference-video"><option value="">正在读取素材库…</option></select>
+          <p id="job-video-status" class="field-status" role="status">正在读取视频素材列表…</p>
           <div class="job-grid">
             <div><label for="job-clip-start">截取开始（秒）</label><input id="job-clip-start" type="number" min="0" step="0.1" value="0"></div>
             <div><label for="job-clip-end">截取结束（秒）</label><input id="job-clip-end" type="number" min="1" step="0.1" value="6"></div>
@@ -139,6 +145,9 @@
           <p class="muted-text">自动修脸和人脸模糊只适用于普通参考视频生成；局部重绘时会禁用。两项都会增加处理时间。</p>
           <p class="muted-text">参考视频截取区间必须在 1–15 秒内。人物参考图用于身份/外观参考。</p>
         </div>
+        </section>
+        <section class="form-group enhancement-group">
+          <div class="group-heading"><span class="group-kicker">02 / ENHANCE</span><h3>画面增强与控制</h3><p>按需开启，未使用的功能保持收起。</p></div>
           <details class="advanced-options">
             <summary>ControlNet 结构控制</summary>
             <label class="inline-check"><input id="job-controlnet-enabled" type="checkbox"> 启用 ControlNet（额外占用显存）</label>
@@ -164,7 +173,8 @@
           <label class="inline-check"><input id="job-latent-enabled" type="checkbox"> 启用 latent 二采（先小图采样，再放大 latent 继续采样）</label>
           <div id="job-latent-controls" hidden>
             <label for="job-latent-model">latent 放大模型</label>
-            <select id="job-latent-model"><option value="">读取模型列表中…</option></select>
+            <select id="job-latent-model"><option value="">正在读取模型列表…</option></select>
+            <p id="job-latent-status" class="field-status" role="status">正在检查 Tela 内核能力和 latent 模型…</p>
             <div class="job-grid">
               <div><label for="job-latent-scale">放大倍数（1–4）</label><input id="job-latent-scale" type="number" min="1" max="4" step="0.05" value="1.5"></div>
               <div><label for="job-latent-mode">二采方式</label><select id="job-latent-mode"><option value="split">分段续采（推荐）</option><option value="refine">整片重采</option><option value="up">只放大，不二采</option></select></div>
@@ -210,7 +220,10 @@
           <div id="job-dials-list" class="asset-check-list"><p class="muted-text">读取 Dial 模型中…</p></div>
           <p class="muted-text">最多选择 8 个；需要 Tela 支持 Dial 的新内核。</p>
         </details>
-        <label for="job-prompt">提示词</label>
+        </section>
+        <section class="form-group prompt-group">
+          <div class="group-heading"><span class="group-kicker">03 / PROMPT & MODEL</span><h3>提示词与模型</h3><p>描述画面内容，选择 H3 主模型及 LoRA。</p></div>
+        <label for="job-prompt">
         <textarea id="job-prompt" rows="5" maxlength="8000" placeholder="描述你希望生成的视频画面、动作和镜头。"></textarea>
         <label for="job-model">主模型</label>
         <select id="job-model"><option value="">读取模型列表中…</option></select>
@@ -254,6 +267,9 @@
           </select>
           <p class="muted-text">分窗口重叠固定为 39 帧；窗口长度超过设定值时，Tela 会按分窗口规则处理 CFG。</p>
         </details>
+        </section>
+        <section class="form-group output-group">
+          <div class="group-heading"><span class="group-kicker">04 / OUTPUT</span><h3>输出参数</h3><p>确认画幅、时长与采样步数。</p></div>
         <div class="job-grid">
           <div><label for="job-size">分辨率</label><select id="job-size"><option value="640x1152">640 × 1152（竖屏）</option><option value="1152x640">1152 × 640（横屏）</option><option value="640x640">640 × 640（方形）</option><option value="832x480">832 × 480（横屏）</option><option value="480x832">480 × 832（竖屏）</option></select></div>
           <div id="job-seconds-wrap"><label for="job-seconds">时长（秒）</label><input id="job-seconds" type="number" min="1" max="15" step="1" value="6"></div>
@@ -262,6 +278,7 @@
         </div>
         <button id="job-submit" class="primary" disabled>提交生成任务</button>
         <p id="job-status" class="muted-text" role="status">连接后读取可用模型。提交前会再次检查 Tela 是否就绪。</p>
+        </section>
       </section>
 
       <div class="cards">
