@@ -51,7 +51,7 @@ class MobilePackagingTests(unittest.TestCase):
         self.assertIn("-RemoteAddress $remoteSpec", launcher)
         self.assertIn("-InterfaceAlias $localMatch.InterfaceAlias", launcher)
         self.assertIn("Remove-NetFirewallRule", launcher)
-        self.assertEqual(launcher.count("$remoteSpec ="), 1)
+        self.assertEqual(launcher.count('$remoteSpec = (Read-Host'), 1)
         self.assertEqual(launcher.count("exit $exitCode"), 1)
 
     def test_mobile_allowlist_does_not_open_arbitrary_webui_files(self):
