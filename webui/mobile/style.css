@@ -952,3 +952,6 @@ input, textarea, select, .refmod-create > input, .refmod-create > select,
 .video-frame-controls { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
 .video-frame-controls button { min-height:38px; padding:6px; }
 .video-preview-controls > p { margin:6px 0 0; font-size:11px; }
+
+.video-mark-controls { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
+.video-mark-controls button { min-height:40px; padding:6px; }
