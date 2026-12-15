@@ -148,11 +148,11 @@ class MobileGatewayTests(unittest.TestCase):
     def test_mobile_i2v_requires_a_first_frame(self):
         import tempfile
         with tempfile.NamedTemporaryFile(suffix=".safetensors") as model:
-            body = json.dumps({"mode": "fl", "prompt": "test", "model_id": "H3/model.safetensors",
+            body = json.dumps({"mode": "fl", "prompt": "test", "model_id": "H3/fl2va_pruned_int8.safetensors",
                                "seconds": 5, "size": "640x1152"}).encode()
             payloads = {
-                "config": {"checkpoints": [{"rel": "H3/model.safetensors", "bad": False,
-                                            "path": model.name, "name": "model.safetensors"}]},
+                "config": {"checkpoints": [{"rel": "H3/fl2va_pruned_int8.safetensors", "bad": False,
+                                            "path": model.name, "name": "fl2va_pruned_int8.safetensors"}]},
                 "status": {"tela": {"state": "ready"}},
             }
             handler = types.SimpleNamespace(
