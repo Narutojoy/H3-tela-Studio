@@ -134,6 +134,26 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertEqual(status, 400)
             self.assertIn("首帧", result["error"])
 
+    def test_mobile_options_exposes_lora_ids_without_paths(self):
+        payloads = {
+            "config": {"checkpoints": [], "loras": [
+                {"file": "h3/style.safetensors", "name": "style", "mb": 42}
+            ], "loras_more": []},
+            "status": {"tela": {"state": "ready"}},
+            "inputs": {"items": []},
+        }
+        handler = types.SimpleNamespace(
+            path="/m/api/options",
+            headers={"Authorization": "Bearer " + "b" * 32},
+            server=types.SimpleNamespace(mobile_token="b" * 32),
+            upstream_json=lambda key: payloads[key],
+            send_json=lambda value, status=200, extra_headers=(): (status, value),
+        )
+        status, result = mobile_server.MobileHandler.do_GET(handler)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["loras"][0]["id"], "h3/style.safetensors")
+        self.assertNotIn("path", result["loras"][0])
+
     def test_upload_signature_checks_extension_and_content(self):
         self.assertTrue(mobile_server.valid_upload_signature(".png", b"\x89PNG\r\n\x1a\nrest"))
         self.assertTrue(mobile_server.valid_upload_signature(".mp4", b"0000ftypisom"))
