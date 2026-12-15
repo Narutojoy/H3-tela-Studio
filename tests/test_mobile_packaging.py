@@ -45,7 +45,7 @@ class MobilePackagingTests(unittest.TestCase):
             self.assertTrue((destination / "mobile" / "ux-refine.js").is_file())
             self.assertTrue((destination / "mobile" / "manifest.webmanifest").is_file())
             self.assertTrue((destination / "mobile" / "sw.js").is_file())
-            self.assertIn("h3tela-mobile-static-v9", (destination / "mobile" / "sw.js").read_text(encoding="utf-8"))
+            self.assertIn("h3tela-mobile-static-v10", (destination / "mobile" / "sw.js").read_text(encoding="utf-8"))
             self.assertTrue((destination / "mobile" / "icon.svg").is_file())
             self.assertFalse((destination / "start_mobile_studio.ps1").exists())
 
@@ -128,7 +128,8 @@ class MobilePackagingTests(unittest.TestCase):
         self.assertIn('preview.addEventListener("touchend"', app)
         self.assertIn('now - lastTouchAt < 350', app)
         self.assertIn('person-asset-label', app)
-        self.assertIn('.person-asset-option > .person-asset-label { display: none !important; }', css)
+        self.assertIn('.person-asset-option > .person-asset-label input[data-asset-group="person"] { display: none !important; }', css)
+        self.assertNotIn('.person-asset-option > .person-asset-label { display: none !important; }', css)
         self.assertIn('h3tela-mobile-job-preferences-v1', app)
         self.assertIn('function saveJobPreferences()', app)
         self.assertIn('function restoreJobPreferences()', app)
