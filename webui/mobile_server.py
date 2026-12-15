@@ -470,7 +470,10 @@ class MobileHandler(BaseHTTPRequestHandler):
                 for item in (config.get("checkpoints") or [])
                 if isinstance(item, dict) and item.get("rel")
             ]
-            inputs = self.upstream_json("inputs")
+            try:
+                inputs = self.upstream_json("inputs")
+            except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+                return self.send_json({"ok": False, "error": "无法读取素材库"}, 502)
             images = [
                 {"id": ntpath.basename(str(item.get("path") or "")),
                  "name": item.get("name") or ntpath.basename(str(item.get("path") or ""))}
