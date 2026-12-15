@@ -281,6 +281,36 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertIn("keyframe-until=0.9", request["options"])
             self.assertEqual(request["audio"], "forced")
 
+    def test_mobile_remake_requires_new_tela_engine(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            model_path = Path(folder) / "ref2va_pruned_int8.safetensors"
+            model_path.write_bytes(b"model")
+            body = json.dumps({
+                "mode": "ref", "preset": "remake", "prompt": "replace the person",
+                "model_id": "H3/ref2va_pruned_int8.safetensors",
+                "seconds": 4, "size": "640x1152", "steps": 6, "seed": 7,
+            }).encode()
+            payloads = {
+                "config": {"checkpoints": [{
+                    "rel": "H3/ref2va_pruned_int8.safetensors",
+                    "name": "ref2va_pruned_int8.safetensors",
+                    "bad": False, "path": str(model_path),
+                }], "loras": [], "loras_more": []},
+                "status": {"tela": {"state": "ready", "new": False}},
+            }
+            handler = types.SimpleNamespace(
+                headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+                rfile=io.BytesIO(body),
+                server=types.SimpleNamespace(upstream="http://127.0.0.1:8770"),
+                upstream_json=lambda key: payloads[key],
+                send_json=lambda value, status=200, extra_headers=(): (status, value),
+            )
+            status, result = mobile_server.MobileHandler.submit_text_video(handler)
+            self.assertEqual(status, 400)
+            self.assertIn("新版 Tela", result["error"])
+
     def test_mobile_job_rejects_client_supplied_paths(self):
         body = json.dumps({"prompt": "test", "model_id": "H3/model.safetensors",
                            "seconds": 5, "size": "640x1152", "checkpoint": "C:\\secret\\model.safetensors"}).encode()
@@ -429,6 +459,7 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertEqual(result["videos"][0]["duration"], 12.5)
             self.assertNotIn("path", result["videos"][0])
             self.assertTrue(result["supports_inpaint"])
+            self.assertTrue(result["supports_remake"])
             self.assertTrue(result["supports_controlnet"])
             self.assertEqual(result["controlnets"][0]["id"], "model_patches/fun_cn.safetensors")
             self.assertNotIn("path", result["controlnets"][0])
