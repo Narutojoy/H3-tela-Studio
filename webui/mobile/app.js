@@ -1,0 +1,154 @@
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const tokenKey = "h3tela-mobile-session-token";
+  let token = sessionStorage.getItem(tokenKey) || "";
+  let timer = null;
+
+  function text(el, value) { el.textContent = value == null || value === "" ? "—" : String(value); }
+  function metricLine(obj) {
+    if (!obj || !Object.keys(obj).length) return "暂时没有指标";
+    const preferred = ["name", "gpu", "util", "utilization", "mem_used", "mem_total", "memory_used", "memory_total", "temp", "temperature", "driver", "used", "total"];
+    const keys = preferred.filter(k => Object.prototype.hasOwnProperty.call(obj, k));
+    const chosen = (keys.length ? keys : Object.keys(obj)).slice(0, 4);
+    return chosen.map(k => {
+      const value = obj[k];
+      const label = ({name:"名称",gpu:"GPU",util:"占用",utilization:"利用率",mem_used:"显存已用",mem_total:"显存总量",memory_used:"内存已用",memory_total:"内存总量",temp:"温度",temperature:"温度",driver:"驱动",used:"已用",total:"总量"})[k] || k;
+      return label + " " + (typeof value === "number" ? Math.round(value * 10) / 10 : value);
+    }).join(" · ");
+  }
+  function addRow(parent, title, detail, tag) {
+    const row = document.createElement("div");
+    row.className = "list-row";
+    const main = document.createElement("div");
+    const strong = document.createElement("strong");
+    strong.textContent = title || "未命名";
+    const small = document.createElement("small");
+    small.textContent = detail || "";
+    main.append(strong, small);
+    row.append(main);
+    if (tag) {
+      const badge = document.createElement("span");
+      badge.className = "tag";
+      badge.textContent = tag;
+      row.append(badge);
+    }
+    parent.append(row);
+  }
+  function setConnection(state, label) {
+    $("connection").className = "pill " + state;
+    text($("connection"), label);
+  }
+  function dateText(value) {
+    if (!value) return "";
+    let date = typeof value === "number" ? new Date(value * 1000) : new Date(value);
+    return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+  }
+  function render(data) {
+    const tela = data.tela || {};
+    const gpu = data.gpu || {};
+    const current = data.current || {};
+    text($("tela-state"), tela.state || "未知");
+    text($("tela-detail"), tela.error || (tela.checkpoint ? "模型：" + tela.checkpoint : "引擎状态"));
+    text($("gpu-name"), gpu.name || gpu.gpu || gpu.model || "显卡状态");
+    text($("gpu-detail"), metricLine(gpu));
+    text($("job-stage"), current.stage || (current.id ? current.status : "空闲"));
+    text($("job-detail"), current.id ? [current.prompt, current.elapsed ? current.elapsed + " 秒" : ""].filter(Boolean).join(" · ") : "没有正在执行的任务");
+    text($("queue-count"), (data.queue || []).length);
+
+    const models = $("models");
+    models.replaceChildren();
+    const cps = (data.models && data.models.checkpoints) || [];
+    const loras = (data.models && data.models.loras) || [];
+    text($("model-count"), cps.length + " 个主模型 · " + loras.length + " 个 LoRA");
+    cps.slice(0, 8).forEach(m => addRow(models, m.name, [m.rel, m.gb ? m.gb + " GB" : ""].filter(Boolean).join(" · "), m.bad ? "异常" : "主模型"));
+    if (!cps.length) addRow(models, "没有扫描到主模型", "检查小肥猴模型目录", "");
+
+    const inputs = $("inputs");
+    inputs.replaceChildren();
+    const inputItems = data.inputs || [];
+    text($("input-count"), inputItems.length + " 项");
+    inputItems.slice(0, 8).forEach(item => addRow(inputs, item.name, dateText(item.created), item.kind));
+    if (!inputItems.length) addRow(inputs, "素材库暂无文件", "", "");
+
+    const history = $("history");
+    history.replaceChildren();
+    const historyItems = data.history || [];
+    text($("history-count"), historyItems.length + " 条");
+    historyItems.slice(0, 8).forEach(item => addRow(history, item.output_name || item.id, dateText(item.finished_at || item.created_at), item.status));
+    if (!historyItems.length) addRow(history, "暂无历史记录", "", "");
+
+    text($("updated"), "最近更新：" + new Date().toLocaleTimeString());
+    $("page-error").textContent = "";
+    setConnection("online", "已连接");
+  }
+  async function api(path) {
+    const response = await fetch(path, {
+      method: "GET",
+      headers: { "Authorization": "Bearer " + token, "Accept": "application/json" },
+      cache: "no-store"
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
+    return data;
+  }
+  async function refresh() {
+    try {
+      const data = await api("/m/api/overview");
+      render(data);
+    } catch (error) {
+      $("page-error").textContent = error.message || String(error);
+      setConnection("offline", "连接中断");
+    }
+  }
+  function startPolling() {
+    if (timer) clearInterval(timer);
+    timer = setInterval(refresh, 6000);
+  }
+  async function connect(value) {
+    token = value.trim();
+    if (!token) throw new Error("请先输入访问令牌。");
+    const response = await fetch("/m/api/health", {
+      headers: { "Authorization": "Bearer " + token },
+      cache: "no-store"
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.ok) throw new Error(result.error || "访问令牌不正确。");
+    sessionStorage.setItem(tokenKey, token);
+    $("login-panel").hidden = true;
+    $("dashboard").hidden = false;
+    setConnection("online", "已连接");
+    await refresh();
+    startPolling();
+  }
+  $("connect").addEventListener("click", async () => {
+    $("login-error").textContent = "";
+    $("connect").disabled = true;
+    try { await connect($("token").value); }
+    catch (error) { $("login-error").textContent = error.message || String(error); }
+    finally { $("connect").disabled = false; }
+  });
+  $("token").addEventListener("keydown", event => {
+    if (event.key === "Enter") $("connect").click();
+  });
+  $("refresh").addEventListener("click", refresh);
+  $("disconnect").addEventListener("click", () => {
+    if (timer) clearInterval(timer);
+    timer = null;
+    token = "";
+    sessionStorage.removeItem(tokenKey);
+    $("dashboard").hidden = true;
+    $("login-panel").hidden = false;
+    $("token").value = "";
+    $("page-error").textContent = "";
+    setConnection("muted", "未连接");
+  });
+  if (token) {
+    connect(token).catch(() => {
+      sessionStorage.removeItem(tokenKey);
+      token = "";
+      $("login-panel").hidden = false;
+      $("dashboard").hidden = true;
+      $("login-error").textContent = "上次会话已失效，请重新输入访问令牌。";
+    });
+  }
+})();
