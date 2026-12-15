@@ -223,8 +223,9 @@ class MobileGatewayTests(unittest.TestCase):
                 ], "latent_upscalers": [
                     {"file": "latent_upscale_models/minimax_h3_latent_upscaler_3d_bf16.safetensors",
                      "name": "H3 Latent Upscaler", "mb": 1800}
-                ], "upscalers": {"relayvsr-x2": True, "relayvsr-x4": False, "seedvr2": False}},
-                "status": {"tela": {"state": "ready", "caps": {"cn": True, "lup": True, "ups": True}, "new": True}},
+                ], "upscalers": {"relayvsr-x2": True, "relayvsr-x4": False, "seedvr2": False},
+                    "dials": [{"file": "dials/cinematic.safetensors", "name": "cinematic", "mb": 12}]},
+                "status": {"tela": {"state": "ready", "caps": {"cn": True, "lup": True, "ups": True, "dial": True}, "new": True}},
                 "inputs": {"items": [{"kind": "video", "path": str(video_path), "name": "motion.mp4",
                                       "meta": {"duration": 12.5}}]},
             }
@@ -252,6 +253,8 @@ class MobileGatewayTests(unittest.TestCase):
                              "latent_upscale_models/minimax_h3_latent_upscaler_3d_bf16.safetensors")
             self.assertTrue(result["supports_pixel_upscale"])
             self.assertEqual([x["id"] for x in result["upscalers"]], ["relayvsr"])
+            self.assertTrue(result["supports_dial"])
+            self.assertEqual(result["dials"][0]["id"], "dials/cinematic.safetensors")
 
     def test_mobile_t2v_job_sends_allowlisted_latent_split_second_pass(self):
         import tempfile
@@ -349,6 +352,52 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertEqual(captured["payload"]["extras"]["ups"], {
                 "name": "relayvsr", "detail": 0.8, "interval": 8,
             })
+
+    def test_mobile_t2v_job_sends_allowlisted_dial_strength_and_hold(self):
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as folder:
+            model = Path(folder) / "fl2va_pruned_int8.safetensors"
+            model.write_bytes(b"model")
+            body = json.dumps({
+                "mode": "t2v", "prompt": "a cinematic scene",
+                "model_id": "H3/fl2va_pruned_int8.safetensors",
+                "seconds": 6, "size": "640x1152", "steps": 6, "seed": 42,
+                "dials": [{"id": "dials/cinematic.safetensors", "strength": -0.5, "hold": True}],
+            }).encode()
+            payloads = {
+                "config": {"checkpoints": [{
+                    "rel": "H3/fl2va_pruned_int8.safetensors", "name": model.name,
+                    "bad": False, "path": str(model),
+                }], "loras": [], "loras_more": [],
+                    "dials": [{"file": "dials/cinematic.safetensors", "name": "cinematic"}]},
+                "status": {"tela": {"state": "ready", "caps": {"dial": True}}},
+            }
+            captured = {}
+            class FakeResponse:
+                status = 200
+                def read(self, _limit):
+                    return b'{"ok":true,"id":"0123456789abcdef0123456789abcdef"}'
+            class FakeConnection:
+                def __init__(self, host, port, timeout=15): pass
+                def request(self, method, path, body, headers):
+                    captured["payload"] = json.loads(body.decode("utf-8"))
+                def getresponse(self): return FakeResponse()
+                def close(self): pass
+            handler = types.SimpleNamespace(
+                headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+                rfile=io.BytesIO(body),
+                server=types.SimpleNamespace(upstream="http://127.0.0.1:8770"),
+                upstream_json=lambda key: payloads[key],
+                send_json=lambda value, status=200, extra_headers=(): (status, value),
+            )
+            with patch.object(mobile_server.http.client, "HTTPConnection", FakeConnection):
+                status, result = mobile_server.MobileHandler.submit_text_video(handler)
+            self.assertEqual(status, 200)
+            self.assertEqual(captured["payload"]["extras"]["dials"], [
+                {"file": "dials/cinematic.safetensors", "strength": -0.5, "hold": True}
+            ])
 
     def test_mobile_reference_video_job_sends_face_inpaint_without_video_ref(self):
         import tempfile
