@@ -44,13 +44,14 @@ Do not put the token in a URL, source file, screenshot, or chat. The token is he
 - The gateway uses HTTP inside the WireGuard tunnel. This first checkpoint is not yet a fully installable PWA; service-worker installation requires a trusted HTTPS origin.
 - The existing local H3-tela API has no authentication. It remains loopback-only and must never be exposed directly.
 - Authenticated POST routes are `/m/api/upload` and `/m/api/jobs`. Upload requires a bearer header (cookie-only requests are rejected), a declared content length, a 256 MB maximum, an allowlisted extension, and a matching file signature. It streams data to the loopback backend in chunks.
-- Mobile job submission accepts only strict T2V or first/last-frame I2V fields. The gateway resolves model IDs and optional LoRA IDs against the live model scan and image asset IDs against the current input index, rejects ambiguous/missing assets, unreadable models, and non-ready Tela state, computes H3's required 17k+5 frame count, and forwards only the validated payload. It does not accept browser-supplied paths, arbitrary refs, arbitrary tabs, or advanced desktop form fields. Reference-video workflows, cancellation, deletion, settings changes, and arbitrary file streaming remain unavailable. Video preview is limited to completed video entries in the existing history list; the upstream `/file` endpoint applies its own allowed-directory check.
+- Mobile job submission accepts only strict T2V or first/last-frame I2V fields. The gateway resolves model IDs and optional LoRA IDs against the live model scan and image asset IDs against the current input index, rejects ambiguous/missing assets, unreadable models, and non-ready Tela state, computes H3's required 17k+5 frame count, and forwards only the validated payload. It does not accept browser-supplied paths, arbitrary refs, arbitrary tabs, or advanced desktop form fields.
+- Mobile cancellation accepts only a 32-character job ID that is currently running or queued. The UI asks for confirmation; cancelling a running job stops the Tela process, so the next generation may need to reload the model. Disconnecting the browser does not cancel work. Deletion, settings changes, and arbitrary file streaming remain unavailable. Video preview is limited to completed video entries in the existing history list; the upstream `/file` endpoint applies its own allowed-directory check.
 
 ## Known follow-up work
 
 1. Test on the user's packaged Windows Python runtime and verify the actual local WebUI port.
 2. Extend generation beyond T2V and first/last-frame I2V: reference-video workflows, multiple LoRAs, and advanced H3 options.
-3. Add task cancellation with explicit confirmation; keep cancellation separate from browser disconnect.
+3. Extend generation with reference-video workflows, multiple LoRAs, and advanced H3 options.
 4. Add HTTPS for trusted PWA installation, and only then add a service worker that caches static assets but never private API or video responses.
 
 ## Validation status
