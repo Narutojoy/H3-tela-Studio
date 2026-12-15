@@ -23,7 +23,7 @@ This branch adds an independent mobile dashboard beside the existing desktop UI.
 ## Start (Windows PowerShell)
 
 1. Keep H3-tela Studio running normally. The launcher reads `webui_port` from `webui/data/settings.json` (default `8770`) and checks that configured local API port.
-2. Copy the `webui` folder from this branch into the same relative location in the program directory, preserving the existing desktop files.
+2. Copy only these newly added files/folders from this branch into the same relative location in the program directory: `webui/mobile_server.py`, `webui/start_mobile_studio.ps1`, and the entire `webui/mobile/` folder. Do **not** replace `webui/server.py`, `webui/static/`, `webui/data/`, or any existing model/media folders. This keeps the installed desktop UI and its backend untouched.
 3. Open PowerShell and run:
 
    ```powershell
