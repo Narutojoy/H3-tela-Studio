@@ -18,7 +18,7 @@ This branch adds an independent mobile dashboard beside the existing desktop UI.
 
 - `webui/mobile_server.py`: standard-library HTTP gateway; proxies allowlisted status reads, history-ID-bound video streams, bounded media uploads, and constrained T2V, I2V, and reference-video jobs.
 - `webui/start_mobile_studio.ps1`: Windows PowerShell launcher with local API and local-address checks.
-- `webui/mobile/index.html`, `app.js`, `style.css`: independent mobile page. `manifest.webmanifest`, `sw.js`, and `icon.svg` add the PWA shell; the service worker caches only the mobile shell assets, never API responses or generated video streams. Registration and the install prompt are enabled only on a trusted secure origin (HTTPS or localhost). The gateway supports optional HTTPS when a matching PEM certificate and key are supplied; plain HTTP remains the default.
+- `webui/mobile/index.html`, `app.js`, `style.css`: independent mobile page. `manifest.webmanifest`, `sw.js`, and `icon.svg` add the PWA shell; the service worker caches only the mobile shell assets, never API responses or generated video streams. Registration and the install prompt are enabled only on a trusted secure origin (HTTPS or localhost). The gateway serves HTTP only. If HTTPS is desired, terminate TLS in the user's existing reverse proxy; Mobile Studio does not manage certificates or TLS.
 
 ## Start (Windows PowerShell)
 
@@ -34,18 +34,7 @@ This branch adds an independent mobile dashboard beside the existing desktop UI.
 
 4. On any client that can reach the selected PC address, open the URL printed by the launcher and enter the one-time token shown in the PowerShell window. Network connectivity and any firewall policy are managed outside Mobile Studio.
 
-5. For HTTPS/PWA use, create a PEM certificate and private key outside the repository. The certificate's Subject Alternative Name (SAN) must contain the selected PC address that the client opens. For example, with OpenSSL (replace the address with the PC IP that the phone will open):
-
-   ```powershell
-   openssl req -x509 -newkey rsa:3072 -sha256 -days 365 -nodes `
-     -keyout mobile.key -out mobile.crt -subj "/CN/10.0.0.2" `
-     -addext "subjectAltName=IP:10.0.0.2" `
-     -addext "basicConstraints=critical,CA:TRUE" `
-     -addext "keyUsage=critical,digitalSignature,keyCertSign,cRLSign" `
-     -addext "extendedKeyUsage=serverAuth"
-   ```
-
-   Keep `mobile.key` private and outside the repository. Run the launcher again and provide both PEM paths when prompted. Install/trust the matching certificate on the phone using Android's certificate settings; proceed only when the browser shows a valid secure connection without a certificate warning. If the client does not trust the certificate, do not bypass the warning; use HTTP only on a network you trust until a trusted certificate is available.
+5. If HTTPS or PWA installation is desired, use the existing LAN reverse proxy for TLS termination. Configure it to proxy the Mobile Studio HTTP endpoint and preserve /mobile/ and /m/api/ paths. The gateway itself does not load, issue, or configure certificates.
 
 Do not put the token in a URL, source file, screenshot, or chat. The token is held in browser `sessionStorage` for the current tab session. After successful authentication, the gateway also sets an HttpOnly, SameSite=Strict cookie for native video playback; disconnect clears that cookie. Closing the PowerShell process stops the gateway. The launcher does not create, remove, or modify Windows Firewall rules.
 
@@ -54,7 +43,7 @@ Do not put the token in a URL, source file, screenshot, or chat. The token is he
 - Do not bind this service to `0.0.0.0` or expose it unintentionally to untrusted networks.
 - Bind only to a specific PC address that intended clients can reach.
 - The launcher does not change Windows Firewall. Apply an inbound TCP 8788 rule yourself if your network policy requires one, and scope it to trusted networks rather than opening it broadly.
-- The gateway can run as HTTP (default) or optional HTTPS when both `--tls-cert` and `--tls-key` PEM files are supplied. The Windows launcher prompts for these optional paths; TLS uses TLS 1.2 or newer and adds the Secure attribute to the browser video-session cookie. The certificate SAN must match the selected PC address and the client must trust it.
+- The gateway serves HTTP only. For HTTPS, use an existing reverse proxy in front of it; the proxy owns certificates and TLS termination. Forward /mobile/ and /m/api/ to the gateway without rewriting those paths.
 - The existing local H3-tela API has no authentication. It remains loopback-only and must never be exposed directly.
 - Authenticated POST routes are `/m/api/upload`, `/m/api/jobs`, and `/m/api/jobs/cancel`. Upload requires a bearer header (cookie-only requests are rejected), a declared content length, a 256 MB maximum, an allowlisted extension, and a matching file signature. It streams data to the loopback backend in chunks.
 - Mobile job submission accepts only strict T2V, first/last-frame I2V, or reference-video fields. The gateway resolves model IDs and optional LoRA IDs against the live model scan, and image/video asset IDs against the current input index. It rejects ambiguous/missing assets, unreadable models, invalid clip ranges, incompatible checkpoint families, unsupported multi-video/audio combinations, and non-ready Tela state. Viggle Remake uses a separate explicit preset selector and server-generated options; the browser cannot inject arbitrary Tela option strings. Reference-video jobs use the desktop backend's `tab=ref`, `request.refs`, `trim`, and `cut` structure; H3's required 17k+5 frame count is calculated server-side. It does not accept browser-supplied paths, arbitrary refs, arbitrary tabs, or advanced desktop form fields.
@@ -64,7 +53,7 @@ Do not put the token in a URL, source file, screenshot, or chat. The token is he
 
 1. Test on the packaged Windows Python runtime and verify the local WebUI port, selected PC address, and access from a client on the user's network.
 2. Continue auditing task lifecycle feedback and the remaining desktop parity gaps; the page refreshes current/queued/history state every six seconds, but generation and cancellation behavior still require an actual Tela run.
-3. Test the optional TLS launcher path with a trusted certificate on the actual Android phone, then verify PWA installation and offline shell behavior. The PWA manifest and static-only service worker are in place; they remain inactive on HTTP.
+3. If using the existing reverse proxy, verify its HTTPS route to the HTTP gateway, then test PWA installation and offline shell behavior. The service worker remains inactive when accessing the gateway directly over ordinary HTTP.
 
 ## Validation status
 
