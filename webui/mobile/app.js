@@ -217,6 +217,22 @@
     const targetFrames = Number.isFinite(targetSeconds) && targetSeconds > 0
       ? 17 * Math.max(1, Math.ceil((targetSeconds * 24 - 5) / 17)) + 5 : 0;
     const controlWindowConflict = controlEnabled && windowFrames > 0 && targetFrames > windowFrames;
+    const selectedVideoWindowInputs = [
+      $("job-reference-video-windows"),
+      ...Array.from($("job-extra-videos").querySelectorAll(".video-asset-option"))
+        .filter(row => row.querySelector('input[data-asset-group="extra-video"]').checked)
+        .map(row => row.querySelector("[data-video-windows]"))
+    ];
+    const videoWindowValid = selectedVideoWindowInputs.every(input => {
+      const value = input.value.trim();
+      if (!value) return true;
+      if (!windowFrames || !/^\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$/.test(value)) return false;
+      const count = Math.ceil(targetFrames / windowFrames);
+      return value.split(",").every(part => {
+        const [a, b = a] = part.split("-").map(Number);
+        return Number.isInteger(a) && Number.isInteger(b) && a <= b && b < count;
+      });
+    });
     const featureConflict = mode === "ref" && controlEnabled && inpaintMode !== "";
     const latentScale = Number($("job-latent-scale").value);
     const latentS1 = Number($("job-latent-s1").value);
@@ -252,7 +268,7 @@
     $("job-submit").disabled = !jobEngineReady || !$("job-model").value || !modelCompatible ||
       (mode === "fl" && !$("job-first-frame").value) ||
       (mode === "ref" && (!$("job-reference-video").value || !clipValid)) ||
-      !inpaintValid || !controlValid || featureConflict || controlWindowConflict || !latentValid || !pixelValid || !dialStrengthsValid || !audioWindowValid || !refmodSettingsValid;
+      !inpaintValid || !controlValid || featureConflict || controlWindowConflict || !latentValid || !pixelValid || !dialStrengthsValid || !audioWindowValid || !refmodSettingsValid || !videoWindowValid;
     if (mode === "ref" && !modelCompatible) {
       text($("job-status"), "参考视频模式需要 ref2va 系列主模型，请先在主模型列表中选择对应模型。");
     } else if (mode === "ref" && inpaintMode !== "" && !jobCapabilities.inpaint) {
@@ -271,14 +287,14 @@
       text($("job-status"), "请选择 latent 放大模型，并检查放大倍数、分段步数或重采强度。");
     } else if (pixelEnabled && !pixelValid) {
       text($("job-status"), "请选择已安装的像素超分模型，并检查细节强度、关键帧间隔或分块尺寸。");
-    } else if (latentPixelConflict) {
-      text($("job-status"), "移动端暂不支持 latent 二采与像素超分同时启用，请选择其中一种。");
     } else if (selectedDials.length && !dialStrengthsValid) {
       text($("job-status"), "Dial 最多选择 8 个，且每个强度必须在 -2 到 2 之间；当前引擎也必须支持 Dial。");
     } else if (audioWindowEnabled && !audioWindowValid) {
       text($("job-status"), "原片声音锁定区间必须在当前截取片段内，且不能与局部重绘、latent 二采或不兼容的多参考素材组合。");
     } else if (mode === "ref" && !refmodSettingsValid) {
       text($("job-status"), "RefMod 最多选择 8 个；每个强度需在 0 到 1 之间，重复次数需在 1 到 4 之间。");
+    } else if (mode === "ref" && !videoWindowValid) {
+      text($("job-status"), "参考视频的窗口范围格式无效或超出本次任务范围；请启用分窗口并检查从 0 开始的窗口编号。");
     }
   }
   async function loadJobOptions() {
