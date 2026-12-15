@@ -4,7 +4,7 @@
   let token = sessionStorage.getItem(tokenKey) || "";
   let timer = null;
   let jobEngineReady = false;
-  let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false };
+  let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false, dial: false };
 
   function text(el, value) { el.textContent = value == null || value === "" ? "—" : String(value); }
   function metricLine(obj) {
@@ -218,10 +218,15 @@
         : ["lab", "wavelet", "adain", "off"].includes($("job-upscale-cfix").value) &&
           [0, 512, 768, 1024].includes(upscaleTile)));
     const latentPixelConflict = latentEnabled && pixelEnabled;
+    const selectedDials = Array.from($("job-dials-list").querySelectorAll("input[data-dial-id]:checked"));
+    const dialStrengthsValid = selectedDials.length <= 8 && selectedDials.every(input => {
+      const strength = Number(input.closest(".dial-row").querySelector("[data-dial-strength]").value);
+      return jobCapabilities.dial && Number.isFinite(strength) && strength >= -2 && strength <= 2;
+    });
     $("job-submit").disabled = !jobEngineReady || !$("job-model").value || !modelCompatible ||
       (mode === "fl" && !$("job-first-frame").value) ||
       (mode === "ref" && (!$("job-reference-video").value || !clipValid)) ||
-      !inpaintValid || !controlValid || featureConflict || controlWindowConflict || !latentValid || !pixelValid || latentPixelConflict;
+      !inpaintValid || !controlValid || featureConflict || controlWindowConflict || !latentValid || !pixelValid || latentPixelConflict || !dialStrengthsValid;
     if (mode === "ref" && !modelCompatible) {
       text($("job-status"), "参考视频模式需要 ref2va 系列主模型，请先在主模型列表中选择对应模型。");
     } else if (mode === "ref" && inpaintMode !== "" && !jobCapabilities.inpaint) {
@@ -242,6 +247,8 @@
       text($("job-status"), "请选择已安装的像素超分模型，并检查细节强度、关键帧间隔或分块尺寸。");
     } else if (latentPixelConflict) {
       text($("job-status"), "移动端暂不支持 latent 二采与像素超分同时启用，请选择其中一种。");
+    } else if (selectedDials.length && !dialStrengthsValid) {
+      text($("job-status"), "Dial 最多选择 8 个，且每个强度必须在 -2 到 2 之间；当前引擎也必须支持 Dial。");
     }
   }
   async function loadJobOptions() {
@@ -254,7 +261,8 @@
         inpaint: !!data.supports_inpaint,
         controlnet: !!data.supports_controlnet && (data.controlnets || []).length > 0,
         latent: !!data.supports_latent_upscale && (data.latent_upscalers || []).length > 0,
-        pixel: !!data.supports_pixel_upscale && (data.upscalers || []).length > 0
+        pixel: !!data.supports_pixel_upscale && (data.upscalers || []).length > 0,
+        dial: !!data.supports_dial
       };
       select.replaceChildren();
       const usable = (data.checkpoints || []).filter(item => !item.bad);
@@ -290,6 +298,7 @@
       const controlModelSelect = $("job-controlnet-model");
       const latentModelSelect = $("job-latent-model");
       const upscaleModelSelect = $("job-upscale-model");
+      const dialList = $("job-dials-list");
       first.replaceChildren();
       last.replaceChildren();
       personList.replaceChildren();
@@ -300,6 +309,7 @@
       controlModelSelect.replaceChildren();
       latentModelSelect.replaceChildren();
       upscaleModelSelect.replaceChildren();
+      dialList.replaceChildren();
       function fillAssetChecks(container, items, group, limit, disabled, emptyLabel) {
         if (!items.length) {
           const empty = document.createElement("p");
@@ -356,6 +366,47 @@
       $("job-latent-enabled").disabled = !jobCapabilities.latent;
       $("job-upscale-enabled").disabled = !jobCapabilities.pixel;
       $("job-inpaint-mode").disabled = !jobCapabilities.inpaint;
+      if (!(data.dials || []).length) {
+        const note = document.createElement("p");
+        note.className = "muted-text";
+        note.textContent = "模型目录里没有扫描到 Dial 文件。";
+        dialList.append(note);
+      } else {
+        (data.dials || []).forEach(item => {
+          const row = document.createElement("div");
+          row.className = "dial-row";
+          const pick = document.createElement("input");
+          pick.type = "checkbox";
+          pick.dataset.dialId = item.id;
+          pick.disabled = !jobCapabilities.dial;
+          const name = document.createElement("span");
+          name.className = "dial-name";
+          name.textContent = item.name;
+          const strength = document.createElement("input");
+          strength.type = "number";
+          strength.min = "-2";
+          strength.max = "2";
+          strength.step = "0.05";
+          strength.value = "1";
+          strength.dataset.dialStrength = "1";
+          strength.setAttribute("aria-label", item.name + " 强度");
+          const holdLabel = document.createElement("label");
+          holdLabel.className = "dial-hold";
+          const hold = document.createElement("input");
+          hold.type = "checkbox";
+          hold.dataset.dialHold = "1";
+          hold.disabled = !jobCapabilities.dial;
+          holdLabel.append(hold, document.createTextNode("锁定"));
+          row.append(pick, name, strength, holdLabel);
+          dialList.append(row);
+        });
+        if (!jobCapabilities.dial) {
+          const note = document.createElement("p");
+          note.className = "muted-text";
+          note.textContent = "当前 Tela 引擎版本不支持 Dial。";
+          dialList.append(note);
+        }
+      }
       const firstPlaceholder = document.createElement("option");
       firstPlaceholder.value = "";
       firstPlaceholder.textContent = (data.images || []).length ? "请选择首帧图片" : "素材库中没有图片";
@@ -521,6 +572,14 @@
         payload.latent.denoise = Number($("job-latent-denoise").value);
       }
     }
+    const selectedDialsForJob = Array.from($("job-dials-list").querySelectorAll("input[data-dial-id]:checked"));
+    if (selectedDialsForJob.length) {
+      payload.dials = selectedDialsForJob.map(input => ({
+        id: input.dataset.dialId,
+        strength: Number(input.closest(".dial-row").querySelector("[data-dial-strength]").value),
+        hold: input.closest(".dial-row").querySelector("[data-dial-hold]").checked
+      }));
+    }
     if ($("job-upscale-enabled").checked) {
       payload.ups = { name: $("job-upscale-model").value };
       if (payload.ups.name.startsWith("relayvsr")) {
@@ -566,6 +625,20 @@
     }
   }
   $("job-submit").addEventListener("click", submitMobileJob);
+  $("job-dials-list").addEventListener("change", event => {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || !input.dataset.dialId || !input.checked) {
+      updateJobButton();
+      return;
+    }
+    const checked = $("job-dials-list").querySelectorAll("input[data-dial-id]:checked");
+    if (checked.length > 8) {
+      input.checked = false;
+      text($("job-status"), "Dial 最多选择 8 个。");
+    }
+    updateJobButton();
+  });
+  $("job-dials-list").addEventListener("input", updateJobButton);
   $("job-mode").addEventListener("change", updateJobButton);
   ["job-inpaint-mode", "job-mask-asset", "job-inpaint-denoise", "job-mask-grow",
    "job-mask-feather", "job-mask-invert", "job-facefix", "job-controlnet-enabled",
