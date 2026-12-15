@@ -784,6 +784,12 @@ class MobileGatewayTests(unittest.TestCase):
                 "additional_video_ids": ["extra-a.mp4", "extra-b.mp4"],
                 "audio_reference_ids": ["voice-a.wav", "voice-b.wav"],
                 "audio_mode": "forced",
+                "window_frames": 141,
+                "video_options": [
+                    {"asset_id": "main.mp4", "size": "0.5mp", "windows": "0"},
+                    {"asset_id": "extra-a.mp4", "size": "0.23mp", "windows": "0"},
+                    {"asset_id": "extra-b.mp4", "size": "", "windows": ""},
+                ],
             }).encode()
             payloads = {
                 "config": {"checkpoints": [{
@@ -832,8 +838,10 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertEqual(status, 200)
             request = captured["payload"]["request"]
             self.assertEqual(request["refs"], [
-                paths["person-a.png"], paths["person-b.png"], paths["main.mp4"],
-                paths["extra-a.mp4"], paths["extra-b.mp4"],
+                paths["person-a.png"], paths["person-b.png"],
+                paths["main.mp4"] + ":0.5mp:w0",
+                paths["extra-a.mp4"] + ":0.23mp:w0",
+                paths["extra-b.mp4"],
                 paths["voice-a.wav"], paths["voice-b.wav"],
             ])
             # Desktop switches away from copying original video audio when multiple
