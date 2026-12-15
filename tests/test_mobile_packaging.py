@@ -77,6 +77,10 @@ class MobilePackagingTests(unittest.TestCase):
         self.assertIn('video_missing', gateway)
         self.assertIn('已找到 ', app)
         self.assertIn('latent-upscaler', app)
+        self.assertIn("if (hasMeta) wrapper.append(label);", app)
+        self.assertIn('data-tab-panel="create"', html)
+        self.assertIn('data-tab-panel="assets"', html)
+        self.assertIn('class="mobile-tabbar"', html)
 
     def test_mobile_allowlist_does_not_open_arbitrary_webui_files(self):
         self.assertFalse(build_update.allowed("webui/private.env"))
