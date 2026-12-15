@@ -2,7 +2,7 @@
 
 ## Scope of this branch
 
-This branch adds an independent mobile dashboard beside the existing desktop UI. It does not modify `webui/server.py`, the desktop assets, Tela, or the model folders. Mobile uploads are passed through the existing upload endpoint. Constrained text-to-video, first/last-frame image-to-video, and reference-video workflows submit validated jobs to the existing queue. File deletion, settings mutation, and arbitrary file operations remain disabled; removing a history entry only removes its list record and retains the generated video.
+This branch adds an independent mobile dashboard beside the existing desktop UI. The gateway and page are separate from the desktop UI; the only worker-side change is a narrow RefMod build guard in `webui/server.py` that prevents RefMod creation from overlapping queued/running GPU jobs or overwriting an existing same-name file. Tela and model folders are not modified. Mobile uploads are passed through the existing upload endpoint. Constrained text-to-video, first/last-frame image-to-video, and reference-video workflows submit validated jobs to the existing queue. File deletion, settings mutation, and arbitrary file operations remain disabled; removing a history entry only removes its list record and retains the generated video.
 
 - Show Tela state, current job, queue count, GPU/system primitive metrics.
 - List scanned checkpoints and LoRAs without exposing local absolute paths.
