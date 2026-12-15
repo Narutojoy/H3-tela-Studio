@@ -398,3 +398,14 @@ textarea:focus, select:focus {
   width: 100%;
   margin-top: 10px;
 }
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#install-app {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+}
