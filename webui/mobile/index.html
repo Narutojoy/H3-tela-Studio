@@ -64,7 +64,7 @@
           <select id="job-ref-preset"><option value="default">标准参考视频</option><option value="remake">Viggle Remake（6 步 / CFG 1）</option></select>
           <p class="muted-text">Remake 会自动将参考视频排在人物图之前，并使用桌面端同款 Sigma 和参数。需要主参考视频，以及至少一张人物图或一个 RefMod。</p>
           <label for="job-reference-video">参考视频（必选）</label>
-          <div class="asset-picker-heading"><span>参考视频素材</span><button id="job-assets-refresh" type="button" class="text-button">刷新素材</button></div>
+          <div class="asset-picker-heading"><span>参考视频素材 <span id="job-reference-video-count" class="selection-count" aria-live="polite">未选择</span></span><button id="job-assets-refresh" type="button" class="text-button">刷新素材</button></div>
           <div id="job-reference-video-grid" class="media-card-grid video-card-grid"><p class="muted-text">正在读取视频素材…</p></div>
           <select id="job-reference-video" class="visually-hidden"><option value="">正在读取素材库…</option></select>
           <p id="job-video-status" class="field-status" role="status">正在读取视频素材列表…</p>
@@ -87,7 +87,7 @@
           <select id="job-reference-image-size"><option value="">匹配成片大小（默认）</option><option value="max">最大（短边 2048）</option></select>
           <p class="muted-text">最大尺寸保留更多细节，但更占显存、处理更慢。每张人物图也可单独设为“仅提示”。</p>
           <p class="muted-text">每张参考图还可填写外观或环境补充描述；非第一张图片可标记为场景图，供自动扩写使用。</p>
-          <label>人物参考图（可选，最多 12 张，顺序对应 Picture 1、Picture 2…）</label>
+          <label>人物参考图（可选，最多 12 张，顺序对应 Picture 1、Picture 2…） <span id="job-person-image-count" class="selection-count" aria-live="polite">已选 0 项</span></label>
           <div id="job-person-images" class="asset-check-list"><p class="muted-text">读取素材库中…</p></div>
           <label>附加参考视频（可选，最多 3 段，对应 Video 2–4）</label>
           <div id="job-extra-videos" class="asset-check-list"><p class="muted-text">读取素材库中…</p></div>
@@ -419,7 +419,7 @@
         <button type="button" data-tab="enhance" aria-current="false"><span class="tab-icon">✧</span><span>增强</span></button>
         <button type="button" data-tab="params" aria-current="false"><span class="tab-icon">☷</span><span>参数</span></button>
         <button type="button" data-tab="assets" aria-current="false"><span class="tab-icon">▧</span><span>素材</span></button>
-        <button type="button" data-tab="tasks" aria-current="false"><span class="tab-icon">◷</span><span>任务</span></button>
+        <button type="button" data-tab="tasks" aria-current="false"><svg class="tab-icon tab-icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="4" width="14" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 4.5V3h6v1.5M8.5 10h7M8.5 14h7M8.5 18h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>任务</span></button>
       </nav>
     </section>
     <p id="page-error" class="error" role="alert"></p>
