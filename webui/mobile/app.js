@@ -4,7 +4,7 @@
   let token = sessionStorage.getItem(tokenKey) || "";
   let timer = null;
   let jobEngineReady = false;
-  let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false, dial: false };
+  let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false, dial: false, audioWindow: false };
 
   function text(el, value) { el.textContent = value == null || value === "" ? "—" : String(value); }
   function metricLine(obj) {
@@ -184,6 +184,21 @@
       Number.isInteger(grow) && grow >= 0 && grow <= 256 &&
       Number.isInteger(feather) && feather >= 0 && feather <= 256;
     const inpaintValid = mode !== "ref" || inpaintMode === "" || (jobCapabilities.inpaint && maskValid && inpaintParamsValid);
+    const audioMode = $("job-audio-mode").value;
+    const audioWindowEnabled = mode === "ref" && audioMode === "forced" &&
+      jobCapabilities.audioWindow && $("job-audio-window-enabled").checked;
+    $("job-audio-window-wrap").hidden = mode !== "ref" || audioMode !== "forced" || !jobCapabilities.audioWindow;
+    $("job-audio-window-enabled").disabled = mode !== "ref" || audioMode !== "forced" || !jobCapabilities.audioWindow;
+    $("job-audio-window-controls").hidden = !audioWindowEnabled;
+    const audioWindowStart = Number($("job-audio-window-start").value);
+    const audioWindowEnd = $("job-audio-window-end").value.trim() === "" ? end - start : Number($("job-audio-window-end").value);
+    const selectedAudioCount = $("job-audio-references").querySelectorAll("input:checked").length;
+    const selectedExtraVideoCount = $("job-extra-videos").querySelectorAll("input:checked").length;
+    const audioWindowValid = !audioWindowEnabled || (
+      Number.isFinite(audioWindowStart) && Number.isFinite(audioWindowEnd) &&
+      audioWindowStart >= 0 && audioWindowEnd > audioWindowStart && audioWindowEnd <= end - start &&
+      inpaintMode === "" && !latentEnabled && selectedAudioCount <= 1 &&
+      !(selectedExtraVideoCount > 0 && selectedAudioCount === 0));
     const controlSource = $("job-controlnet-source").value;
     const controlStrength = Number($("job-controlnet-strength").value);
     const controlStart = Number($("job-controlnet-start").value);
@@ -226,7 +241,7 @@
     $("job-submit").disabled = !jobEngineReady || !$("job-model").value || !modelCompatible ||
       (mode === "fl" && !$("job-first-frame").value) ||
       (mode === "ref" && (!$("job-reference-video").value || !clipValid)) ||
-      !inpaintValid || !controlValid || featureConflict || controlWindowConflict || !latentValid || !pixelValid || latentPixelConflict || !dialStrengthsValid;
+      !inpaintValid || !controlValid || featureConflict || controlWindowConflict || !latentValid || !pixelValid || latentPixelConflict || !dialStrengthsValid || !audioWindowValid;
     if (mode === "ref" && !modelCompatible) {
       text($("job-status"), "参考视频模式需要 ref2va 系列主模型，请先在主模型列表中选择对应模型。");
     } else if (mode === "ref" && inpaintMode !== "" && !jobCapabilities.inpaint) {
@@ -249,6 +264,8 @@
       text($("job-status"), "移动端暂不支持 latent 二采与像素超分同时启用，请选择其中一种。");
     } else if (selectedDials.length && !dialStrengthsValid) {
       text($("job-status"), "Dial 最多选择 8 个，且每个强度必须在 -2 到 2 之间；当前引擎也必须支持 Dial。");
+    } else if (audioWindowEnabled && !audioWindowValid) {
+      text($("job-status"), "原片声音锁定区间必须在当前截取片段内，且不能与局部重绘、latent 二采或不兼容的多参考素材组合。");
     }
   }
   async function loadJobOptions() {
@@ -262,7 +279,8 @@
         controlnet: !!data.supports_controlnet && (data.controlnets || []).length > 0,
         latent: !!data.supports_latent_upscale && (data.latent_upscalers || []).length > 0,
         pixel: !!data.supports_pixel_upscale && (data.upscalers || []).length > 0,
-        dial: !!data.supports_dial
+        dial: !!data.supports_dial,
+        audioWindow: !!data.supports_audio_window
       };
       select.replaceChildren();
       const usable = (data.checkpoints || []).filter(item => !item.bad);
@@ -545,6 +563,12 @@
         return;
       }
       payload.audio_mode = $("job-audio-mode").value;
+      if ($("job-audio-window-enabled").checked) {
+        payload.audio_window = {
+          start: Number($("job-audio-window-start").value),
+          end: $("job-audio-window-end").value.trim() === "" ? clipEnd - clipStart : Number($("job-audio-window-end").value)
+        };
+      }
       payload.expand_prompt = $("job-expand-prompt").checked;
       const inpaintMode = $("job-inpaint-mode").value;
       if (inpaintMode) {
@@ -648,7 +672,8 @@
    "job-latent-s1", "job-latent-s2", "job-latent-denoise",
    "job-upscale-enabled", "job-upscale-model", "job-upscale-detail",
    "job-upscale-interval", "job-upscale-cfix", "job-upscale-tile",
-   "job-seconds", "job-window-frames"].forEach(id => {
+   "job-audio-mode", "job-audio-window-enabled", "job-audio-window-start",
+   "job-audio-window-end", "job-seconds", "job-window-frames"].forEach(id => {
     $(id).addEventListener("change", updateJobButton);
     $(id).addEventListener("input", updateJobButton);
   });
