@@ -218,8 +218,10 @@ class MobileGatewayTests(unittest.TestCase):
             payloads = {
                 "config": {"checkpoints": [], "loras": [
                     {"file": "h3/style.safetensors", "name": "style", "mb": 42}
-                ], "loras_more": []},
-                "status": {"tela": {"state": "ready"}},
+                ], "loras_more": [], "controlnets": [
+                    {"file": "model_patches/fun_cn.safetensors", "name": "Fun ControlNet", "mb": 2048}
+                ]},
+                "status": {"tela": {"state": "ready", "caps": {"cn": True}, "new": True}},
                 "inputs": {"items": [{"kind": "video", "path": str(video_path), "name": "motion.mp4",
                                       "meta": {"duration": 12.5}}]},
             }
@@ -238,6 +240,10 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertEqual(result["videos"][0]["id"], video_path.name)
             self.assertEqual(result["videos"][0]["duration"], 12.5)
             self.assertNotIn("path", result["videos"][0])
+            self.assertTrue(result["supports_inpaint"])
+            self.assertTrue(result["supports_controlnet"])
+            self.assertEqual(result["controlnets"][0]["id"], "model_patches/fun_cn.safetensors")
+            self.assertNotIn("path", result["controlnets"][0])
 
     def test_mobile_reference_video_job_sends_face_inpaint_without_video_ref(self):
         import tempfile
