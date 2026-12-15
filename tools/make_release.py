@@ -94,6 +94,17 @@ def copy_tree(src: Path, dst: Path, skip=()):
             shutil.copy2(p, dst / rel)
 
 
+def require_bundled_python(root: Path):
+    """Fail early rather than creating a release missing its documented Python runtime."""
+    executable = root / "python" / "python.exe"
+    if not executable.is_file():
+        raise FileNotFoundError(
+            f"缺少随包发布的 Python 运行时：{executable}。"
+            "请先准备 python\\python.exe，再执行完整发布打包。"
+        )
+    return executable
+
+
 def copy_mobile_assets(webui_src: Path, webui_dest: Path):
     """把移动网关、独立页面和启动脚本带入完整 Windows 发布目录。"""
     webui_dest.mkdir(parents=True, exist_ok=True)
@@ -120,6 +131,7 @@ def main():
     a.add_argument("--refresh", action="store_true", help="这个版本还没发出去、想重做时用：在原目录上覆盖")
     a.add_argument("--no-engine", action="store_true")
     o = a.parse_args()
+    require_bundled_python(ROOT)
     version = json.loads((ROOT / "webui" / "version.json").read_text(encoding="utf-8-sig"))["version"]
     sv = short(version)
     dest = o.output.resolve() / sv / NAME
@@ -129,7 +141,7 @@ def main():
     launcher_build.build(dest)                                   # exe + desktop/lib
     web = dest / "webui"
     web.mkdir(exist_ok=True)
-    for n in ("server.py", "updater.py", "启动.bat", "start_mobile_studio.ps1", "version.json", "update-sources.json", "update-trust.json"):
+    for n in ("server.py", "updater.py", "启动.bat", "version.json", "update-sources.json", "update-trust.json"):
         shutil.copy2(ROOT / "webui" / n, web / n)
     for extra in (ROOT / "webui").glob("*.py"):
         if not (web / extra.name).exists():
