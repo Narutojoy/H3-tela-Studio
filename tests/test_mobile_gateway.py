@@ -70,6 +70,11 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertNotIn("C:\\\\models", serialized)
         self.assertNotIn("/private/output.mp4", serialized)
 
+    def test_mobile_generation_allowlist_is_bounded(self):
+        self.assertIn("640x1152", mobile_server.MOBILE_SIZES)
+        self.assertIn("1152x640", mobile_server.MOBILE_SIZES)
+        self.assertNotIn("4096x4096", mobile_server.MOBILE_SIZES)
+
     def test_upload_signature_checks_extension_and_content(self):
         self.assertTrue(mobile_server.valid_upload_signature(".png", b"\x89PNG\r\n\x1a\nrest"))
         self.assertTrue(mobile_server.valid_upload_signature(".mp4", b"0000ftypisom"))
