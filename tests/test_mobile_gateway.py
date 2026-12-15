@@ -12,6 +12,20 @@ import mobile_server
 
 
 class MobileGatewayTests(unittest.TestCase):
+    def test_pwa_manifest_and_service_worker_are_static_only(self):
+        manifest_path = ROOT / "webui" / "mobile" / "manifest.webmanifest"
+        worker_path = ROOT / "webui" / "mobile" / "sw.js"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        worker = worker_path.read_text(encoding="utf-8")
+        self.assertEqual(manifest["start_url"], "/mobile/")
+        self.assertEqual(manifest["scope"], "/mobile/")
+        self.assertIn("/mobile/manifest.webmanifest", mobile_server.STATIC_FILES)
+        self.assertIn("/mobile/sw.js", mobile_server.STATIC_FILES)
+        self.assertIn("/mobile/icon.svg", mobile_server.STATIC_FILES)
+        self.assertIn('if (!STATIC_URLS.includes(url.pathname)) return;', worker)
+        self.assertNotIn('"/m/api/', worker)
+        self.assertNotIn('"/m/api/history/', worker)
+
     def test_mobile_history_star_proxies_only_existing_history_id(self):
         from unittest.mock import patch
 
