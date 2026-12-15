@@ -33,6 +33,14 @@
       </div>
       <section class="panel">
         <div class="section-heading compact"><h2>文本生成视频</h2><span class="muted-text">第一版：仅 T2V</span></div>
+        <label for="job-mode">生成模式</label>
+        <select id="job-mode"><option value="t2v">文本转视频（T2V）</option><option value="fl">首尾帧图生视频（I2V）</option></select>
+        <div id="job-frame-assets" hidden>
+          <label for="job-first-frame">首帧图片（必选）</label>
+          <select id="job-first-frame"><option value="">读取素材库中…</option></select>
+          <label for="job-last-frame">尾帧图片（可选）</label>
+          <select id="job-last-frame"><option value="">不指定尾帧</option></select>
+        </div>
         <label for="job-prompt">提示词</label>
         <textarea id="job-prompt" rows="5" maxlength="8000" placeholder="描述你希望生成的视频画面、动作和镜头。"></textarea>
         <label for="job-model">主模型</label>
