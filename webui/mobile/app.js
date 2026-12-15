@@ -145,13 +145,19 @@
     const start = Number($("job-clip-start").value);
     const end = Number($("job-clip-end").value);
     const selectedVideo = ($("job-reference-video").selectedOptions[0] || {}).dataset.duration;
-    const videoDuration = selectedVideo === undefined ? null : Number(selectedVideo);
+    const videoDuration = selectedVideo ? Number(selectedVideo) : null;
+    const selectedModel = $("job-model").selectedOptions[0];
+    const modelName = selectedModel ? selectedModel.dataset.name || selectedModel.textContent : "";
+    const modelCompatible = mode !== "ref" || /ref2va/i.test(modelName);
     const clipValid = Number.isFinite(start) && Number.isFinite(end) &&
       start >= 0 && end - start >= 1 && end - start <= 15 &&
       (videoDuration === null || end <= videoDuration);
-    $("job-submit").disabled = !jobEngineReady || !$("job-model").value ||
+    $("job-submit").disabled = !jobEngineReady || !$("job-model").value || !modelCompatible ||
       (mode === "fl" && !$("job-first-frame").value) ||
       (mode === "ref" && (!$("job-reference-video").value || !clipValid));
+    if (mode === "ref" && !modelCompatible) {
+      text($("job-status"), "参考视频模式需要 ref2va 系列主模型，请先在主模型列表中选择对应模型。");
+    }
   }
   async function loadJobOptions() {
     const select = $("job-model");
@@ -164,6 +170,7 @@
       usable.forEach(item => {
         const option = document.createElement("option");
         option.value = item.id;
+        option.dataset.name = item.name || "";
         option.textContent = item.name + (item.rel && item.rel !== item.name ? " · " + item.rel : "");
         select.append(option);
       });
