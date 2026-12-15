@@ -31,6 +31,7 @@ STATIC_FILES = {
     "/mobile/": ("index.html", "text/html; charset=utf-8"),
     "/mobile/index.html": ("index.html", "text/html; charset=utf-8"),
     "/mobile/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/mobile/ux-refine.js": ("ux-refine.js", "text/javascript; charset=utf-8"),
     "/mobile/style.css": ("style.css", "text/css; charset=utf-8"),
     "/mobile/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json; charset=utf-8"),
     "/mobile/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
@@ -381,8 +382,12 @@ class MobileHandler(BaseHTTPRequestHandler):
             },
             "inputs": [
                 {**{k: item.get(k) for k in ("name", "kind", "created")},
-                 "asset_id": ntpath.basename(str(item.get("path") or ""))}
-                for item in (inputs.get("items") or []) if isinstance(item, dict)
+                 "asset_id": ntpath.basename(str(item.get("path") or "")),
+                 "duration": (item.get("meta") or {}).get("duration"),
+                 "size": (item.get("meta") or {}).get("size")}
+                for item in (inputs.get("items") or [])
+                if isinstance(item, dict) and item.get("path")
+                and re.fullmatch(r"[A-Za-z0-9_.-]{1,180}", ntpath.basename(str(item.get("path") or "")))
             ],
             "history": [
                 {**{k: item.get(k) for k in
@@ -1396,7 +1401,7 @@ class MobileHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urlsplit(self.path)
-        if parsed.query or parsed.fragment or parsed.path not in ("/m/api/upload", "/m/api/jobs", "/m/api/jobs/cancel", "/m/api/refmods/build", "/m/api/history/star", "/m/api/history/delete", "/m/api/prompt-preview"):
+        if parsed.query or parsed.fragment or parsed.path not in ("/m/api/upload", "/m/api/jobs", "/m/api/jobs/cancel", "/m/api/refmods/build", "/m/api/history/star", "/m/api/history/delete", "/m/api/prompt-preview", "/m/api/assets/delete"):
             return self.send_json({"ok": False, "error": "not found"}, 404)
         supplied = self.headers.get("Authorization", "")
         expected = "Bearer " + self.server.mobile_token
@@ -1416,6 +1421,8 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.mobile_history_action("star")
         if parsed.path == "/m/api/history/delete":
             return self.mobile_history_action("delete")
+        if parsed.path == "/m/api/assets/delete":
+            return self.mobile_asset_delete()
         if self.headers.get("Transfer-Encoding"):
             return self.send_json({"ok": False, "error": "不支持分块传输，请使用带长度的文件上传"}, 411)
         try:
@@ -1479,6 +1486,54 @@ class MobileHandler(BaseHTTPRequestHandler):
             })
         except (OSError, http.client.HTTPException, ValueError, json.JSONDecodeError, ConnectionError):
             return self.send_json({"ok": False, "error": "上传失败，请检查小肥猴后台和网络连接"}, 502)
+        finally:
+            connection.close()
+
+    def mobile_asset_delete(self):
+        """Move one uniquely indexed input into the desktop app recycle bin."""
+        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+            return self.send_json({"ok": False, "error": "请求必须使用 application/json"}, 415)
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+            if length <= 0 or length > 4096:
+                return self.send_json({"ok": False, "error": "请求体大小无效"}, 400)
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (ValueError, UnicodeError, json.JSONDecodeError):
+            return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
+        asset_id = body.get("asset_id") if isinstance(body, dict) else None
+        if not isinstance(asset_id, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,180}", asset_id):
+            return self.send_json({"ok": False, "error": "素材编号无效"}, 400)
+        try:
+            inputs = self.upstream_json("inputs")
+        except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+            return self.send_json({"ok": False, "error": "无法读取素材索引"}, 502)
+        matches = [
+            item for item in (inputs.get("items") or [])
+            if isinstance(item, dict) and item.get("kind") in ("image", "video", "audio")
+            and ntpath.basename(str(item.get("path") or "")) == asset_id
+            and item.get("path") and Path(item["path"]).is_file()
+        ]
+        if len(matches) != 1:
+            return self.send_json({"ok": False, "error": "素材不存在或编号不唯一"}, 404)
+        upstream = urlsplit(self.server.upstream)
+        if upstream.hostname != "127.0.0.1" or not upstream.port:
+            return self.send_json({"ok": False, "error": "上游地址配置不安全"}, 500)
+        connection = http.client.HTTPConnection("127.0.0.1", upstream.port, timeout=20)
+        try:
+            payload = json.dumps({"path": matches[0]["path"]}, ensure_ascii=False).encode("utf-8")
+            connection.request("POST", "/api/inputs/delete", body=payload,
+                               headers={"Content-Type": "application/json",
+                                        "Content-Length": str(len(payload))})
+            response = connection.getresponse()
+            raw = response.read(64 * 1024 + 1)
+            if len(raw) > 64 * 1024:
+                return self.send_json({"ok": False, "error": "小肥猴响应过大"}, 502)
+            result = json.loads(raw.decode("utf-8"))
+            if response.status >= 400 or not isinstance(result, dict) or not result.get("ok"):
+                return self.send_json({"ok": False, "error": "移入回收站失败"}, 502)
+            return self.send_json({"ok": True, "recycled": True})
+        except (OSError, http.client.HTTPException, ValueError, json.JSONDecodeError):
+            return self.send_json({"ok": False, "error": "移入回收站失败，请检查小肥猴后台"}, 502)
         finally:
             connection.close()
 
