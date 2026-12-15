@@ -4,7 +4,7 @@
   let token = sessionStorage.getItem(tokenKey) || "";
   let timer = null;
   let jobEngineReady = false;
-  let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false, dial: false, audioWindow: false, refmods: false, referenceImageOptions: false };
+  let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false, dial: false, audioWindow: false, refmods: false, referenceImageOptions: false, faceTools: false };
 
   function text(el, value) { el.textContent = value == null || value === "" ? "—" : String(value); }
   function metricLine(obj) {
@@ -148,6 +148,8 @@
     $("job-ref-assets").hidden = mode !== "ref";
     $("job-seconds-wrap").hidden = mode === "ref";
     const inpaintMode = mode === "ref" ? $("job-inpaint-mode").value : "";
+    $("job-autofix").disabled = mode !== "ref" || !jobCapabilities.faceTools || inpaintMode !== "";
+    $("job-face-blur").disabled = mode !== "ref" || !jobCapabilities.faceTools || inpaintMode !== "";
     $("job-inpaint-mode").disabled = mode !== "ref" || !jobCapabilities.inpaint;
     $("job-inpaint-controls").hidden = mode !== "ref" || inpaintMode === "";
     $("job-mask-asset").disabled = inpaintMode !== "mask";
@@ -311,7 +313,8 @@
         dial: !!data.supports_dial,
         audioWindow: !!data.supports_audio_window,
         refmods: !!data.supports_refmods,
-        referenceImageOptions: !!data.supports_reference_image_options
+        referenceImageOptions: !!data.supports_reference_image_options,
+        faceTools: !!data.supports_reference_face_tools
       };
       select.replaceChildren();
       const usable = (data.checkpoints || []).filter(item => !item.bad);
@@ -712,6 +715,8 @@
         };
       }
       payload.expand_prompt = $("job-expand-prompt").checked;
+      if ($("job-autofix").checked) payload.autofix = true;
+      if ($("job-face-blur").value) payload.blur = $("job-face-blur").value;
       const selectedRefmodsForJob = Array.from($("job-refmods-list").querySelectorAll("input[data-refmod-name]:checked"));
       if (mode === "ref" && selectedRefmodsForJob.length) {
         payload.refmods = selectedRefmodsForJob.map(input => ({
@@ -902,7 +907,8 @@
    "job-upscale-enabled", "job-upscale-model", "job-upscale-detail",
    "job-upscale-interval", "job-upscale-cfix", "job-upscale-tile",
    "job-audio-mode", "job-audio-window-enabled", "job-audio-window-start",
-   "job-audio-window-end", "job-seconds", "job-window-frames"].forEach(id => {
+   "job-audio-window-end", "job-seconds", "job-window-frames",
+   "job-autofix", "job-face-blur"].forEach(id => {
     $(id).addEventListener("change", updateJobButton);
     $(id).addEventListener("input", updateJobButton);
   });
