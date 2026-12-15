@@ -149,7 +149,7 @@
         img.src = "/m/api/assets/" + encodeURIComponent(item.asset_id) + "/poster";
         img.addEventListener("click", () => openAssetImage(img.src, item.name));
         preview.append(img);
-        if (kind === "video") preview.append(make("span","media-kind-overlay","▶ 视频"));
+        if (kind === "video") preview.append(make("span","media-kind-overlay","视频封面"));
       } else {
         preview.append(make("span","media-kind-icon",kind === "audio" ? "♫" : "▧"));
       }
@@ -167,15 +167,8 @@
         if (!window.confirm("将“" + (item.name || item.asset_id) + "”移入小肥猴回收站？可在电脑端恢复。")) return;
         remove.disabled = true;
         try {
-          const token = sessionStorage.getItem("h3tela-mobile-session-token") || "";
-          const response = await fetch("/m/api/assets/delete", {
-            method:"POST",
-            headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json"},
-            body:JSON.stringify({asset_id:item.asset_id}),
-            cache:"no-store"
-          });
-          const result = await response.json().catch(()=>({}));
-          if (!response.ok || !result.ok) throw new Error(result.error || "移入回收站失败");
+          const result = await window.mobileStudioApi("/m/api/assets/delete", {asset_id:item.asset_id});
+          if (!result.ok) throw new Error(result.error || "移入回收站失败");
           mediaItems = mediaItems.filter(x => x.asset_id !== item.asset_id);
           renderMediaLibrary();
         } catch(error) {
@@ -183,7 +176,18 @@
           remove.disabled = false;
         }
       });
-      card.append(preview,info,remove);
+      card.append(preview,info);
+      if (kind === "video" || kind === "audio") {
+        const player = document.createElement(kind === "video" ? "video" : "audio");
+        player.className = "media-library-player";
+        player.controls = true;
+        player.preload = "metadata";
+        if (kind === "video") player.playsInline = true;
+        player.src = "/m/api/assets/" + encodeURIComponent(item.asset_id) + "/media";
+        player.setAttribute("aria-label", "播放 " + (item.name || "素材"));
+        card.append(player);
+      }
+      card.append(remove);
       root.append(card);
     });
   }
@@ -228,6 +232,51 @@
       mediaItems=Array.isArray(event.detail)?event.detail:[];
       renderMediaLibrary();
     });
+    const trashPanel = document.querySelector(".mobile-trash-panel");
+    const trashRefresh = $("trash-refresh");
+    if (trashPanel) trashPanel.addEventListener("toggle",()=>{if(trashPanel.open)loadMobileTrash();});
+    if (trashRefresh) trashRefresh.addEventListener("click",loadMobileTrash);
+  }
+
+  async function loadMobileTrash() {
+    const root=$("trash-items"), count=$("trash-count");
+    if(!root)return;
+    root.replaceChildren(make("p","muted-text","正在读取回收站…"));
+    try {
+      const data=await window.mobileStudioApi("/m/api/trash");
+      const items=Array.isArray(data.items)?data.items:[];
+      count.textContent=items.length+" 项";
+      root.replaceChildren();
+      if(!items.length){root.append(make("p","muted-text","回收站为空"));return;}
+      items.forEach(item=>{
+        const row=make("article","trash-item");
+        const info=make("div","trash-item-info");
+        info.append(make("strong","media-library-name",item.name||item.asset_id));
+        info.append(make("span","media-library-meta",(item.kind||"素材")+" · "+(item.trashed?new Date(item.trashed*1000).toLocaleString():"")));
+        const actions=make("div","trash-item-actions");
+        const restore=make("button","secondary","恢复");
+        restore.type="button";
+        restore.addEventListener("click",async()=>{
+          restore.disabled=true;
+          try{await window.mobileStudioApi("/m/api/trash/restore",{asset_id:item.asset_id});await loadMobileTrash();window.dispatchEvent(new Event("mobile-overview-refresh"));}
+          catch(error){window.alert(error.message||"恢复失败");restore.disabled=false;}
+        });
+        const purge=make("button","danger","永久删除");
+        purge.type="button";
+        purge.addEventListener("click",async()=>{
+          if(!window.confirm("永久删除“"+(item.name||item.asset_id)+"”？此操作无法恢复。"))return;
+          purge.disabled=true;
+          try{await window.mobileStudioApi("/m/api/trash/purge",{asset_id:item.asset_id});await loadMobileTrash();}
+          catch(error){window.alert(error.message||"永久删除失败");purge.disabled=false;}
+        });
+        actions.append(restore,purge);
+        row.append(info,actions);
+        root.append(row);
+      });
+    } catch(error) {
+      count.textContent="读取失败";
+      root.replaceChildren(make("p","muted-text",error.message||"无法读取回收站"));
+    }
   }
 
   function groupLibraryRows() {
