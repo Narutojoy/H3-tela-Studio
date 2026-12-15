@@ -544,3 +544,12 @@ button { border-radius: 11px; } .primary { background: linear-gradient(135deg,#6
 .mobile-tabbar button.active { color: #5869cf; background: #f0f2ff; } .tab-icon { font-size: 19px; line-height: 1.1; }
 .tab-panel { min-width: 0; } .tab-panel[hidden] { display: none !important; } .footer-actions { padding-bottom: 6px; }
 @media (min-width: 700px) { body { padding-bottom: 24px; } .mobile-tabbar { left: 50%; right: auto; bottom: 18px; width: min(460px, calc(100% - 32px)); transform: translateX(-50%); border: 1px solid #e3e7ef; border-radius: 18px; padding: 7px 10px; } }
+
+/* Five compact destinations keep the generator from becoming one endless form. */
+.mobile-tabbar { grid-template-columns: repeat(5,minmax(0,1fr)); }
+.mobile-tabbar button { font-size: 10px; }
+@media (max-width: 360px) {
+  .mobile-tabbar { gap: 1px; padding-left: 5px; padding-right: 5px; }
+  .mobile-tabbar button { font-size: 9px; }
+  .tab-icon { font-size: 17px; }
+}
