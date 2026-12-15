@@ -410,7 +410,8 @@ class MobileHandler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": False, "error": "分窗口帧数不在允许列表中"}, 400)
             request_data["window_frames"] = window_frames
             request_data["window_overlap"] = 39
-            if sampler in {"res_multistep", "dpmpp_2m", "dpmpp_2m_sde", "er_sde", "dpmpp_3m_sde"}:
+            if (bool((status.get("tela") or {}).get("new"))
+                    and sampler in {"res_multistep", "dpmpp_2m", "dpmpp_2m_sde", "er_sde", "dpmpp_3m_sde"}):
                 request_data["window_blend"] = "pin"
         payload_trim = None
         payload_cut = round(float(seconds), 3)
