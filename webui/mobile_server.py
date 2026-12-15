@@ -259,12 +259,15 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 8000:
             return self.send_json({"ok": False, "error": "提示词不能为空，且不能超过 8000 个字符"}, 400)
+        mode = body.get("mode", "t2v")
+        if mode not in ("t2v", "fl"):
+            return self.send_json({"ok": False, "error": "不支持的生成模式"}, 400)
         model_id = body.get("model_id")
         if not isinstance(model_id, str) or not model_id or len(model_id) > 240:
             return self.send_json({"ok": False, "error": "请选择主模型"}, 400)
@@ -299,10 +302,40 @@ class MobileHandler(BaseHTTPRequestHandler):
         target = seconds * 24
         frames = next((17 * (k + 1) + 5 for k in range(85)
                        if 17 * (k + 1) + 5 >= target - 0.5), 1450)
+        request_data = {"prompt": prompt.strip(), "size": size,
+                        "frames": frames, "seed": seed, "steps": steps}
+        if mode == "fl":
+            first_id = body.get("first_frame_id")
+            last_id = body.get("last_frame_id")
+            if not isinstance(first_id, str) or not first_id or len(first_id) > 180:
+                return self.send_json({"ok": False, "error": "首帧图必须从素材库中选择"}, 400)
+            try:
+                inputs = self.upstream_json("inputs")
+            except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+                return self.send_json({"ok": False, "error": "无法读取素材库"}, 502)
+            def find_image(asset_id):
+                matches = [item for item in (inputs.get("items") or [])
+                           if isinstance(item, dict) and item.get("kind") == "image"
+                           and ntpath.basename(str(item.get("path") or "")) == asset_id
+                           and item.get("path") and Path(item["path"]).is_file()]
+                return matches[0]["path"] if len(matches) == 1 else None
+            first_path = find_image(first_id)
+            if not first_path:
+                return self.send_json({"ok": False, "error": "首帧素材不存在或编号不唯一，请刷新素材列表"}, 400)
+            request_data["first_frame"] = first_path
+            if last_id:
+                if not isinstance(last_id, str) or len(last_id) > 180:
+                    return self.send_json({"ok": False, "error": "尾帧素材编号无效"}, 400)
+                last_path = find_image(last_id)
+                if not last_path:
+                    return self.send_json({"ok": False, "error": "尾帧素材不存在或编号不唯一，请刷新素材列表"}, 400)
+                request_data["last_frame"] = last_path
+        elif body.get("first_frame_id") or body.get("last_frame_id"):
+            return self.send_json({"ok": False, "error": "文本转视频模式不能携带首尾帧素材"}, 400)
+
         payload = {
-            "tab": "t2v",
-            "request": {"prompt": prompt.strip(), "size": size,
-                        "frames": frames, "seed": seed, "steps": steps},
+            "tab": "fl" if mode == "fl" else "t2v",
+            "request": request_data,
             "profile": {"checkpoint": model["path"], "loras": []},
             "cut": round(float(seconds), 3),
         }
@@ -325,7 +358,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": False, "error": str(message)[:240]}, 502)
             return self.send_json({"ok": True, "id": result.get("id"),
                                    "frames": frames, "seconds": seconds,
-                                   "model": model.get("name")})
+                                   "mode": mode, "model": model.get("name")})
         except (OSError, http.client.HTTPException, ValueError):
             return self.send_json({"ok": False, "error": "提交任务失败，请检查小肥猴后台连接"}, 502)
         finally:
@@ -437,8 +470,16 @@ class MobileHandler(BaseHTTPRequestHandler):
                 for item in (config.get("checkpoints") or [])
                 if isinstance(item, dict) and item.get("rel")
             ]
+            inputs = self.upstream_json("inputs")
+            images = [
+                {"id": ntpath.basename(str(item.get("path") or "")),
+                 "name": item.get("name") or ntpath.basename(str(item.get("path") or ""))}
+                for item in (inputs.get("items") or [])
+                if isinstance(item, dict) and item.get("kind") == "image"
+                and item.get("path") and Path(item["path"]).is_file()
+            ]
             return self.send_json({"ok": True, "tela_state": (status.get("tela") or {}).get("state"),
-                                   "checkpoints": checkpoints,
+                                   "checkpoints": checkpoints, "images": images,
                                    "sizes": sorted(MOBILE_SIZES)})
         if parsed.path == "/m/api/health":
             cookie = ("MOBILE_STUDIO_SESSION=" + self.server.mobile_token +
