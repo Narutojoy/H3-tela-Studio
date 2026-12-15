@@ -352,3 +352,32 @@ textarea:focus, select:focus {
   margin: 0;
   accent-color: #8292f4;
 }
+
+.person-look-meta {
+  margin: 4px 0 2px 26px;
+  padding: 7px;
+  border-radius: 8px;
+  background: #10141c;
+  border: 1px solid #30394a;
+}
+.person-look-meta summary {
+  cursor: pointer;
+  color: #b9c5d8;
+  font-size: 11px;
+}
+.person-look-meta textarea {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 7px;
+  padding: 7px;
+  resize: vertical;
+  border: 1px solid #343d4d;
+  border-radius: 7px;
+  background: #151a24;
+  color: #f0f2f8;
+  font: inherit;
+  font-size: 12px;
+}
+.person-look-meta .asset-prompt-only {
+  padding: 7px 0 0;
+}
