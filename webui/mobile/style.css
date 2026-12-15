@@ -851,3 +851,7 @@ input, textarea, select, .refmod-create > input, .refmod-create > select,
 .selection-count.has-selection{color:var(--theme-accent);border-color:var(--theme-accent);background:var(--theme-accent-soft)}
 .mobile-tabbar .tab-icon{width:25px;height:25px;font-size:24px;line-height:1}
 .mobile-tabbar .tab-icon-svg{display:block;width:25px;height:25px;flex:none}
+
+/* Tap a person reference thumbnail to select; double-tap opens full preview. */
+.person-asset-option .asset-thumb { cursor: pointer; touch-action: manipulation; }
+.person-asset-option.selected { border-color: var(--theme-accent); background: var(--theme-accent-soft); box-shadow: inset 0 0 0 1px var(--theme-accent); }
