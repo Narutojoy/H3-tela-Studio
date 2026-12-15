@@ -16,35 +16,24 @@ The first checkpoint is intentionally read-only:
 ## Files
 
 - `webui/mobile_server.py`: standard-library HTTP gateway; only proxies a fixed set of GET endpoints.
+- `webui/start_mobile_studio.ps1`: Windows PowerShell launcher with local API and bind-address checks.
 - `webui/mobile/index.html`, `app.js`, `style.css`: independent mobile page.
 
 ## Start (Windows PowerShell)
 
 1. Keep H3-tela Studio running normally. Its local API is expected at `http://127.0.0.1:8770` by default.
-2. Generate a random token with at least 32 characters and keep it private:
+2. Copy the `webui` folder from this branch into the same relative location in the program directory, preserving the existing desktop files.
+3. Open PowerShell and run:
 
    ```powershell
-   $bytes = New-Object byte[] 32
-   $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
-   $rng.GetBytes($bytes)
-   $rng.Dispose()
-   $token = [Convert]::ToBase64String($bytes)
-   $env:MOBILE_STUDIO_TOKEN = $token
+   powershell -NoProfile -ExecutionPolicy Bypass -File ".\webui\start_mobile_studio.ps1"
    ```
 
-3. Find the PC's WireGuard IPv4 address, then start the gateway using the Python interpreter bundled with H3-tela Studio:
+   The launcher uses the bundled interpreter at `<program directory>\python\python.exe` (the same runtime path documented by the project's MCP setup). It checks that the local H3-tela API is already responding, lists the computer's IPv4 addresses, verifies the selected address belongs to this PC, and asks for explicit confirmation before binding. It then generates a random 256-bit bearer token and starts the read-only gateway.
 
-   ```powershell
-   & "C:\path\to\H3-tela Studio\python\python.exe" ".\webui\mobile_server.py" --host "YOUR_WIREGUARD_IP" --port 8788
-   ```
+4. On the phone, connect WireGuard, open the URL printed by the launcher, and enter the one-time token shown in the PowerShell window.
 
-4. On the phone, with WireGuard connected, open `http://YOUR_WIREGUARD_IP:8788/mobile/` and enter the token printed/stored in the PowerShell variable:
-
-   ```powershell
-   $token
-   ```
-
-Do not put the token in a URL, source file, screenshot, or chat. The token is held in browser `sessionStorage` for the current tab session.
+Do not put the token in a URL, source file, screenshot, or chat. The token is held in browser `sessionStorage` for the current tab session. Closing the PowerShell process stops the gateway. The launcher does not change Windows Firewall rules.
 
 ## Network safety
 
