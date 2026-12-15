@@ -23,6 +23,8 @@ on:
       - "webui/mobile/**"
       - "webui/static/app.js"
       - "webui/static/index.html"
+      - "webui/static/qrcode.js"
+      - "webui/static/qrcode-LICENSE.txt"
       - "tools/make_release.py"
       - "tools/build_update.py"
       - "tests/**"
