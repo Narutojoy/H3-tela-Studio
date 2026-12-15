@@ -223,6 +223,12 @@
       Number.isFinite(controlStrength) && controlStrength >= 0 && controlStrength <= 2 &&
       Number.isFinite(controlStart) && controlStart >= 0 && controlStart <= 1 &&
       Number.isFinite(controlEnd) && controlEnd >= 0 && controlEnd <= 1 && controlEnd > controlStart);
+    const shiftVideoText = $("job-shift-video").value.trim();
+    const shiftAudioText = $("job-shift-audio").value.trim();
+    const sigmaValid = (shiftVideoText === "" && shiftAudioText === "") ||
+      (jobCapabilities.sigmaShift &&
+       (shiftVideoText === "" || (Number.isFinite(Number(shiftVideoText)) && Number(shiftVideoText) >= 0.1 && Number(shiftVideoText) <= 100)) &&
+       (shiftAudioText === "" || (Number.isFinite(Number(shiftAudioText)) && Number(shiftAudioText) >= 0.1 && Number(shiftAudioText) <= 100)));
     const windowFrames = Number($("job-window-frames").value);
     const targetSeconds = mode === "ref" ? end - start : Number($("job-seconds").value);
     const targetFrames = Number.isFinite(targetSeconds) && targetSeconds > 0
@@ -279,7 +285,7 @@
     $("job-submit").disabled = !jobEngineReady || !$("job-model").value || !modelCompatible ||
       (mode === "fl" && !$("job-first-frame").value) ||
       (mode === "ref" && (!$("job-reference-video").value || !clipValid)) ||
-      !inpaintValid || !controlValid || featureConflict || controlWindowConflict || !latentValid || !pixelValid || !dialStrengthsValid || !audioWindowValid || !refmodSettingsValid || !videoWindowValid;
+      !inpaintValid || !controlValid || !sigmaValid || featureConflict || controlWindowConflict || !latentValid || !pixelValid || !dialStrengthsValid || !audioWindowValid || !refmodSettingsValid || !videoWindowValid;
     if (mode === "ref" && !modelCompatible) {
       text($("job-status"), "参考视频模式需要 ref2va 系列主模型，请先在主模型列表中选择对应模型。");
     } else if (mode === "ref" && inpaintMode !== "" && !jobCapabilities.inpaint) {
