@@ -183,6 +183,73 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertEqual(result["videos"][0]["duration"], 12.5)
         self.assertNotIn("path", result["videos"][0])
 
+    def test_reference_video_job_builds_safe_trimmed_ref_payload(self):
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.NamedTemporaryFile(suffix=".safetensors") as model, tempfile.NamedTemporaryFile(suffix=".mp4") as video:
+            body = json.dumps({
+                "mode": "ref", "prompt": "follow the reference motion",
+                "model_id": "H3/ref2va_pruned_int8.safetensors",
+                "seconds": 4, "size": "640x1152", "steps": 6, "seed": 123,
+                "reference_video_id": Path(video.name).name,
+                "clip_start": 2.0, "clip_end": 6.0, "audio_mode": "forced",
+            }).encode()
+            payloads = {
+                "config": {"checkpoints": [{
+                    "rel": "H3/ref2va_pruned_int8.safetensors",
+                    "name": "ref2va_pruned_int8.safetensors",
+                    "bad": False, "path": model.name,
+                }], "loras": [], "loras_more": []},
+                "status": {"tela": {"state": "ready"}},
+                "inputs": {"items": [{
+                    "kind": "video", "path": video.name,
+                    "meta": {"duration": 12.0},
+                }]},
+            }
+            captured = {}
+
+            class FakeResponse:
+                status = 200
+                def read(self, _limit):
+                    return b'{"ok":true,"id":"0123456789abcdef0123456789abcdef"}'
+
+            class FakeConnection:
+                def __init__(self, host, port, timeout=15):
+                    self.host, self.port, self.timeout = host, port, timeout
+                def request(self, method, path, body, headers):
+                    captured["method"] = method
+                    captured["path"] = path
+                    captured["payload"] = json.loads(body.decode("utf-8"))
+                def getresponse(self):
+                    return FakeResponse()
+                def close(self):
+                    pass
+
+            handler = types.SimpleNamespace(
+                headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+                rfile=io.BytesIO(body),
+                server=types.SimpleNamespace(upstream="http://127.0.0.1:8770"),
+                upstream_json=lambda key: payloads[key],
+                send_json=lambda value, status=200, extra_headers=(): (status, value),
+            )
+            with patch.object(mobile_server.http.client, "HTTPConnection", FakeConnection):
+                status, result = mobile_server.MobileHandler.submit_text_video(handler)
+
+            self.assertEqual(status, 200)
+            self.assertTrue(result["ok"])
+            self.assertEqual(captured["method"], "POST")
+            self.assertEqual(captured["path"], "/api/jobs")
+            payload = captured["payload"]
+            self.assertEqual(payload["tab"], "ref")
+            self.assertEqual(payload["request"]["refs"], [video.name])
+            self.assertEqual(payload["request"]["audio"], "forced")
+            self.assertEqual(payload["trim"]["path"], video.name)
+            self.assertEqual(payload["trim"]["start"], 2.0)
+            self.assertEqual(payload["trim"]["end"], 6.0)
+            self.assertEqual(payload["cut"], 4.0)
+            self.assertEqual(payload["request"]["frames"], 107)
+
     def test_upload_signature_checks_extension_and_content(self):
         self.assertTrue(mobile_server.valid_upload_signature(".png", b"\x89PNG\r\n\x1a\nrest"))
         self.assertTrue(mobile_server.valid_upload_signature(".mp4", b"0000ftypisom"))
