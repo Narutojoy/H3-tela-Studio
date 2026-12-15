@@ -2,9 +2,7 @@
 
 ## Scope of this branch
 
-This branch adds an independent mobile dashboard beside the existing desktop UI. It does not modify `webui/server.py`, the desktop assets, Tela, the model folders, or the generation queue. Mobile uploads are passed through the existing upload endpoint; generation and other destructive actions remain disabled.
-
-The first checkpoint intentionally keeps generation and destructive actions disabled:
+This branch adds an independent mobile dashboard beside the existing desktop UI. It does not modify `webui/server.py`, the desktop assets, Tela, or the model folders. Mobile uploads are passed through the existing upload endpoint. The first constrained text-to-video submission path adds jobs to the existing queue; other generation modes and destructive actions remain disabled.
 
 - Show Tela state, current job, queue count, GPU/system primitive metrics.
 - List scanned checkpoints and LoRAs without exposing local absolute paths.
@@ -18,7 +16,7 @@ The first checkpoint intentionally keeps generation and destructive actions disa
 
 ## Files
 
-- `webui/mobile_server.py`: standard-library HTTP gateway; proxies fixed read-only endpoints, history-ID-bound video streams, and bounded media uploads.
+- `webui/mobile_server.py`: standard-library HTTP gateway; proxies allowlisted status reads, history-ID-bound video streams, bounded media uploads, and constrained text-to-video jobs.
 - `webui/start_mobile_studio.ps1`: Windows PowerShell launcher with local API and bind-address checks.
 - `webui/mobile/index.html`, `app.js`, `style.css`: independent mobile page.
 
@@ -51,10 +49,9 @@ Do not put the token in a URL, source file, screenshot, or chat. The token is he
 ## Known follow-up work
 
 1. Test on the user's packaged Windows Python runtime and verify the actual local WebUI port.
-2. Add bounded/streamed upload with size limits, extension and content validation, duplicate-safe names, and integrity checks.
-4. Add a typed generation API that accepts selected model and asset IDs, resolves them to approved paths server-side, validates the request, and submits to the existing queue.
-5. Add task refresh and cancellation with explicit confirmation; keep cancellation separate from browser disconnect.
-6. Add HTTPS for trusted PWA installation, and only then add a service worker that caches static assets but never private API or video responses.
+2. Extend generation beyond the first constrained T2V path: reference asset IDs, image-to-video, first/last-frame, LoRA selection, and advanced H3 options.
+3. Add task cancellation with explicit confirmation; keep cancellation separate from browser disconnect.
+4. Add HTTPS for trusted PWA installation, and only then add a service worker that caches static assets but never private API or video responses.
 
 ## Validation status
 
