@@ -32,6 +32,7 @@ STATIC_FILES = {
     "/mobile/style.css": ("style.css", "text/css; charset=utf-8"),
 }
 MAX_UPLOAD_BYTES = 256 * 1024 * 1024
+MOBILE_SIZES = {"640x1152", "1152x640", "640x640", "832x480", "480x832"}
 UPLOAD_EXTENSIONS = {
     ".png", ".jpg", ".jpeg", ".webp", ".bmp",
     ".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v",
@@ -242,14 +243,96 @@ class MobileHandler(BaseHTTPRequestHandler):
             ],
         }
 
+    def submit_text_video(self):
+        if self.headers.get("Transfer-Encoding"):
+            return self.send_json({"ok": False, "error": "不支持分块请求"}, 411)
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            length = 0
+        if length <= 0 or length > 64 * 1024:
+            return self.send_json({"ok": False, "error": "请求体大小无效"}, 413 if length > 64 * 1024 else 400)
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeError, ValueError):
+            return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed"}:
+            return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
+
+        prompt = body.get("prompt")
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 8000:
+            return self.send_json({"ok": False, "error": "提示词不能为空，且不能超过 8000 个字符"}, 400)
+        model_id = body.get("model_id")
+        if not isinstance(model_id, str) or not model_id or len(model_id) > 240:
+            return self.send_json({"ok": False, "error": "请选择主模型"}, 400)
+        seconds = body.get("seconds")
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 1 <= seconds <= 15:
+            return self.send_json({"ok": False, "error": "时长必须在 1 到 15 秒之间"}, 400)
+        size = body.get("size")
+        if size not in MOBILE_SIZES:
+            return self.send_json({"ok": False, "error": "分辨率不在允许列表中"}, 400)
+        steps = body.get("steps", 6)
+        if isinstance(steps, bool) or not isinstance(steps, int) or not 1 <= steps <= 25:
+            return self.send_json({"ok": False, "error": "采样步数必须为 1 到 25 的整数"}, 400)
+        seed = body.get("seed", -1)
+        if isinstance(seed, bool) or not isinstance(seed, int) or not -1 <= seed <= 2147483647:
+            return self.send_json({"ok": False, "error": "种子必须为 -1（随机）或 0 到 2147483647"}, 400)
+
+        config = self.upstream_json("config")
+        model = next((x for x in (config.get("checkpoints") or [])
+                      if isinstance(x, dict) and x.get("rel") == model_id), None)
+        if not model or model.get("bad") or not model.get("path") or not Path(model["path"]).is_file():
+            return self.send_json({"ok": False, "error": "所选主模型不存在或无法读取，请刷新模型列表"}, 400)
+        status = self.upstream_json("status")
+        tela = status.get("tela") or {}
+        if tela.get("state") != "ready":
+            return self.send_json({"ok": False, "error": "Tela 引擎尚未就绪，暂不能提交生成任务"}, 409)
+
+        # H3 requires frame counts in the 17k+5 sequence. Match the desktop UI's
+        # 24 fps rounding and trim the finished clip back to the requested seconds.
+        target = seconds * 24
+        frames = next((17 * (k + 1) + 5 for k in range(85)
+                       if 17 * (k + 1) + 5 >= target - 0.5), 1450)
+        payload = {
+            "tab": "t2v",
+            "request": {"prompt": prompt.strip(), "size": size,
+                        "frames": frames, "seed": seed, "steps": steps},
+            "profile": {"checkpoint": model["path"], "loras": []},
+            "cut": round(float(seconds), 3),
+        }
+        upstream = urlsplit(self.server.upstream)
+        connection = http.client.HTTPConnection("127.0.0.1", upstream.port, timeout=15)
+        try:
+            raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            connection.request("POST", "/api/jobs", body=raw,
+                               headers={"Content-Type": "application/json",
+                                        "Content-Length": str(len(raw))})
+            response = connection.getresponse()
+            result_raw = response.read(256 * 1024 + 1)
+            if len(result_raw) > 256 * 1024:
+                return self.send_json({"ok": False, "error": "小肥猴返回内容过大"}, 502)
+            result = json.loads(result_raw.decode("utf-8"))
+            if response.status >= 400 or not isinstance(result, dict) or not result.get("ok"):
+                message = result.get("error", "小肥猴拒绝了任务") if isinstance(result, dict) else "小肥猴返回异常"
+                return self.send_json({"ok": False, "error": str(message)[:240]}, 502)
+            return self.send_json({"ok": True, "id": result.get("id"),
+                                   "frames": frames, "seconds": seconds,
+                                   "model": model.get("name")})
+        except (OSError, http.client.HTTPException, ValueError):
+            return self.send_json({"ok": False, "error": "提交任务失败，请检查小肥猴后台连接"}, 502)
+        finally:
+            connection.close()
+
     def do_POST(self):
         parsed = urlsplit(self.path)
-        if parsed.query or parsed.fragment or parsed.path != "/m/api/upload":
+        if parsed.query or parsed.fragment or parsed.path not in ("/m/api/upload", "/m/api/jobs"):
             return self.send_json({"ok": False, "error": "not found"}, 404)
         supplied = self.headers.get("Authorization", "")
         expected = "Bearer " + self.server.mobile_token
         if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
             return self.send_json({"ok": False, "error": "未授权"}, 401)
+        if parsed.path == "/m/api/jobs":
+            return self.submit_text_video()
         if self.headers.get("Transfer-Encoding"):
             return self.send_json({"ok": False, "error": "不支持分块传输，请使用带长度的文件上传"}, 411)
         try:
@@ -334,6 +417,18 @@ class MobileHandler(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.send_json({"ok": False, "error": "未授权，请先输入访问令牌"}, 401)
 
+        if parsed.path == "/m/api/options":
+            config = self.upstream_json("config")
+            status = self.upstream_json("status")
+            checkpoints = [
+                {"id": item.get("rel"), "name": item.get("name"),
+                 "rel": item.get("rel"), "bad": bool(item.get("bad"))}
+                for item in (config.get("checkpoints") or [])
+                if isinstance(item, dict) and item.get("rel")
+            ]
+            return self.send_json({"ok": True, "tela_state": (status.get("tela") or {}).get("state"),
+                                   "checkpoints": checkpoints,
+                                   "sizes": sorted(MOBILE_SIZES)})
         if parsed.path == "/m/api/health":
             cookie = ("MOBILE_STUDIO_SESSION=" + self.server.mobile_token +
                       "; HttpOnly; SameSite=Strict; Path=/m/api/; Max-Age=28800")
