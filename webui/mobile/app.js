@@ -468,6 +468,7 @@
         }
       }
       fillAssetChecks(personList, data.images || [], "person", 12, false, "素材库中没有图片");
+      syncPersonLookControls();
       fillAssetChecks(refmodBuildImages, data.images || [], "refmod-build", 8,
         !jobCapabilities.refmods, "素材库中没有可用于制作 RefMod 的图片");
       fillAssetChecks(extraVideoList, data.videos || [], "extra-video", 3,
@@ -716,6 +717,13 @@
         payload.person_prompt_only_ids = Array.from($("job-person-images").querySelectorAll("input[data-person-prompt-only]:checked"))
           .map(input => input.dataset.personPromptOnly);
       }
+      payload.looks = selectedPersonInputs.map(input => {
+        const row = input.closest(".person-asset-option");
+        const other = row.querySelector('[data-person-look-field="other"]').value.trim();
+        const envOther = row.querySelector('[data-person-look-field="envOther"]').value.trim();
+        const scene = row.querySelector("[data-person-scene]").checked;
+        return other || envOther || scene ? { other, envOther, scene } : null;
+      });
       payload.looks = selectedPersonInputs.map(input => {
         const row = input.closest(".person-asset-option");
         const other = row.querySelector('[data-person-look-field="other"]').value.trim();
