@@ -139,6 +139,10 @@
     return data;
   }
   function updateJobButton() {
+    const buildName = $("job-refmod-new-name").value.trim();
+    const buildImages = $("job-refmod-build-images").querySelectorAll('input[data-asset-group="refmod-build"]:checked');
+    $("job-refmod-build").disabled = !jobCapabilities.refmods ||
+      !/^[A-Za-z0-9_-]{1,48}$/.test(buildName) || buildImages.length < 1 || buildImages.length > 8;
     const mode = $("job-mode").value;
     $("job-frame-assets").hidden = mode !== "fl";
     $("job-ref-assets").hidden = mode !== "ref";
@@ -761,6 +765,7 @@
   });
   $("job-refmod-build-images").addEventListener("change", updateJobButton);
   $("job-refmod-build-images").addEventListener("input", updateJobButton);
+  $("job-refmod-new-name").addEventListener("input", updateJobButton);
   $("job-submit").addEventListener("click", submitMobileJob);
   $("job-dials-list").addEventListener("change", event => {
     const input = event.target;
