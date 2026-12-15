@@ -141,6 +141,12 @@
           </div>
           <p class="muted-text">像素超分在视频生成完成后由 Tela 执行；需要模型及对应 VAE 都已安装。移动端暂不支持 latent 二采后自动串联像素超分。</p>
         </details>
+        <details class="advanced-options">
+          <summary>Dial 风格引导</summary>
+          <p class="muted-text">选择一个或多个 Dial，把提示词理解方向往特定风格推。强度可正可负；锁定后，其他 Dial 会避开这个方向。</p>
+          <div id="job-dials-list" class="asset-check-list"><p class="muted-text">读取 Dial 模型中…</p></div>
+          <p class="muted-text">最多选择 8 个；需要 Tela 支持 Dial 的新内核。</p>
+        </details>
         <label for="job-prompt">提示词</label>
         <textarea id="job-prompt" rows="5" maxlength="8000" placeholder="描述你希望生成的视频画面、动作和镜头。"></textarea>
         <label for="job-model">主模型</label>
