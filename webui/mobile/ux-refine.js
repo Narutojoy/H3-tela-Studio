@@ -184,6 +184,7 @@
           if (!result.ok) throw new Error(result.error || "移入回收站失败");
           mediaItems = mediaItems.filter(x => x.asset_id !== item.asset_id);
           renderMediaLibrary();
+          window.dispatchEvent(new Event("mobile-overview-refresh"));
         } catch(error) {
           window.alert(error.message || "操作失败");
           remove.disabled = false;
@@ -259,7 +260,11 @@
       const count=Number(trashEmpty.dataset.count||0);
       if(!count||!window.confirm("确定永久删除回收站中的全部 "+count+" 项素材？此操作无法恢复。"))return;
       trashEmpty.disabled=true;
-      try{await window.mobileStudioApi("/m/api/trash/empty",{});await loadMobileTrash();}
+      try{
+        await window.mobileStudioApi("/m/api/trash/empty",{});
+        await loadMobileTrash();
+        window.dispatchEvent(new Event("mobile-overview-refresh"));
+      }
       catch(error){window.alert(error.message||"清空回收站失败");trashEmpty.disabled=false;}
     });
   }
