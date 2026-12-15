@@ -236,7 +236,6 @@
           (upscaleInterval === "" || (Number.isInteger(Number(upscaleInterval)) && Number(upscaleInterval) >= 1 && Number(upscaleInterval) <= 120))
         : ["lab", "wavelet", "adain", "off"].includes($("job-upscale-cfix").value) &&
           [0, 512, 768, 1024].includes(upscaleTile)));
-    const latentPixelConflict = latentEnabled && pixelEnabled;
     const selectedDials = Array.from($("job-dials-list").querySelectorAll("input[data-dial-id]:checked"));
     const dialStrengthsValid = selectedDials.length <= 8 && selectedDials.every(input => {
       const strength = Number(input.closest(".dial-row").querySelector("[data-dial-strength]").value);
@@ -253,7 +252,7 @@
     $("job-submit").disabled = !jobEngineReady || !$("job-model").value || !modelCompatible ||
       (mode === "fl" && !$("job-first-frame").value) ||
       (mode === "ref" && (!$("job-reference-video").value || !clipValid)) ||
-      !inpaintValid || !controlValid || featureConflict || controlWindowConflict || !latentValid || !pixelValid || latentPixelConflict || !dialStrengthsValid || !audioWindowValid || !refmodSettingsValid;
+      !inpaintValid || !controlValid || featureConflict || controlWindowConflict || !latentValid || !pixelValid || !dialStrengthsValid || !audioWindowValid || !refmodSettingsValid;
     if (mode === "ref" && !modelCompatible) {
       text($("job-status"), "参考视频模式需要 ref2va 系列主模型，请先在主模型列表中选择对应模型。");
     } else if (mode === "ref" && inpaintMode !== "" && !jobCapabilities.inpaint) {
