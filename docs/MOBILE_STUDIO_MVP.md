@@ -64,7 +64,7 @@ Do not put the token in a URL, source file, screenshot, or chat. The token is he
 
 1. Test on the user's packaged Windows Python runtime and verify the actual local WebUI port.
 2. Continue closing the remaining desktop parity gaps, especially per-reference-video metadata controls and additional workflow-specific options not yet represented in the mobile form.
-3. Configure HTTPS for the WireGuard-bound gateway, then test browser trust and PWA installation on Android. The PWA manifest and static-only service worker are now in place; they deliberately remain inactive on the current HTTP origin.
+3. Test the optional TLS launcher path with a trusted certificate on the actual Android phone, then verify PWA installation and offline shell behavior. The PWA manifest and static-only service worker are in place; they remain inactive on HTTP.
 
 ## Validation status
 
