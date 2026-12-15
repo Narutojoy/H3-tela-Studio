@@ -344,7 +344,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "video_options", "audio_reference_ids", "audio_mode", "audio_window", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "dials", "refmods", "sampler", "cfg", "prompt_neg", "window_frames", "reference_image_size", "person_prompt_only_ids"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "video_options", "audio_reference_ids", "audio_mode", "audio_window", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "dials", "refmods", "sampler", "cfg", "prompt_neg", "window_frames", "reference_image_size", "person_prompt_only_ids", "autofix", "blur"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
@@ -360,6 +360,18 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "自动扩写只适用于参考视频模式"}, 400)
         inpaint_spec = body.get("inpaint")
         controlnet_spec = body.get("controlnet")
+        autofix = body.get("autofix", False)
+        blur = body.get("blur")
+        if not isinstance(autofix, bool):
+            return self.send_json({"ok": False, "error": "自动修脸开关必须是布尔值"}, 400)
+        if blur is not None and blur not in ("auto", "1", "2", "3", "4", "5"):
+            return self.send_json({"ok": False, "error": "人脸模糊等级无效"}, 400)
+        if (autofix or blur is not None) and mode != "ref":
+            return self.send_json({"ok": False, "error": "自动修脸和人脸模糊只适用于参考视频模式"}, 400)
+        if (autofix or blur is not None) and not (status.get("tela") or {}).get("new"):
+            return self.send_json({"ok": False, "error": "当前 Tela 引擎版本不支持自动修脸或人脸模糊"}, 400)
+        if (autofix or blur is not None) and inpaint_spec is not None:
+            return self.send_json({"ok": False, "error": "自动修脸和人脸模糊不能与局部重绘同时使用"}, 400)
         latent_spec = body.get("latent")
         ups_spec = body.get("ups")
         dial_specs = body.get("dials")
@@ -660,7 +672,7 @@ class MobileHandler(BaseHTTPRequestHandler):
 
         if mode == "ref" and (body.get("first_frame_id") or body.get("last_frame_id")):
             return self.send_json({"ok": False, "error": "参考视频模式不能携带首尾帧素材"}, 400)
-        if mode != "ref" and (body.get("reference_video_id") or body.get("clip_start") is not None or body.get("clip_end") is not None or body.get("person_image_id") or body.get("person_image_ids") or body.get("additional_video_ids") or body.get("audio_reference_ids") or body.get("audio_mode") is not None or "video_options" in body or body.get("reference_image_size") is not None or body.get("person_prompt_only_ids") is not None or audio_window_spec is not None or "expand_prompt" in body):
+        if mode != "ref" and (body.get("reference_video_id") or body.get("clip_start") is not None or body.get("clip_end") is not None or body.get("person_image_id") or body.get("person_image_ids") or body.get("additional_video_ids") or body.get("audio_reference_ids") or body.get("audio_mode") is not None or "video_options" in body or body.get("reference_image_size") is not None or body.get("person_prompt_only_ids") is not None or audio_window_spec is not None or "expand_prompt" in body or "autofix" in body or "blur" in body):
             return self.send_json({"ok": False, "error": "该模式不能携带参考视频参数"}, 400)
 
         mobile_refmods = []
@@ -923,6 +935,8 @@ class MobileHandler(BaseHTTPRequestHandler):
             "inpaint": mobile_inpaint,
             "extras": mobile_extras,
             "refmods": mobile_refmods,
+            "autofix": bool(autofix),
+            "blur": blur,
         }
         upstream = urlsplit(self.server.upstream)
         if upstream.hostname != "127.0.0.1" or not upstream.port:
