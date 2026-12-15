@@ -14,7 +14,21 @@
   let historyFilter = "all";
   let jobEngineReady = false;
   let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false, dial: false, audioWindow: false, refmods: false, referenceImageOptions: false, faceTools: false, sigmaShift: false, remake: false };
+  const MODEL_CATEGORY_OPEN_KEY = "h3tela-mobile-model-category-open-v1";
   const modelCategoryOpenState = new Map();
+  try {
+    const savedModelCategoryState = JSON.parse(localStorage.getItem(MODEL_CATEGORY_OPEN_KEY) || "{}");
+    if (savedModelCategoryState && typeof savedModelCategoryState === "object" && !Array.isArray(savedModelCategoryState)) {
+      Object.entries(savedModelCategoryState).forEach(([category, isOpen]) => {
+        if (typeof isOpen === "boolean") modelCategoryOpenState.set(category, isOpen);
+      });
+    }
+  } catch (_) {}
+  function saveModelCategoryOpenState() {
+    try {
+      localStorage.setItem(MODEL_CATEGORY_OPEN_KEY, JSON.stringify(Object.fromEntries(modelCategoryOpenState)));
+    } catch (_) {}
+  }
   let lastAssetSignature = null;
 
   const MOBILE_TEMPLATES = {
@@ -290,7 +304,7 @@
       details.open = modelCategoryOpenState.has(label)
         ? modelCategoryOpenState.get(label)
         : label === "主模型" || label === "常用 LoRA";
-      details.addEventListener("toggle", () => modelCategoryOpenState.set(label, details.open));
+      details.addEventListener("toggle", () => { modelCategoryOpenState.set(label, details.open); saveModelCategoryOpenState(); });
       const summary = document.createElement("summary");
       summary.textContent = label + "（" + items.length + "）";
       const list = document.createElement("div");
