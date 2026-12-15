@@ -12,6 +12,7 @@ The first checkpoint intentionally keeps generation and destructive actions disa
 - Preview completed history videos through a server-side history-ID lookup and byte-range proxy; the phone never supplies a filesystem path.
 - Require a bearer token for API operations; a short-lived HttpOnly session cookie is used only for browser-native video playback.
 - Upload images, videos, and audio through a size-limited, signature-checked gateway endpoint with upload progress.
+- Submit a constrained text-to-video job: the phone sends a model ID and approved generation settings, while the gateway resolves the actual checkpoint path on the PC. The first mobile generation path intentionally supports T2V only, 1–15 seconds, a small resolution allowlist, and 1–25 sampling steps.
 - Bind the gateway to one explicit IP address. For remote access, use the PC's WireGuard interface IP, not `0.0.0.0`.
 - Keep the existing H3-tela HTTP server bound to `127.0.0.1`.
 
@@ -44,7 +45,8 @@ Do not put the token in a URL, source file, screenshot, or chat. The token is he
 - Add a Windows Firewall inbound rule limited to the WireGuard interface/profile and the chosen TCP port. Do not create a public-network allow rule.
 - The gateway uses HTTP inside the WireGuard tunnel. This first checkpoint is not yet a fully installable PWA; service-worker installation requires a trusted HTTPS origin.
 - The existing local H3-tela API has no authentication. It remains loopback-only and must never be exposed directly.
-- The only POST route is authenticated `/m/api/upload`. It requires a bearer header (cookie-only requests are rejected), a declared content length, a 256 MB maximum, an allowlisted extension, and a matching file signature. It streams data to the loopback backend in chunks. Generation, cancellation, deletion, settings changes, and arbitrary file streaming remain unavailable. Video preview is limited to completed video entries in the existing history list; the upstream `/file` endpoint applies its own allowed-directory check.
+- Authenticated POST routes are `/m/api/upload` and `/m/api/jobs`. Upload requires a bearer header (cookie-only requests are rejected), a declared content length, a 256 MB maximum, an allowlisted extension, and a matching file signature. It streams data to the loopback backend in chunks.
+- Mobile job submission accepts only a strict T2V field allowlist. The gateway resolves a model's relative ID against the live model scan, rejects unreadable models and non-ready Tela state, computes H3's required 17k+5 frame count, and forwards only the validated payload. It does not accept browser-supplied paths, LoRAs, refs, arbitrary tabs, or advanced desktop form fields. Cancellation, deletion, settings changes, and arbitrary file streaming remain unavailable. Video preview is limited to completed video entries in the existing history list; the upstream `/file` endpoint applies its own allowed-directory check.
 
 ## Known follow-up work
 
