@@ -4,7 +4,7 @@
   let token = sessionStorage.getItem(tokenKey) || "";
   let timer = null;
   let jobEngineReady = false;
-  let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false, dial: false, audioWindow: false };
+  let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false, dial: false, audioWindow: false, refmods: false };
 
   function text(el, value) { el.textContent = value == null || value === "" ? "—" : String(value); }
   function metricLine(obj) {
@@ -238,10 +238,18 @@
       const strength = Number(input.closest(".dial-row").querySelector("[data-dial-strength]").value);
       return jobCapabilities.dial && Number.isFinite(strength) && strength >= -2 && strength <= 2;
     });
+    const selectedRefmods = Array.from($("job-refmods-list").querySelectorAll("input[data-refmod-name]:checked"));
+    const refmodSettingsValid = mode !== "ref" || selectedRefmods.length <= 8 && selectedRefmods.every(input => {
+      const row = input.closest(".refmod-row");
+      const strength = Number(row.querySelector("[data-refmod-strength]").value);
+      const copies = Number(row.querySelector("[data-refmod-copies]").value);
+      return jobCapabilities.refmods && Number.isFinite(strength) && strength >= 0 && strength <= 1 &&
+        Number.isInteger(copies) && copies >= 1 && copies <= 10;
+    });
     $("job-submit").disabled = !jobEngineReady || !$("job-model").value || !modelCompatible ||
       (mode === "fl" && !$("job-first-frame").value) ||
       (mode === "ref" && (!$("job-reference-video").value || !clipValid)) ||
-      !inpaintValid || !controlValid || featureConflict || controlWindowConflict || !latentValid || !pixelValid || latentPixelConflict || !dialStrengthsValid || !audioWindowValid;
+      !inpaintValid || !controlValid || featureConflict || controlWindowConflict || !latentValid || !pixelValid || latentPixelConflict || !dialStrengthsValid || !audioWindowValid || !refmodSettingsValid;
     if (mode === "ref" && !modelCompatible) {
       text($("job-status"), "参考视频模式需要 ref2va 系列主模型，请先在主模型列表中选择对应模型。");
     } else if (mode === "ref" && inpaintMode !== "" && !jobCapabilities.inpaint) {
@@ -266,6 +274,8 @@
       text($("job-status"), "Dial 最多选择 8 个，且每个强度必须在 -2 到 2 之间；当前引擎也必须支持 Dial。");
     } else if (audioWindowEnabled && !audioWindowValid) {
       text($("job-status"), "原片声音锁定区间必须在当前截取片段内，且不能与局部重绘、latent 二采或不兼容的多参考素材组合。");
+    } else if (mode === "ref" && !refmodSettingsValid) {
+      text($("job-status"), "RefMod 最多选择 8 个；每个强度需在 0 到 1 之间，重复次数需在 1 到 10 之间。");
     }
   }
   async function loadJobOptions() {
@@ -280,7 +290,8 @@
         latent: !!data.supports_latent_upscale && (data.latent_upscalers || []).length > 0,
         pixel: !!data.supports_pixel_upscale && (data.upscalers || []).length > 0,
         dial: !!data.supports_dial,
-        audioWindow: !!data.supports_audio_window
+        audioWindow: !!data.supports_audio_window,
+        refmods: !!data.supports_refmods
       };
       select.replaceChildren();
       const usable = (data.checkpoints || []).filter(item => !item.bad);
@@ -317,6 +328,7 @@
       const latentModelSelect = $("job-latent-model");
       const upscaleModelSelect = $("job-upscale-model");
       const dialList = $("job-dials-list");
+      const refmodList = $("job-refmods-list");
       first.replaceChildren();
       last.replaceChildren();
       personList.replaceChildren();
@@ -328,6 +340,7 @@
       latentModelSelect.replaceChildren();
       upscaleModelSelect.replaceChildren();
       dialList.replaceChildren();
+      refmodList.replaceChildren();
       function fillAssetChecks(container, items, group, limit, disabled, emptyLabel) {
         if (!items.length) {
           const empty = document.createElement("p");
@@ -384,6 +397,48 @@
       $("job-latent-enabled").disabled = !jobCapabilities.latent;
       $("job-upscale-enabled").disabled = !jobCapabilities.pixel;
       $("job-inpaint-mode").disabled = !jobCapabilities.inpaint;
+      if (!(data.refmods || []).length) {
+        const note = document.createElement("p");
+        note.className = "muted-text";
+        note.textContent = "电脑端尚未制作 RefMod。";
+        refmodList.append(note);
+      } else {
+        (data.refmods || []).forEach(item => {
+          const row = document.createElement("div");
+          row.className = "refmod-row";
+          const pick = document.createElement("input");
+          pick.type = "checkbox";
+          pick.dataset.refmodName = item.name;
+          pick.disabled = !jobCapabilities.refmods;
+          const name = document.createElement("span");
+          name.className = "refmod-name";
+          name.textContent = item.name + (item.kb ? " · " + item.kb + " KB" : "");
+          const strength = document.createElement("input");
+          strength.type = "number";
+          strength.min = "0";
+          strength.max = "1";
+          strength.step = "0.05";
+          strength.value = "1";
+          strength.dataset.refmodStrength = "1";
+          strength.setAttribute("aria-label", item.name + " 强度");
+          const copies = document.createElement("input");
+          copies.type = "number";
+          copies.min = "1";
+          copies.max = "10";
+          copies.step = "1";
+          copies.value = "1";
+          copies.dataset.refmodCopies = "1";
+          copies.setAttribute("aria-label", item.name + " 重复次数");
+          row.append(pick, name, strength, copies);
+          refmodList.append(row);
+        });
+        if (!jobCapabilities.refmods) {
+          const note = document.createElement("p");
+          note.className = "muted-text";
+          note.textContent = "当前 Tela 引擎版本不支持 RefMod。";
+          refmodList.append(note);
+        }
+      }
       if (!(data.dials || []).length) {
         const note = document.createElement("p");
         note.className = "muted-text";
@@ -570,6 +625,14 @@
         };
       }
       payload.expand_prompt = $("job-expand-prompt").checked;
+      const selectedRefmodsForJob = Array.from($("job-refmods-list").querySelectorAll("input[data-refmod-name]:checked"));
+      if (selectedRefmodsForJob.length) {
+        payload.refmods = selectedRefmodsForJob.map(input => ({
+          name: input.dataset.refmodName,
+          strength: Number(input.closest(".refmod-row").querySelector("[data-refmod-strength]").value),
+          copies: Number(input.closest(".refmod-row").querySelector("[data-refmod-copies]").value)
+        }));
+      }
       const inpaintMode = $("job-inpaint-mode").value;
       if (inpaintMode) {
         payload.inpaint = {
@@ -663,6 +726,18 @@
     updateJobButton();
   });
   $("job-dials-list").addEventListener("input", updateJobButton);
+  $("job-refmods-list").addEventListener("change", event => {
+    const input = event.target;
+    if (input instanceof HTMLInputElement && input.dataset.refmodName && input.checked) {
+      const checked = $("job-refmods-list").querySelectorAll("input[data-refmod-name]:checked");
+      if (checked.length > 8) {
+        input.checked = false;
+        text($("job-status"), "RefMod 最多选择 8 个。");
+      }
+    }
+    updateJobButton();
+  });
+  $("job-refmods-list").addEventListener("input", updateJobButton);
   $("job-mode").addEventListener("change", updateJobButton);
   ["job-inpaint-mode", "job-mask-asset", "job-inpaint-denoise", "job-mask-grow",
    "job-mask-feather", "job-mask-invert", "job-facefix", "job-controlnet-enabled",
