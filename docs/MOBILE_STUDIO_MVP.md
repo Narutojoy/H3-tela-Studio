@@ -25,7 +25,9 @@ The first checkpoint is intentionally read-only:
 
    ```powershell
    $bytes = New-Object byte[] 32
-   [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+   $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+   $rng.GetBytes($bytes)
+   $rng.Dispose()
    $token = [Convert]::ToBase64String($bytes)
    $env:MOBILE_STUDIO_TOKEN = $token
    ```
