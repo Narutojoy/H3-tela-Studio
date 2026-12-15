@@ -56,6 +56,43 @@
           <div id="job-audio-references" class="asset-check-list"><p class="muted-text">读取素材库中…</p></div>
           <label for="job-audio-mode">声音处理</label>
           <select id="job-audio-mode"><option value="generate">生成声音</option><option value="forced">沿用参考视频原声</option><option value="none">无声</option></select>
+          <details class="advanced-options">
+            <summary>局部重绘（仅参考视频模式）</summary>
+            <label for="job-inpaint-mode">重绘方式</label>
+            <select id="job-inpaint-mode"><option value="">关闭</option><option value="face">自动找脸（重绘脸部）</option><option value="mask">使用遮罩</option></select>
+            <div id="job-inpaint-controls" hidden>
+              <label for="job-mask-asset">遮罩素材（白色重画、黑色保留）</label>
+              <select id="job-mask-asset"><option value="">请选择图片或遮罩视频</option></select>
+              <div class="job-grid">
+                <div><label for="job-inpaint-denoise">重画强度（0.3–1）</label><input id="job-inpaint-denoise" type="number" min="0.3" max="1" step="0.05" value="0.7"></div>
+                <div><label for="job-mask-grow">遮罩外扩 px</label><input id="job-mask-grow" type="number" min="0" max="256" step="1" value="8"></div>
+                <div><label for="job-mask-feather">边缘羽化 px</label><input id="job-mask-feather" type="number" min="0" max="256" step="1" value="12"></div>
+              </div>
+              <label class="inline-check"><input id="job-mask-invert" type="checkbox"> 反转遮罩</label>
+              <label class="inline-check"><input id="job-facefix" type="checkbox"> 启用 FaceFix 高清修脸（额外增加一次处理）</label>
+            </div>
+            <p class="muted-text">局部重绘以截取的参考视频为底片，只重画遮罩区域；不能与 ControlNet 同时使用。</p>
+          </details>
+          <details class="advanced-options">
+            <summary>ControlNet 结构控制</summary>
+            <label class="inline-check"><input id="job-controlnet-enabled" type="checkbox"> 启用 ControlNet（额外占用显存）</label>
+            <div id="job-controlnet-controls" hidden>
+              <label for="job-controlnet-model">ControlNet 模型</label>
+              <select id="job-controlnet-model"><option value="">读取模型列表中…</option></select>
+              <label for="job-controlnet-source">控制素材来源</label>
+              <select id="job-controlnet-source"><option value="asset">选择控制图片 / 视频</option><option value="edges">从参考视频自动提取边缘（仅参考视频模式）</option></select>
+              <div id="job-controlnet-media-wrap">
+                <label for="job-controlnet-media">控制图片 / 视频</label>
+                <select id="job-controlnet-media"><option value="">请选择控制素材</option></select>
+              </div>
+              <div class="job-grid">
+                <div><label for="job-controlnet-strength">强度（0–3）</label><input id="job-controlnet-strength" type="number" min="0" max="3" step="0.05" value="1.5"></div>
+                <div><label for="job-controlnet-start">开始进度</label><input id="job-controlnet-start" type="number" min="0" max="1" step="0.05" value="0"></div>
+                <div><label for="job-controlnet-end">结束进度</label><input id="job-controlnet-end" type="number" min="0" max="1" step="0.05" value="0.75"></div>
+              </div>
+            </div>
+            <p class="muted-text">ControlNet 不能与局部重绘或超出单窗口长度的长视频分段同时使用。参考视频模式可自动提取边缘线稿。</p>
+          </details>
           <label class="inline-check"><input id="job-expand-prompt" type="checkbox" checked> 自动扩写人物替换提示词（推荐；已有六段式提示词不会改写）</label>
           <p class="muted-text">参考视频截取区间必须在 1–15 秒内。人物参考图用于身份/外观参考。</p>
         </div>
