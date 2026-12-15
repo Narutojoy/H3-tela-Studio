@@ -1,8 +1,9 @@
 """Mobile Studio gateway for H3-tela Studio.
 
 The gateway binds to one explicit IP address, keeps the original H3-tela
-server on 127.0.0.1, and requires a bearer token. It exposes only allowlisted
-read operations, history-ID video playback, and bounded media uploads.
+server on 127.0.0.1, and requires a bearer token. It exposes allowlisted
+status reads, history-ID video playback, bounded uploads, and constrained
+text-to-video job submission.
 """
 from __future__ import annotations
 
@@ -252,6 +253,8 @@ class MobileHandler(BaseHTTPRequestHandler):
             length = 0
         if length <= 0 or length > 64 * 1024:
             return self.send_json({"ok": False, "error": "请求体大小无效"}, 413 if length > 64 * 1024 else 400)
+        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+            return self.send_json({"ok": False, "error": "请求必须使用 application/json"}, 415)
         try:
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
@@ -278,12 +281,15 @@ class MobileHandler(BaseHTTPRequestHandler):
         if isinstance(seed, bool) or not isinstance(seed, int) or not -1 <= seed <= 2147483647:
             return self.send_json({"ok": False, "error": "种子必须为 -1（随机）或 0 到 2147483647"}, 400)
 
-        config = self.upstream_json("config")
+        try:
+            config = self.upstream_json("config")
+            status = self.upstream_json("status")
+        except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+            return self.send_json({"ok": False, "error": "无法读取小肥猴模型或引擎状态"}, 502)
         model = next((x for x in (config.get("checkpoints") or [])
                       if isinstance(x, dict) and x.get("rel") == model_id), None)
         if not model or model.get("bad") or not model.get("path") or not Path(model["path"]).is_file():
             return self.send_json({"ok": False, "error": "所选主模型不存在或无法读取，请刷新模型列表"}, 400)
-        status = self.upstream_json("status")
         tela = status.get("tela") or {}
         if tela.get("state") != "ready":
             return self.send_json({"ok": False, "error": "Tela 引擎尚未就绪，暂不能提交生成任务"}, 409)
@@ -301,6 +307,8 @@ class MobileHandler(BaseHTTPRequestHandler):
             "cut": round(float(seconds), 3),
         }
         upstream = urlsplit(self.server.upstream)
+        if upstream.hostname != "127.0.0.1" or not upstream.port:
+            return self.send_json({"ok": False, "error": "上游地址配置不安全"}, 500)
         connection = http.client.HTTPConnection("127.0.0.1", upstream.port, timeout=15)
         try:
             raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -452,7 +460,7 @@ class MobileHandler(BaseHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="H3-tela Studio read-only mobile gateway")
+    parser = argparse.ArgumentParser(description="H3-tela Studio mobile gateway")
     parser.add_argument("--host", default=os.environ.get("MOBILE_STUDIO_HOST", "127.0.0.1"),
                         help="绑定的单一 IP；远程使用时填写电脑的 WireGuard IP，不要使用 0.0.0.0")
     parser.add_argument("--port", type=int, default=int(os.environ.get("MOBILE_STUDIO_PORT", "8788")))
