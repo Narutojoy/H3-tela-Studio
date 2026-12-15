@@ -82,11 +82,13 @@ def mobile_checkpoint_matches_mode(mode, model):
     """Mirror the desktop tab's checkpoint-family restrictions."""
     if not isinstance(model, dict):
         return False
-    name = str(model.get("name") or model.get("rel") or "")
+    # Config display names may differ from the actual checkpoint filename.
+    # Check every server-derived identifier, never a client-supplied path.
+    identity = " ".join(str(model.get(key) or "") for key in ("name", "rel", "path"))
     if mode in ("t2v", "fl"):
-        return bool(re.search(r"fl2va_pruned_int8", name, re.I))
+        return bool(re.search(r"fl2va_pruned_int8", identity, re.I))
     if mode == "ref":
-        return bool(re.search(r"ref2va_pruned_int8", name, re.I))
+        return bool(re.search(r"ref2va_pruned_int8", identity, re.I))
     return False
 
 def mobile_job_is_active(status, job_id):
