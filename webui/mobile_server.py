@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import argparse
 import hmac
+import http.cookies
+import re
 import ipaddress
 import json
 import os
@@ -53,7 +55,7 @@ class MobileHandler(BaseHTTPRequestHandler):
         # Do not log headers or request data; keep the mobile token out of logs.
         return
 
-    def send_bytes(self, data, content_type, status=200):
+    def send_bytes(self, data, content_type, status=200, extra_headers=()):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
@@ -64,16 +66,80 @@ class MobileHandler(BaseHTTPRequestHandler):
                          "default-src 'self'; connect-src 'self'; img-src 'self' data:; "
                          "style-src 'self'; script-src 'self'; object-src 'none'; "
                          "base-uri 'none'; frame-ancestors 'none'")
+        for name, value in extra_headers:
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(data)
 
-    def send_json(self, value, status=200):
-        self.send_bytes(json_bytes(value), "application/json; charset=utf-8", status)
+    def send_json(self, value, status=200, extra_headers=()):
+        self.send_bytes(json_bytes(value), "application/json; charset=utf-8",
+                        status, extra_headers)
 
     def authorized(self):
+        expected = self.server.mobile_token
         supplied = self.headers.get("Authorization", "")
-        expected = "Bearer " + self.server.mobile_token
-        return hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
+        if supplied.startswith("Bearer ") and hmac.compare_digest(
+                supplied[7:].encode("utf-8"), expected.encode("utf-8")):
+            return True
+        cookie = http.cookies.SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie", ""))
+            morsel = cookie.get("MOBILE_STUDIO_SESSION")
+            return bool(morsel and hmac.compare_digest(
+                morsel.value.encode("utf-8"), expected.encode("utf-8")))
+        except (http.cookies.CookieError, AttributeError):
+            return False
+
+    def stream_history_video(self, history_id):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", history_id):
+            return self.send_json({"ok": False, "error": "历史记录编号无效"}, 400)
+        history = self.upstream_json("history")
+        item = next((x for x in (history.get("items") or [])
+                     if isinstance(x, dict) and str(x.get("id", "")) == history_id), None)
+        if not item or item.get("status") != "done":
+            return self.send_json({"ok": False, "error": "找不到已完成的视频"}, 404)
+        output = str(item.get("out") or "")
+        suffix = Path(output).suffix.lower()
+        if suffix not in {".mp4", ".webm", ".mov", ".mkv"}:
+            return self.send_json({"ok": False, "error": "该历史记录没有可预览的视频"}, 404)
+
+        # The only path accepted here comes from a matching history record.
+        # The original server's /file endpoint independently applies safe_file()
+        # and only serves files below its INPUTS / OUTPUTS / CACHE directories.
+        query = __import__("urllib.parse", fromlist=["urlencode"]).urlencode({"path": output})
+        url = self.server.upstream + "/file?" + query
+        headers = {"Accept": "video/*,application/octet-stream"}
+        byte_range = self.headers.get("Range")
+        if byte_range and re.fullmatch(r"bytes=\d*-\d*", byte_range):
+            headers["Range"] = byte_range
+        request = urllib.request.Request(url, headers=headers)
+        try:
+            response = urllib.request.urlopen(request, timeout=20)
+        except urllib.error.HTTPError as exc:
+            return self.send_json({"ok": False, "error": "视频文件不可读取"}, 404 if exc.code == 404 else 502)
+        except (OSError, urllib.error.URLError, TimeoutError):
+            return self.send_json({"ok": False, "error": "视频预览暂时不可用"}, 502)
+
+        with response:
+            code = response.getcode()
+            self.send_response(code)
+            self.send_header("Content-Type", response.headers.get("Content-Type", "video/mp4"))
+            for header in ("Content-Length", "Content-Range", "Accept-Ranges"):
+                value = response.headers.get(header)
+                if value:
+                    self.send_header(header, value)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            try:
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
+                pass
 
     def upstream_json(self, key):
         url = self.server.upstream + UPSTREAM_PATHS[key]
@@ -130,7 +196,9 @@ class MobileHandler(BaseHTTPRequestHandler):
             "history": [
                 {**{k: item.get(k) for k in
                     ("id", "tab", "status", "created_at", "finished_at", "star")},
-                 "output_name": Path(str(item.get("out") or "")).name}
+                 "output_name": Path(str(item.get("out") or "")).name,
+                 "has_video": Path(str(item.get("out") or "")).suffix.lower()
+                             in {".mp4", ".webm", ".mov", ".mkv"}}
                 for item in (history.get("items") or []) if isinstance(item, dict)
             ],
         }
@@ -154,7 +222,19 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "未授权，请先输入访问令牌"}, 401)
 
         if parsed.path == "/m/api/health":
-            return self.send_json({"ok": True, "gateway": "online"})
+            cookie = ("MOBILE_STUDIO_SESSION=" + self.server.mobile_token +
+                      "; HttpOnly; SameSite=Strict; Path=/m/api/; Max-Age=28800")
+            return self.send_json({"ok": True, "gateway": "online"},
+                                  extra_headers=(("Set-Cookie", cookie),))
+        if parsed.path == "/m/api/logout":
+            cookie = "MOBILE_STUDIO_SESSION=; HttpOnly; SameSite=Strict; Path=/m/api/; Max-Age=0"
+            return self.send_json({"ok": True}, extra_headers=(("Set-Cookie", cookie),))
+        match = re.fullmatch(r"/m/api/history/([A-Za-z0-9_-]{1,80})/video", parsed.path)
+        if match:
+            try:
+                return self.stream_history_video(match.group(1))
+            except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+                return self.send_json({"ok": False, "error": "视频预览暂时不可用"}, 502)
         if parsed.path == "/m/api/overview":
             try:
                 return self.send_json(self.overview())
