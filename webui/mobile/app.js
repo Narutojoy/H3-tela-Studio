@@ -828,13 +828,6 @@
         const scene = row.querySelector("[data-person-scene]").checked;
         return other || envOther || scene ? { other, envOther, scene } : null;
       });
-      payload.looks = selectedPersonInputs.map(input => {
-        const row = input.closest(".person-asset-option");
-        const other = row.querySelector('[data-person-look-field="other"]').value.trim();
-        const envOther = row.querySelector('[data-person-look-field="envOther"]').value.trim();
-        const scene = row.querySelector("[data-person-scene]").checked;
-        return other || envOther || scene ? { other, envOther, scene } : null;
-      });
       const selectedExtraVideoInputs = Array.from($("job-extra-videos").querySelectorAll('input[data-asset-group="extra-video"]:checked'));
       payload.additional_video_ids = selectedExtraVideoInputs.map(input => input.value);
       const videoOptions = [];
