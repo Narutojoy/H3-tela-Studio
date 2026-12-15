@@ -109,6 +109,8 @@ class MobilePackagingTests(unittest.TestCase):
         self.assertGreaterEqual(ux.count('window.dispatchEvent(new Event("mobile-overview-refresh"))'), 3)
         self.assertIn('mobileStudioApi', app)
         self.assertIn('stream_asset_media', gateway)
+        self.assertIn('item.get("kind") in ("image", "video", "audio")', gateway)
+        self.assertIn('Accept\": \"image/*,video/*,audio/*,application/octet-stream', gateway)
         self.assertIn('/m/api/trash/restore', gateway)
         self.assertIn('/m/api/trash/purge', gateway)
         self.assertIn('/m/api/trash/empty', gateway)
