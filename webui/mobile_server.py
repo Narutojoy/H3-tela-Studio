@@ -75,6 +75,7 @@ UPSTREAM_PATHS = {
     "config": "/api/config",
     "inputs": "/api/inputs",
     "history": "/api/history",
+    "refmods": "/api/refmods",
 }
 
 
@@ -343,7 +344,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "audio_reference_ids", "audio_mode", "audio_window", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "dials", "sampler", "cfg", "prompt_neg", "window_frames"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "audio_reference_ids", "audio_mode", "audio_window", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "dials", "refmods", "sampler", "cfg", "prompt_neg", "window_frames"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
@@ -362,6 +363,7 @@ class MobileHandler(BaseHTTPRequestHandler):
         latent_spec = body.get("latent")
         ups_spec = body.get("ups")
         dial_specs = body.get("dials")
+        refmod_specs = body.get("refmods")
         audio_window_spec = body.get("audio_window")
         if inpaint_spec is not None and mode != "ref":
             return self.send_json({"ok": False, "error": "移动端局部重绘目前只支持参考视频模式"}, 400)
@@ -375,6 +377,8 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "像素超分参数格式无效"}, 400)
         if dial_specs is not None and not isinstance(dial_specs, list):
             return self.send_json({"ok": False, "error": "Dial 列表格式无效"}, 400)
+        if refmod_specs is not None and not isinstance(refmod_specs, list):
+            return self.send_json({"ok": False, "error": "RefMod 列表格式无效"}, 400)
         if audio_window_spec is not None and not isinstance(audio_window_spec, dict):
             return self.send_json({"ok": False, "error": "原片声音锁定区间格式无效"}, 400)
         model_id = body.get("model_id")
@@ -603,6 +607,36 @@ class MobileHandler(BaseHTTPRequestHandler):
         if mode != "ref" and (body.get("reference_video_id") or body.get("clip_start") is not None or body.get("clip_end") is not None or body.get("person_image_id") or body.get("person_image_ids") or body.get("additional_video_ids") or body.get("audio_reference_ids") or body.get("audio_mode") is not None or audio_window_spec is not None or "expand_prompt" in body):
             return self.send_json({"ok": False, "error": "该模式不能携带参考视频参数"}, 400)
 
+        mobile_refmods = []
+        if refmod_specs is not None:
+            if mode != "ref":
+                return self.send_json({"ok": False, "error": "RefMod 只适用于参考视频模式"}, 400)
+            if not (status.get("tela") or {}).get("new"):
+                return self.send_json({"ok": False, "error": "当前 Tela 引擎版本不支持 RefMod"}, 400)
+            if len(refmod_specs) > 8:
+                return self.send_json({"ok": False, "error": "最多选择 8 个 RefMod"}, 400)
+            try:
+                refmod_data = self.upstream_json("refmods")
+            except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+                return self.send_json({"ok": False, "error": "无法读取 RefMod 列表"}, 502)
+            available_refmods = refmod_data.get("refmods") or []
+            seen_refmods = set()
+            for spec in refmod_specs:
+                if not isinstance(spec, dict) or set(spec) - {"name", "strength", "copies"}:
+                    return self.send_json({"ok": False, "error": "RefMod 条目格式无效"}, 400)
+                name = spec.get("name")
+                strength = spec.get("strength", 1.0)
+                copies = spec.get("copies", 1)
+                if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name)
+                        or name in seen_refmods
+                        or not any(isinstance(item, dict) and item.get("name") == name for item in available_refmods)
+                        or isinstance(strength, bool) or not isinstance(strength, (int, float))
+                        or not math.isfinite(strength) or not 0 <= strength <= 1
+                        or isinstance(copies, bool) or not isinstance(copies, int) or not 1 <= copies <= 10):
+                    return self.send_json({"ok": False, "error": "RefMod 不存在、重复，或强度 / 重复次数无效"}, 400)
+                seen_refmods.add(name)
+                mobile_refmods.append({"name": name, "strength": round(float(strength), 3), "copies": copies})
+
         if audio_window_spec is not None:
             caps = (status.get("tela") or {}).get("caps") or {}
             if mode != "ref" or not caps.get("audio_win"):
@@ -830,6 +864,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             "cut": payload_cut,
             "inpaint": mobile_inpaint,
             "extras": mobile_extras,
+            "refmods": mobile_refmods,
         }
         upstream = urlsplit(self.server.upstream)
         if upstream.hostname != "127.0.0.1" or not upstream.port:
