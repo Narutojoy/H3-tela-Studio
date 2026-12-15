@@ -189,15 +189,15 @@
     const cps = (data.models && data.models.checkpoints) || [];
     const loras = (data.models && data.models.loras) || [];
     text($("model-count"), cps.length + " 个主模型 · " + loras.length + " 个 LoRA");
-    cps.slice(0, 8).forEach(m => addRow(models, m.name, [m.rel, m.gb ? m.gb + " GB" : ""].filter(Boolean).join(" · "), m.bad ? "异常" : "主模型"));
-    loras.slice(0, 8).forEach(m => addRow(models, m.name, m.file || "", "LoRA"));
+    cps.forEach(m => addRow(models, m.name, [m.rel, m.gb ? m.gb + " GB" : ""].filter(Boolean).join(" · "), m.bad ? "异常" : "主模型"));
+    loras.forEach(m => addRow(models, m.name, m.file || "", "LoRA"));
     if (!cps.length && !loras.length) addRow(models, "没有扫描到模型", "检查小肥猴模型目录", "");
 
     const inputs = $("inputs");
     inputs.replaceChildren();
     const inputItems = data.inputs || [];
     text($("input-count"), inputItems.length + " 项");
-    inputItems.slice(0, 8).forEach(item => addRow(inputs, item.name, dateText(item.created), item.kind));
+    inputItems.forEach(item => addRow(inputs, item.name, dateText(item.created), item.kind));
     if (!inputItems.length) addRow(inputs, "素材库暂无文件", "", "");
 
     const history = $("history");
