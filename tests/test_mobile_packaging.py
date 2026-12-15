@@ -27,15 +27,16 @@ class MobilePackagingTests(unittest.TestCase):
         self.assertTrue(build_update.allowed("webui/mobile/index.html"))
         self.assertTrue(build_update.allowed("webui/mobile/app.js"))
         self.assertTrue(build_update.allowed("webui/mobile/style.css"))
-        self.assertTrue(build_update.allowed("webui/start_mobile_studio.ps1"))
         self.assertTrue(build_update.allowed("webui/mobile_server.py"))
+        self.assertTrue(build_update.allowed("webui/server.py"))
+        self.assertTrue(build_update.allowed("webui/static/qrcode.js"))
+        self.assertTrue(build_update.allowed("webui/static/qrcode-LICENSE.txt"))
 
-    def test_full_release_copies_mobile_page_and_launcher(self):
+    def test_full_release_copies_mobile_page_and_local_qr_generator(self):
         import tempfile
         with tempfile.TemporaryDirectory() as folder:
             destination = Path(folder) / "webui"
             make_release.copy_mobile_assets(ROOT / "webui", destination)
-            self.assertTrue((destination / "start_mobile_studio.ps1").is_file())
             self.assertTrue((destination / "mobile_server.py").is_file())
             self.assertTrue((destination / "mobile" / "index.html").is_file())
             self.assertTrue((destination / "mobile" / "app.js").is_file())
@@ -43,12 +44,15 @@ class MobilePackagingTests(unittest.TestCase):
             self.assertTrue((destination / "mobile" / "manifest.webmanifest").is_file())
             self.assertTrue((destination / "mobile" / "sw.js").is_file())
             self.assertTrue((destination / "mobile" / "icon.svg").is_file())
+            self.assertFalse((destination / "start_mobile_studio.ps1").exists())
 
-    def test_packaged_readme_describes_lan_http_only_setup(self):
+    def test_packaged_readme_describes_integrated_qr_pairing(self):
         readme = make_release.README
-        self.assertIn("局域网 IPv4", readme)
+        self.assertIn("扫描二维码", readme)
+        self.assertIn("本机生成", readme)
         self.assertIn("只提供 HTTP", readme)
         self.assertIn("反向代理终止 TLS", readme)
+        self.assertNotIn("PowerShell", readme)
         self.assertNotIn("WireGuard", readme)
         self.assertNotIn("以管理员身份", readme)
         self.assertNotIn("TLS 证书和私钥", readme)
@@ -61,21 +65,6 @@ class MobilePackagingTests(unittest.TestCase):
         self.assertNotIn("WireGuard", readme)
         self.assertNotIn("以管理员身份", readme)
         self.assertNotIn("PEM 证书", readme)
-
-    def test_launcher_is_network_product_agnostic(self):
-        launcher = (ROOT / "webui" / "start_mobile_studio.ps1").read_text(encoding="utf-8").lower()
-        self.assertIn("get-nettcpconnection -localport 8788 -state listen", launcher)
-        self.assertIn("read-host \"请输入本机 ipv4 地址\"", launcher)
-        self.assertNotIn("new-netfirewallrule", launcher)
-        self.assertNotIn("remove-netfirewallrule", launcher)
-        self.assertNotIn("wireguard", launcher)
-        self.assertNotIn("wg easy", launcher)
-        self.assertNotIn("remoteaddress", launcher)
-        self.assertNotIn("windowsprincipal", launcher)
-        self.assertNotIn("administrator", launcher)
-        self.assertNotIn("tls-cert", launcher)
-        self.assertNotIn("tls-key", launcher)
-        self.assertNotIn("https://", launcher)
 
     def test_mobile_allowlist_does_not_open_arbitrary_webui_files(self):
         self.assertFalse(build_update.allowed("webui/private.env"))
