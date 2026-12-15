@@ -73,6 +73,9 @@
             </div>
             <p class="muted-text">局部重绘以截取的参考视频为底片，只重画遮罩区域；不能与 ControlNet 同时使用。</p>
           </details>
+          <label class="inline-check"><input id="job-expand-prompt" type="checkbox" checked> 自动扩写人物替换提示词（推荐；已有六段式提示词不会改写）</label>
+          <p class="muted-text">参考视频截取区间必须在 1–15 秒内。人物参考图用于身份/外观参考。</p>
+        </div>
           <details class="advanced-options">
             <summary>ControlNet 结构控制</summary>
             <label class="inline-check"><input id="job-controlnet-enabled" type="checkbox"> 启用 ControlNet（额外占用显存）</label>
@@ -93,9 +96,6 @@
             </div>
             <p class="muted-text">ControlNet 不能与局部重绘或超出单窗口长度的长视频分段同时使用。参考视频模式可自动提取边缘线稿。</p>
           </details>
-          <label class="inline-check"><input id="job-expand-prompt" type="checkbox" checked> 自动扩写人物替换提示词（推荐；已有六段式提示词不会改写）</label>
-          <p class="muted-text">参考视频截取区间必须在 1–15 秒内。人物参考图用于身份/外观参考。</p>
-        </div>
         <label for="job-prompt">提示词</label>
         <textarea id="job-prompt" rows="5" maxlength="8000" placeholder="描述你希望生成的视频画面、动作和镜头。"></textarea>
         <label for="job-model">主模型</label>
