@@ -63,6 +63,7 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertNotIn("path", result["models"]["checkpoints"][0])
         self.assertNotIn("path", result["inputs"][0])
         self.assertEqual(result["history"][0]["output_name"], "output.mp4")
+        self.assertTrue(result["history"][0]["has_video"])
         serialized = json.dumps(result, ensure_ascii=False)
         self.assertNotIn("C:\\\\secret", serialized)
         self.assertNotIn("C:\\\\models", serialized)
@@ -77,6 +78,10 @@ class MobileGatewayTests(unittest.TestCase):
         handler.headers = {"Authorization": "Bearer " + token + " "}
         self.assertFalse(handler.authorized())
         handler.headers = {}
+        self.assertFalse(handler.authorized())
+        handler.headers = {"Cookie": "MOBILE_STUDIO_SESSION=" + token}
+        self.assertTrue(handler.authorized())
+        handler.headers = {"Cookie": "MOBILE_STUDIO_SESSION=" + token + "x"}
         self.assertFalse(handler.authorized())
 
 
