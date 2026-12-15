@@ -36,7 +36,7 @@
 
     <section id="dashboard" hidden>
       <div class="section-heading">
-        <div><p class="eyebrow">LIVE MONITOR</p><h2>运行状态</h2></div>
+        <div><p class="eyebrow">H3 VIDEO WORKSPACE</p><h2>视频创作</h2></div>
         <button id="refresh" class="secondary">刷新</button>
       </div>
       <section class="tab-panel" data-tab-panel="create">
@@ -149,6 +149,10 @@
           <p class="muted-text">参考视频截取区间必须在 1–15 秒内。人物参考图用于身份/外观参考。</p>
         </div>
         </section>
+      </section>
+      </section>
+      <section class="tab-panel" data-tab-panel="enhance" hidden>
+      <section class="panel">
         <section class="form-group enhancement-group">
           <div class="group-heading"><span class="group-kicker">02 / ENHANCE</span><h3>画面增强与控制</h3><p>按需开启，未使用的功能保持收起。</p></div>
           <details class="advanced-options">
@@ -224,6 +228,10 @@
           <p class="muted-text">最多选择 8 个；需要 Tela 支持 Dial 的新内核。</p>
         </details>
         </section>
+      </section>
+      </section>
+      <section class="tab-panel" data-tab-panel="params" hidden>
+      <section class="panel">
         <section class="form-group prompt-group">
           <div class="group-heading"><span class="group-kicker">03 / PROMPT & MODEL</span><h3>提示词与模型</h3><p>描述画面内容，选择 H3 主模型及 LoRA。</p></div>
         <label for="job-prompt">提示词</label>
@@ -285,7 +293,7 @@
       </section>
       </section>
 
-      <section class="tab-panel" data-tab-panel="status" hidden>
+      <section class="tab-panel" data-tab-panel="tasks" hidden>
       <div class="cards">
         <article class="panel stat-card">
           <span class="muted-text">Tela 引擎</span>
@@ -319,6 +327,18 @@
         <div class="section-heading compact"><h2>排队任务</h2><span id="queue-count-label" class="muted-text"></span></div>
         <div id="queue" class="simple-list"><p class="muted-text">尚未读取</p></div>
       </section>
+      <section class="panel">
+        <div class="section-heading compact"><h2>历史记录</h2><span id="history-count" class="muted-text"></span></div>
+        <label for="history-filter">筛选历史</label>
+        <select id="history-filter">
+          <option value="all">全部记录</option>
+          <option value="star">只看收藏</option>
+          <option value="fail">失败 / 未完成</option>
+        </select>
+        <div id="history" class="simple-list"><p class="muted-text">尚未读取</p></div>
+        <button id="history-more" class="secondary history-more" type="button" hidden>再显示 8 条</button>
+      </section>
+
       </section>
 
       <section class="tab-panel" data-tab-panel="assets" hidden>
@@ -340,29 +360,16 @@
       </section>
       </section>
 
-      <section class="tab-panel" data-tab-panel="history" hidden>
-      <section class="panel">
-        <div class="section-heading compact"><h2>历史记录</h2><span id="history-count" class="muted-text"></span></div>
-        <label for="history-filter">筛选历史</label>
-        <select id="history-filter">
-          <option value="all">全部记录</option>
-          <option value="star">只看收藏</option>
-          <option value="fail">失败 / 未完成</option>
-        </select>
-        <div id="history" class="simple-list"><p class="muted-text">尚未读取</p></div>
-        <button id="history-more" class="secondary history-more" type="button" hidden>再显示 8 条</button>
-      </section>
-
-      </section>
       <div class="footer-actions">
         <span id="updated" class="muted-text">尚未更新</span>
         <button id="disconnect" class="secondary">断开连接</button>
       </div>
       <nav class="mobile-tabbar" aria-label="主导航">
         <button type="button" data-tab="create" class="active" aria-current="page"><span class="tab-icon">✦</span><span>创作</span></button>
-        <button type="button" data-tab="status" aria-current="false"><span class="tab-icon">◉</span><span>状态</span></button>
+        <button type="button" data-tab="enhance" aria-current="false"><span class="tab-icon">✧</span><span>增强</span></button>
+        <button type="button" data-tab="params" aria-current="false"><span class="tab-icon">☷</span><span>参数</span></button>
         <button type="button" data-tab="assets" aria-current="false"><span class="tab-icon">▧</span><span>素材</span></button>
-        <button type="button" data-tab="history" aria-current="false"><span class="tab-icon">↺</span><span>历史</span></button>
+        <button type="button" data-tab="tasks" aria-current="false"><span class="tab-icon">◷</span><span>任务</span></button>
       </nav>
     </section>
     <p id="page-error" class="error" role="alert"></p>
