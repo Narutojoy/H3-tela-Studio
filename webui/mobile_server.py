@@ -343,7 +343,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "audio_reference_ids", "audio_mode", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "sampler", "cfg", "prompt_neg", "window_frames"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "audio_reference_ids", "audio_mode", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "dials", "sampler", "cfg", "prompt_neg", "window_frames"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
@@ -361,6 +361,7 @@ class MobileHandler(BaseHTTPRequestHandler):
         controlnet_spec = body.get("controlnet")
         latent_spec = body.get("latent")
         ups_spec = body.get("ups")
+        dial_specs = body.get("dials")
         if inpaint_spec is not None and mode != "ref":
             return self.send_json({"ok": False, "error": "移动端局部重绘目前只支持参考视频模式"}, 400)
         if inpaint_spec is not None and not isinstance(inpaint_spec, dict):
@@ -371,6 +372,8 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "latent 二采参数格式无效"}, 400)
         if ups_spec is not None and not isinstance(ups_spec, dict):
             return self.send_json({"ok": False, "error": "像素超分参数格式无效"}, 400)
+        if dial_specs is not None and not isinstance(dial_specs, list):
+            return self.send_json({"ok": False, "error": "Dial 列表格式无效"}, 400)
         model_id = body.get("model_id")
         if not isinstance(model_id, str) or not model_id or len(model_id) > 240:
             return self.send_json({"ok": False, "error": "请选择主模型"}, 400)
@@ -766,6 +769,35 @@ class MobileHandler(BaseHTTPRequestHandler):
                 ups.update(cfix=cfix, tile=tile)
             mobile_extras = mobile_extras or {}
             mobile_extras["ups"] = ups
+
+        if dial_specs is not None:
+            caps = (status.get("tela") or {}).get("caps") or {}
+            if not caps.get("dial"):
+                return self.send_json({"ok": False, "error": "当前 Tela 引擎不支持 Dial，需要支持 --dial 的新内核"}, 400)
+            if len(dial_specs) > 8:
+                return self.send_json({"ok": False, "error": "最多选择 8 个 Dial"}, 400)
+            dial_models = config.get("dials") or []
+            seen_dials = set()
+            selected_dials = []
+            for spec in dial_specs:
+                if not isinstance(spec, dict) or set(spec) - {"id", "strength", "hold"}:
+                    return self.send_json({"ok": False, "error": "Dial 条目格式无效"}, 400)
+                dial_id = spec.get("id")
+                strength = spec.get("strength", 1)
+                hold = spec.get("hold", False)
+                if (not isinstance(dial_id, str) or not dial_id or dial_id in seen_dials
+                        or isinstance(strength, bool) or not isinstance(strength, (int, float))
+                        or not math.isfinite(strength) or not -2 <= strength <= 2
+                        or not isinstance(hold, bool)):
+                    return self.send_json({"ok": False, "error": "Dial 编号重复或强度 / 锁定设置无效"}, 400)
+                selected = next((x for x in dial_models if isinstance(x, dict) and x.get("file") == dial_id), None)
+                if not selected:
+                    return self.send_json({"ok": False, "error": "所选 Dial 不存在，请刷新模型列表"}, 400)
+                seen_dials.add(dial_id)
+                selected_dials.append({"file": selected["file"], "strength": round(float(strength), 3), "hold": hold})
+            if selected_dials:
+                mobile_extras = mobile_extras or {}
+                mobile_extras["dials"] = selected_dials
 
         payload = {
             "tab": "ref" if mode == "ref" else ("fl" if mode == "fl" else "t2v"),
