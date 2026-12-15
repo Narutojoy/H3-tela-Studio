@@ -371,6 +371,7 @@ class MobileGatewayTests(unittest.TestCase):
                 "mode": "t2v", "prompt": "a cinematic scene",
                 "model_id": "H3/fl2va_pruned_int8.safetensors",
                 "seconds": 6, "size": "640x1152", "steps": 6, "seed": 42,
+                "cfg": 2.5, "window_frames": 141,
                 "latent": {
                     "model_id": "latent_upscale_models/minimax_h3_latent_upscaler_3d_bf16.safetensors",
                     "scale": 1.5, "mode": "split", "s1": 5, "s2": 1,
@@ -408,6 +409,8 @@ class MobileGatewayTests(unittest.TestCase):
             with patch.object(mobile_server.http.client, "HTTPConnection", FakeConnection):
                 status, result = mobile_server.MobileHandler.submit_text_video(handler)
             self.assertEqual(status, 200)
+            self.assertEqual(captured["payload"]["request"]["cfg"], 1)
+            self.assertEqual(captured["payload"]["request"]["window_frames"], 141)
             self.assertEqual(captured["payload"]["extras"]["lup"], {
                 "file": "latent_upscale_models/minimax_h3_latent_upscaler_3d_bf16.safetensors",
                 "scale": 1.5, "mode": "split", "s1": 5, "s2": 1,
