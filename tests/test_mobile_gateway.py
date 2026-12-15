@@ -71,10 +71,10 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertNotIn("/private/output.mp4", serialized)
 
     def test_upload_signature_checks_extension_and_content(self):
-        self.assertTrue(mobile_server.valid_upload_signature(".png", b"\\x89PNG\\r\\n\\x1a\\nrest"))
+        self.assertTrue(mobile_server.valid_upload_signature(".png", b"\x89PNG\r\n\x1a\nrest"))
         self.assertTrue(mobile_server.valid_upload_signature(".mp4", b"0000ftypisom"))
-        self.assertTrue(mobile_server.valid_upload_signature(".webm", b"\\x1a\\x45\\xdf\\xa3rest"))
-        self.assertFalse(mobile_server.valid_upload_signature(".png", b"MZ" + b"\\x00" * 30))
+        self.assertTrue(mobile_server.valid_upload_signature(".webm", b"\x1a\x45\xdf\xa3rest"))
+        self.assertFalse(mobile_server.valid_upload_signature(".png", b"MZ" + b"\x00" * 30))
         self.assertFalse(mobile_server.valid_upload_signature(".exe", b"MZ"))
 
     def test_bearer_authorization_requires_exact_token(self):
