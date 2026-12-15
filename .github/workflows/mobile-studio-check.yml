@@ -40,7 +40,9 @@ jobs:
       - name: Test mobile gateway filtering and authentication
         run: python -m unittest discover -s tests -p "test_mobile*.py"
       - name: Check mobile JavaScript syntax
-        run: node --check webui/mobile/app.js
+        run: |
+          node --check webui/mobile/app.js
+          node --check webui/mobile/sw.js
 
   powershell-parse:
     runs-on: windows-latest
