@@ -368,6 +368,58 @@ class MobileHandler(BaseHTTPRequestHandler):
         finally:
             connection.close()
 
+    def mobile_trash_empty(self):
+        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+            return self.send_json({"ok": False, "error": "请求必须使用 application/json"}, 415)
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+            if length <= 0 or length > 4096:
+                return self.send_json({"ok": False, "error": "请求体大小无效"}, 400)
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (ValueError, UnicodeError, json.JSONDecodeError):
+            return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
+        if not isinstance(body, dict) or body:
+            return self.send_json({"ok": False, "error": "请求参数无效"}, 400)
+        try:
+            trash = self.upstream_json("trash")
+        except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+            return self.send_json({"ok": False, "error": "无法读取回收站"}, 502)
+        asset_ids = []
+        for item in (trash.get("items") or []):
+            if not isinstance(item, dict):
+                continue
+            path = item.get("path")
+            asset_id = ntpath.basename(str(path or ""))
+            if (path and re.fullmatch(r"[A-Za-z0-9_.-]{1,180}", asset_id)
+                    and Path(path).is_file()):
+                asset_ids.append(asset_id)
+        if not asset_ids:
+            return self.send_json({"ok": True, "deleted": 0})
+        upstream = urlsplit(self.server.upstream)
+        connection = http.client.HTTPConnection("127.0.0.1", upstream.port, timeout=30)
+        deleted = 0
+        try:
+            for offset in range(0, len(asset_ids), 50):
+                batch = asset_ids[offset:offset + 50]
+                payload = json.dumps({"paths": batch}).encode("utf-8")
+                connection.request("POST", "/api/inputs/purge", body=payload,
+                                   headers={"Content-Type": "application/json", "Content-Length": str(len(payload))})
+                response = connection.getresponse()
+                raw = response.read(64 * 1024 + 1)
+                if len(raw) > 64 * 1024:
+                    return self.send_json({"ok": False, "deleted": deleted, "error": "小肥猴响应过大"}, 502)
+                result = json.loads(raw.decode("utf-8"))
+                batch_deleted = int(result.get("deleted", 0)) if isinstance(result, dict) else 0
+                if response.status >= 400 or batch_deleted != len(batch):
+                    return self.send_json({"ok": False, "deleted": deleted + batch_deleted,
+                                           "error": "部分素材未能永久删除，请刷新回收站后重试"}, 502)
+                deleted += batch_deleted
+            return self.send_json({"ok": True, "deleted": deleted})
+        except (OSError, http.client.HTTPException, ValueError, json.JSONDecodeError):
+            return self.send_json({"ok": False, "deleted": deleted, "error": "清空回收站失败，请检查小肥猴后台"}, 502)
+        finally:
+            connection.close()
+
     def stream_asset_poster(self, asset_id):
         """Serve only the cached poster belonging to one exact indexed image/video asset."""
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,180}", asset_id):
@@ -1504,7 +1556,7 @@ class MobileHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urlsplit(self.path)
-        if parsed.query or parsed.fragment or parsed.path not in ("/m/api/upload", "/m/api/jobs", "/m/api/jobs/cancel", "/m/api/refmods/build", "/m/api/history/star", "/m/api/history/delete", "/m/api/prompt-preview", "/m/api/assets/delete", "/m/api/trash/restore", "/m/api/trash/purge"):
+        if parsed.query or parsed.fragment or parsed.path not in ("/m/api/upload", "/m/api/jobs", "/m/api/jobs/cancel", "/m/api/refmods/build", "/m/api/history/star", "/m/api/history/delete", "/m/api/prompt-preview", "/m/api/assets/delete", "/m/api/trash/restore", "/m/api/trash/purge", "/m/api/trash/empty"):
             return self.send_json({"ok": False, "error": "not found"}, 404)
         supplied = self.headers.get("Authorization", "")
         expected = "Bearer " + self.server.mobile_token
@@ -1530,6 +1582,8 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.mobile_trash_action("restore")
         if parsed.path == "/m/api/trash/purge":
             return self.mobile_trash_action("purge")
+        if parsed.path == "/m/api/trash/empty":
+            return self.mobile_trash_empty()
         if self.headers.get("Transfer-Encoding"):
             return self.send_json({"ok": False, "error": "不支持分块传输，请使用带长度的文件上传"}, 411)
         try:
