@@ -1636,7 +1636,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             if len(raw) > 64 * 1024:
                 return self.send_json({"ok": False, "error": "小肥猴响应过大"}, 502)
             result = json.loads(raw.decode("utf-8"))
-            if response.status >= 400 or not isinstance(result, dict) or not result.get("ok"):
+            if response.status >= 400 or not isinstance(result, dict) or not result.get("ok") or int(result.get("cleared", 0)) != 1:
                 return self.send_json({"ok": False, "error": "移入回收站失败"}, 502)
             return self.send_json({"ok": True, "recycled": True})
         except (OSError, http.client.HTTPException, ValueError, json.JSONDecodeError):
