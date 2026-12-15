@@ -29,6 +29,7 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertEqual(manifest["start_url"], "/mobile/")
         self.assertEqual(manifest["scope"], "/mobile/")
         self.assertIn("/mobile/manifest.webmanifest", mobile_server.STATIC_FILES)
+        self.assertIn("/mobile/ux-refine.js", mobile_server.STATIC_FILES)
         self.assertIn("/mobile/sw.js", mobile_server.STATIC_FILES)
         self.assertIn("/mobile/icon.svg", mobile_server.STATIC_FILES)
         self.assertIn('if (!STATIC_URLS.includes(url.pathname)) return;', worker)
@@ -108,6 +109,59 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertEqual(captured["payload"], {"id": history_id})
         self.assertNotIn("file", captured["payload"])
 
+
+    def test_mobile_asset_delete_uses_only_exact_indexed_file_and_recycles_it(self):
+        from unittest.mock import patch
+        import tempfile
+
+        with tempfile.NamedTemporaryFile() as source:
+            asset_id = Path(source.name).name
+            body = json.dumps({"asset_id": asset_id}).encode()
+            captured = {}
+
+            class FakeResponse:
+                status = 200
+                def read(self, _limit):
+                    return b'{"ok":true}'
+
+            class FakeConnection:
+                def __init__(self, host, port, timeout=20):
+                    captured["host"], captured["port"] = host, port
+                def request(self, method, path, body, headers):
+                    captured.update(method=method, path=path, payload=json.loads(body.decode()))
+                def getresponse(self):
+                    return FakeResponse()
+                def close(self):
+                    pass
+
+            handler = types.SimpleNamespace(
+                headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+                rfile=io.BytesIO(body),
+                server=types.SimpleNamespace(upstream="http://127.0.0.1:8770"),
+                upstream_json=lambda key: {"items": [{"path": source.name, "kind": "image"}]},
+                send_json=lambda value, status=200, extra_headers=(): (status, value),
+            )
+            with patch.object(mobile_server.http.client, "HTTPConnection", FakeConnection):
+                status, result = mobile_server.MobileHandler.mobile_asset_delete(handler)
+            self.assertEqual(status, 200)
+            self.assertTrue(result["ok"])
+            self.assertEqual(captured["path"], "/api/inputs/delete")
+            self.assertEqual(captured["payload"], {"path": source.name})
+
+    def test_mobile_asset_delete_rejects_ambiguous_index_match(self):
+        body = json.dumps({"asset_id": "same.png"}).encode()
+        handler = types.SimpleNamespace(
+            headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+            rfile=io.BytesIO(body),
+            upstream_json=lambda key: {"items": [
+                {"path": "C:/inputs/same.png", "kind": "image"},
+                {"path": "D:/inputs/same.png", "kind": "image"},
+            ]},
+            send_json=lambda value, status=200, extra_headers=(): (status, value),
+        )
+        status, result = mobile_server.MobileHandler.mobile_asset_delete(handler)
+        self.assertEqual(status, 404)
+        self.assertFalse(result["ok"])
 
     def test_mobile_error_summary_redacts_absolute_paths_and_bounds_length(self):
         self.assertEqual(
