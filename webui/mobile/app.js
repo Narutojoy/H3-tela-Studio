@@ -192,6 +192,11 @@
     $("job-refmod-build").disabled = !jobCapabilities.refmods ||
       !/^[A-Za-z0-9_-]{1,48}$/.test(buildName) || buildImages.length < 1 || buildImages.length > 8;
     const mode = $("job-mode").value;
+    document.querySelectorAll(".mode-card").forEach(card => {
+      const active = card.dataset.mode === mode;
+      card.classList.toggle("active", active);
+      card.setAttribute("aria-pressed", active ? "true" : "false");
+    });
     const remakeMode = mode === "ref" && $("job-ref-preset").value === "remake";
     if (remakeMode) {
       $("job-inpaint-mode").value = "";
@@ -697,6 +702,34 @@
         option.textContent = item.name + (item.duration ? " · " + Number(item.duration).toFixed(1) + " 秒" : "");
         videoSelect.append(option);
       });
+      const assetCounts = data.asset_counts || {};
+      const videoStatus = $("job-video-status");
+      if ((data.videos || []).length) {
+        text(videoStatus, "已找到 " + data.videos.length + " 段可用视频。素材库共 " +
+          (assetCounts.total || 0) + " 项。");
+        videoStatus.className = "field-status success";
+      } else {
+        const rawVideos = assetCounts.video || 0;
+        const missing = assetCounts.video_missing || 0;
+        text(videoStatus, rawVideos
+          ? "检测到 " + rawVideos + " 个视频条目，但 " + missing + " 个文件无法读取。请在电脑端确认素材仍存在，然后刷新素材。"
+          : "素材库接口已连接，但没有识别到视频文件。请确认视频已导入小肥猴素材库（MP4、MOV、WEBM、MKV、AVI、M4V），然后刷新。");
+        videoStatus.className = "field-status warning";
+      }
+      const latentStatus = $("job-latent-status");
+      const latentCount = (data.latent_upscalers || []).length;
+      if (!data.supports_latent_upscale) {
+        text(latentStatus, latentCount
+          ? "已扫描到 " + latentCount + " 个模型，但当前 Tela 内核没有报告 latent-upscaler 能力。模型选择暂不可用，需要支持该能力的内核。"
+          : "当前 Tela 内核没有报告 latent-upscaler 能力；同时尚未扫描到可用模型。");
+        latentStatus.className = "field-status warning";
+      } else if (!latentCount) {
+        text(latentStatus, "Tela 内核支持 latent 二采，但没有扫描到模型。请将 H3 latent 放大模型放入 models/latent_upscale_models 后刷新。");
+        latentStatus.className = "field-status warning";
+      } else {
+        text(latentStatus, "内核支持，已找到 " + latentCount + " 个可用 H3 latent 模型。");
+        latentStatus.className = "field-status success";
+      }
       text($("job-status"), data.tela_state === "ready"
         ? (usable.length ? "引擎已就绪。可选择 T2V 或使用素材库图片做首尾帧图生视频。" : "模型库中没有可用的主模型。")
         : "Tela 当前状态：" + (data.tela_state || "未知") + "。请先在电脑端启动并等待引擎就绪。");
@@ -704,6 +737,14 @@
     } catch (error) {
       jobEngineReady = false;
       button.disabled = true;
+      const videoSelect = $("job-reference-video");
+      videoSelect.replaceChildren(new Option("读取素材库失败", ""));
+      text($("job-video-status"), "素材库读取失败：" + (error.message || String(error)) + "。可点击“刷新素材”重试。");
+      $("job-video-status").className = "field-status warning";
+      const latentSelect = $("job-latent-model");
+      latentSelect.replaceChildren(new Option("模型列表读取失败", ""));
+      text($("job-latent-status"), "模型列表读取失败：" + (error.message || String(error)));
+      $("job-latent-status").className = "field-status warning";
       text($("job-status"), "读取模型列表失败：" + (error.message || String(error)));
     }
   }
@@ -1101,6 +1142,23 @@
   });
   $("job-refmods-list").addEventListener("input", updateJobButton);
   $("job-mode").addEventListener("change", updateJobButton);
+  document.querySelectorAll(".mode-card").forEach(card => {
+    card.addEventListener("click", () => {
+      $("job-mode").value = card.dataset.mode;
+      updateJobButton();
+    });
+  });
+  $("job-assets-refresh").addEventListener("click", async () => {
+    const button = $("job-assets-refresh");
+    button.disabled = true;
+    text($("job-video-status"), "正在重新读取素材库…");
+    $("job-video-status").className = "field-status";
+    try {
+      await loadJobOptions();
+    } finally {
+      button.disabled = false;
+    }
+  });
   $("job-ref-preset").addEventListener("change", updateJobButton);
   ["job-inpaint-mode", "job-mask-asset", "job-inpaint-denoise", "job-mask-grow",
    "job-mask-feather", "job-mask-invert", "job-facefix", "job-controlnet-enabled",
