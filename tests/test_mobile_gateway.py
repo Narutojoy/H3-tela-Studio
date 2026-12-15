@@ -100,6 +100,17 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertNotIn("file", captured["payload"])
 
 
+    def test_mobile_error_summary_redacts_absolute_paths_and_bounds_length(self):
+        self.assertEqual(
+            mobile_server.mobile_error_summary(r"无法读取 C:\\Users\\joy\\secret.mp4"),
+            "无法读取 [本机路径]",
+        )
+        self.assertEqual(
+            mobile_server.mobile_error_summary("failed at /home/user/private/output.mp4"),
+            "failed at [本机路径]",
+        )
+        self.assertLessEqual(mobile_server.mobile_error_summary("x" * 500), 240)
+
     def test_primitive_map_drops_nested_values(self):
         result = mobile_server.primitive_map({
             "cpu": 23.5,
