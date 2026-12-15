@@ -276,6 +276,7 @@ class MobileGatewayTests(unittest.TestCase):
                     "model_id": "latent_upscale_models/minimax_h3_latent_upscaler_3d_bf16.safetensors",
                     "scale": 1.5, "mode": "split", "s1": 5, "s2": 1,
                 },
+                "ups": {"name": "relayvsr", "detail": 0.8, "interval": 8},
             }).encode()
             payloads = {
                 "config": {"checkpoints": [{
@@ -284,8 +285,8 @@ class MobileGatewayTests(unittest.TestCase):
                 }], "loras": [], "loras_more": [], "latent_upscalers": [{
                     "file": "latent_upscale_models/minimax_h3_latent_upscaler_3d_bf16.safetensors",
                     "name": "H3 Latent Upscaler", "mb": 1800,
-                }]},
-                "status": {"tela": {"state": "ready", "caps": {"lup": True}}},
+                }], "upscalers": {"relayvsr-x2": True}},
+                "status": {"tela": {"state": "ready", "caps": {"lup": True, "ups": True}}},
             }
             captured = {}
             class FakeResponse:
@@ -311,6 +312,9 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertEqual(captured["payload"]["extras"]["lup"], {
                 "file": "latent_upscale_models/minimax_h3_latent_upscaler_3d_bf16.safetensors",
                 "scale": 1.5, "mode": "split", "s1": 5, "s2": 1,
+            })
+            self.assertEqual(captured["payload"]["extras"]["ups"], {
+                "name": "relayvsr", "detail": 0.8, "interval": 8, "after": True,
             })
 
     def test_mobile_t2v_job_sends_available_relayvsr_pixel_upscale(self):
