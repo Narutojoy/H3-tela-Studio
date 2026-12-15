@@ -37,6 +37,14 @@ README = """小肥猴 H3-tela Studio
    已经有 ComfyUI 的话，也可以不解压：打开软件 → 右上角设置 → 模型目录，填 ComfyUI 的 models 文件夹。
 2. 双击「小肥猴H3-tela Studio.exe」。关掉窗口，后台和 tela 会一起停。
 
+手机端 Mobile Studio（实验版）
+先正常启动桌面程序，再在 webui 文件夹中运行：
+  powershell -NoProfile -ExecutionPolicy Bypass -File ".\\start_mobile_studio.ps1"
+按提示选择电脑 WireGuard 隧道接口的 IPv4 地址，并输入 YES。脚本会显示一次性访问令牌。
+手机连接同一 WireGuard 网络后，打开脚本显示的 http://<WireGuard-IP>:8788/mobile/ 地址并输入令牌。
+不要把 8788 端口暴露到公网或普通局域网；如需防火墙放行，只允许 WireGuard 接口访问 TCP 8788。
+当前移动网页使用 WireGuard 隧道内 HTTP，尚未提供 HTTPS/PWA 安装。关闭启动脚本只会停止移动网关，不会停止桌面程序。
+
 更新
 设置 → 软件更新 → 检查更新。只更新程序文件，models、素材、成片和设置都不会动。
 没有网络时，可以在同一个地方选「从本地更新包安装」。
