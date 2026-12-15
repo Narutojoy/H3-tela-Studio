@@ -964,7 +964,8 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "名字只能使用英文字母、数字、下划线和短横线，最长 48 位"}, 400)
         if not isinstance(image_ids, list) or not 1 <= len(image_ids) <= 8:
             return self.send_json({"ok": False, "error": "请选择 1 到 8 张人物参考图片"}, 400)
-        if any(not isinstance(x, str) for x in image_ids) or len(set(image_ids)) != len(image_ids):
+        if any(not isinstance(x, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,180}", x)
+               for x in image_ids) or len(set(image_ids)) != len(image_ids):
             return self.send_json({"ok": False, "error": "参考图片不能重复，且必须使用素材 ID"}, 400)
         if concept not in ("character", "object", "style", "scene"):
             return self.send_json({"ok": False, "error": "RefMod 类型无效"}, 400)
