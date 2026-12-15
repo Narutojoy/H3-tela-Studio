@@ -1,0 +1,76 @@
+# 小肥猴 Mobile Studio 启动器（Windows PowerShell 5.1+）
+# 只启动独立只读网关，不修改原桌面后台或 Windows 防火墙。
+$ErrorActionPreference = "Stop"
+$webuiDir = $PSScriptRoot
+$programDir = Split-Path -Parent $webuiDir
+$python = Join-Path $programDir "python\python.exe"
+$gateway = Join-Path $webuiDir "mobile_server.py"
+if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
+    Write-Host "找不到小肥猴自带 Python：" -ForegroundColor Red
+    Write-Host $python
+    Write-Host "请确认本脚本位于程序目录的 webui 文件夹内。"
+    exit 1
+}
+if (-not (Test-Path -LiteralPath $gateway -PathType Leaf)) {
+    Write-Host "找不到移动端网关：" $gateway -ForegroundColor Red
+    exit 1
+}
+try {
+    $health = Invoke-WebRequest -Uri "http://127.0.0.1:8770/api/status" -UseBasicParsing -TimeoutSec 4
+    $status = $health.Content | ConvertFrom-Json
+    if ($health.StatusCode -ne 200 -or -not $status.ok) { throw "后台状态接口未返回 ok" }
+} catch {
+    Write-Host "无法连接 http://127.0.0.1:8770/api/status。" -ForegroundColor Red
+    Write-Host "请先正常启动小肥猴 H3-tela Studio，再运行本脚本。"
+    Write-Host $_.Exception.Message
+    exit 1
+}
+Write-Host ""
+Write-Host "本机 IPv4 地址：" -ForegroundColor Cyan
+$addresses = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+    Where-Object { $_.IPAddress -ne "127.0.0.1" -and $_.AddressState -eq "Preferred" } |
+    Sort-Object InterfaceAlias, IPAddress)
+if ($addresses.Count -eq 0) {
+    Write-Host "没有找到可用的本机 IPv4 地址。" -ForegroundColor Red
+    exit 1
+}
+$addresses | ForEach-Object { Write-Host ("  {0,-22} {1}" -f $_.IPAddress, $_.InterfaceAlias) }
+$bindIp = (Read-Host "请输入电脑 WireGuard 隧道接口对应的 IPv4 地址").Trim()
+$parsed = $null
+if (-not [System.Net.IPAddress]::TryParse($bindIp, [ref]$parsed) -or
+    $parsed.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork -or
+    $parsed.Equals([System.Net.IPAddress]::Any) -or
+    [System.Net.IPAddress]::IsLoopback($parsed)) {
+    Write-Host "地址无效；必须是本机明确的 IPv4 地址，不能是 0.0.0.0 或 127.0.0.1。" -ForegroundColor Red
+    exit 1
+}
+$localMatch = $addresses | Where-Object { $_.IPAddress -eq $bindIp } | Select-Object -First 1
+if (-not $localMatch) {
+    Write-Host "该地址没有分配给本机网络接口，已停止。" -ForegroundColor Red
+    exit 1
+}
+Write-Host ("将绑定到 {0}（接口：{1}）" -f $bindIp, $localMatch.InterfaceAlias) -ForegroundColor Yellow
+$confirm = Read-Host "确认这是 WireGuard 隧道接口地址吗？输入 YES 继续"
+if ($confirm -cne "YES") {
+    Write-Host "已取消。"
+    exit 0
+}
+$bytes = New-Object byte[] 32
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+$token = [Convert]::ToBase64String($bytes)
+$env:MOBILE_STUDIO_TOKEN = $token
+$env:MOBILE_STUDIO_HOST = $bindIp
+Write-Host ""
+Write-Host "访问令牌（只显示这一次，请勿截图或转发）：" -ForegroundColor Yellow
+Write-Host $token
+Write-Host "手机连接 WireGuard 后访问：" -ForegroundColor Green
+Write-Host ("http://{0}:8788/mobile/" -f $bindIp)
+Write-Host "在页面中输入上面的令牌。按 Ctrl+C 可停止移动端网关。"
+Write-Host "本脚本不会自动开放 Windows 防火墙；请只允许 WireGuard 接口访问 TCP 8788。"
+Write-Host ""
+& $python $gateway --host $bindIp --port 8788 --upstream-port 8770
+$exitCode = $LASTEXITCODE
+Remove-Item Env:\MOBILE_STUDIO_TOKEN -ErrorAction SilentlyContinue
+Remove-Item Env:\MOBILE_STUDIO_HOST -ErrorAction SilentlyContinue
+exit $exitCode
