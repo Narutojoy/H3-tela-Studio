@@ -331,7 +331,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "audio_reference_ids", "audio_mode", "sampler", "cfg", "prompt_neg", "window_frames"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "audio_reference_ids", "audio_mode", "expand_prompt", "sampler", "cfg", "prompt_neg", "window_frames"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
@@ -340,6 +340,11 @@ class MobileHandler(BaseHTTPRequestHandler):
         mode = body.get("mode", "t2v")
         if mode not in ("t2v", "fl", "ref"):
             return self.send_json({"ok": False, "error": "不支持的生成模式"}, 400)
+        expand_prompt = body.get("expand_prompt", True)
+        if not isinstance(expand_prompt, bool):
+            return self.send_json({"ok": False, "error": "自动扩写开关必须是布尔值"}, 400)
+        if mode != "ref" and "expand_prompt" in body:
+            return self.send_json({"ok": False, "error": "自动扩写只适用于参考视频模式"}, 400)
         model_id = body.get("model_id")
         if not isinstance(model_id, str) or not model_id or len(model_id) > 240:
             return self.send_json({"ok": False, "error": "请选择主模型"}, 400)
@@ -563,13 +568,14 @@ class MobileHandler(BaseHTTPRequestHandler):
 
         if mode == "ref" and (body.get("first_frame_id") or body.get("last_frame_id")):
             return self.send_json({"ok": False, "error": "参考视频模式不能携带首尾帧素材"}, 400)
-        if mode != "ref" and (body.get("reference_video_id") or body.get("clip_start") is not None or body.get("clip_end") is not None or body.get("person_image_id") or body.get("person_image_ids") or body.get("additional_video_ids") or body.get("audio_reference_ids") or body.get("audio_mode") is not None):
+        if mode != "ref" and (body.get("reference_video_id") or body.get("clip_start") is not None or body.get("clip_end") is not None or body.get("person_image_id") or body.get("person_image_ids") or body.get("additional_video_ids") or body.get("audio_reference_ids") or body.get("audio_mode") is not None or "expand_prompt" in body):
             return self.send_json({"ok": False, "error": "该模式不能携带参考视频参数"}, 400)
 
         payload = {
             "tab": "ref" if mode == "ref" else ("fl" if mode == "fl" else "t2v"),
             "request": request_data,
             "profile": {"checkpoint": model["path"], "loras": profile_loras},
+            "expand": bool(mode == "ref" and expand_prompt),
             "trim": payload_trim,
             "cut": payload_cut,
         }
