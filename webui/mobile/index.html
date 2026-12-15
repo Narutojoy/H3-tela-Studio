@@ -120,6 +120,27 @@
           </div>
           <p class="muted-text">需要 Tela 支持 latent-upscaler 的新内核及 models/latent_upscale_models 中的模型。长视频分窗口与 latent 二采尚未充分验证。</p>
         </details>
+        <details class="advanced-options">
+          <summary>像素超分（RelayVSR / SeedVR2）</summary>
+          <label class="inline-check"><input id="job-upscale-enabled" type="checkbox"> 启用像素超分（生成完成后放大画面）</label>
+          <div id="job-upscale-controls" hidden>
+            <label for="job-upscale-model">超分模型</label>
+            <select id="job-upscale-model"><option value="">读取模型列表中…</option></select>
+            <div id="job-upscale-relay-controls">
+              <label for="job-upscale-detail">细节强度（RelayVSR 0–1）</label>
+              <input id="job-upscale-detail" type="number" min="0" max="1" step="0.05" value="1">
+              <label for="job-upscale-interval">关键帧间隔（留空使用默认 15）</label>
+              <input id="job-upscale-interval" type="number" min="1" max="120" step="1" placeholder="默认 15">
+            </div>
+            <div id="job-upscale-seed-controls" hidden>
+              <label for="job-upscale-cfix">颜色校正（SeedVR2）</label>
+              <select id="job-upscale-cfix"><option value="lab">Lab（默认）</option><option value="wavelet">小波</option><option value="adain">AdaIN</option><option value="off">关闭</option></select>
+              <label for="job-upscale-tile">分块解码</label>
+              <select id="job-upscale-tile"><option value="0">自动</option><option value="512">512</option><option value="768">768</option><option value="1024">1024</option></select>
+            </div>
+          </div>
+          <p class="muted-text">像素超分在视频生成完成后由 Tela 执行；需要模型及对应 VAE 都已安装。移动端暂不支持 latent 二采后自动串联像素超分。</p>
+        </details>
         <label for="job-prompt">提示词</label>
         <textarea id="job-prompt" rows="5" maxlength="8000" placeholder="描述你希望生成的视频画面、动作和镜头。"></textarea>
         <label for="job-model">主模型</label>
