@@ -9,13 +9,14 @@ The first checkpoint is intentionally read-only:
 - Show Tela state, current job, queue count, GPU/system primitive metrics.
 - List scanned checkpoints and LoRAs without exposing local absolute paths.
 - List recent input assets and history metadata without exposing filesystem paths.
-- Require a bearer token for every mobile API response.
+- Preview completed history videos through a server-side history-ID lookup and byte-range proxy; the phone never supplies a filesystem path.
+- Require a bearer token to establish a short-lived HttpOnly session cookie for browser-native video playback.
 - Bind the gateway to one explicit IP address. For remote access, use the PC's WireGuard interface IP, not `0.0.0.0`.
 - Keep the existing H3-tela HTTP server bound to `127.0.0.1`.
 
 ## Files
 
-- `webui/mobile_server.py`: standard-library HTTP gateway; only proxies a fixed set of GET endpoints.
+- `webui/mobile_server.py`: standard-library HTTP gateway; proxies a fixed set of read-only endpoints and history-ID-bound video streams.
 - `webui/start_mobile_studio.ps1`: Windows PowerShell launcher with local API and bind-address checks.
 - `webui/mobile/index.html`, `app.js`, `style.css`: independent mobile page.
 
@@ -33,7 +34,7 @@ The first checkpoint is intentionally read-only:
 
 4. On the phone, connect WireGuard, open the URL printed by the launcher, and enter the one-time token shown in the PowerShell window.
 
-Do not put the token in a URL, source file, screenshot, or chat. The token is held in browser `sessionStorage` for the current tab session. Closing the PowerShell process stops the gateway. The launcher does not change Windows Firewall rules.
+Do not put the token in a URL, source file, screenshot, or chat. The token is held in browser `sessionStorage` for the current tab session. After successful authentication, the gateway also sets an HttpOnly, SameSite=Strict cookie for native video playback; disconnect clears that cookie. Closing the PowerShell process stops the gateway. The launcher does not change Windows Firewall rules.
 
 ## Network safety
 
@@ -42,13 +43,12 @@ Do not put the token in a URL, source file, screenshot, or chat. The token is he
 - Add a Windows Firewall inbound rule limited to the WireGuard interface/profile and the chosen TCP port. Do not create a public-network allow rule.
 - The gateway uses HTTP inside the WireGuard tunnel. This first checkpoint is not yet a fully installable PWA; service-worker installation requires a trusted HTTPS origin.
 - The existing local H3-tela API has no authentication. It remains loopback-only and must never be exposed directly.
-- The gateway has no POST routes. Generation, cancellation, deletion, settings changes, file upload, and arbitrary file streaming are deliberately unavailable in this checkpoint.
+- The gateway has no POST routes. Generation, cancellation, deletion, settings changes, file upload, and arbitrary file streaming are deliberately unavailable in this checkpoint. Video preview is limited to completed video entries in the existing history list; the upstream `/file` endpoint applies its own allowed-directory check.
 
 ## Known follow-up work
 
 1. Test on the user's packaged Windows Python runtime and verify the actual local WebUI port.
-2. Add authenticated media streaming using server-side asset IDs, never caller-supplied paths.
-3. Add bounded/streamed upload with size limits, extension and content validation, duplicate-safe names, and integrity checks.
+2. Add bounded/streamed upload with size limits, extension and content validation, duplicate-safe names, and integrity checks.
 4. Add a typed generation API that accepts selected model and asset IDs, resolves them to approved paths server-side, validates the request, and submits to the existing queue.
 5. Add task refresh and cancellation with explicit confirmation; keep cancellation separate from browser disconnect.
 6. Add HTTPS for trusted PWA installation, and only then add a service worker that caches static assets but never private API or video responses.
