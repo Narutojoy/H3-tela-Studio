@@ -93,6 +93,18 @@ def copy_tree(src: Path, dst: Path, skip=()):
             shutil.copy2(p, dst / rel)
 
 
+def copy_mobile_assets(webui_src: Path, webui_dest: Path):
+    """把独立移动页面和启动脚本带入完整 Windows 发布目录。"""
+    launcher = webui_src / "start_mobile_studio.ps1"
+    if not launcher.is_file():
+        raise FileNotFoundError(f"缺少移动端启动脚本：{launcher}")
+    shutil.copy2(launcher, webui_dest / launcher.name)
+    mobile = webui_src / "mobile"
+    if not mobile.is_dir():
+        raise FileNotFoundError(f"缺少移动端页面目录：{mobile}")
+    copy_tree(mobile, webui_dest / "mobile")
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("output", type=Path)
@@ -117,7 +129,7 @@ def main():
         if not (web / extra.name).exists():
             shutil.copy2(extra, web / extra.name)
     copy_tree(ROOT / "webui" / "static", web / "static")
-    copy_tree(ROOT / "webui" / "mobile", web / "mobile")
+    copy_mobile_assets(ROOT / "webui", web)
     for d in ("python", "assets", "presets", "lib", "include") + (() if o.no_engine else ("bin",)):
         if (ROOT / d).is_dir():
             copy_tree(ROOT / d, dest / d)
