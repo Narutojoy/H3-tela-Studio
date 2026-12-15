@@ -355,8 +355,10 @@
           return;
         }
         items.forEach(item => {
-          const label = document.createElement("label");
-          label.className = "asset-check";
+          const wrapper = document.createElement(group === "extra-video" ? "div" : "label");
+          wrapper.className = group === "extra-video" ? "asset-option video-asset-option" : "asset-check";
+          const label = group === "extra-video" ? document.createElement("label") : wrapper;
+          if (group === "extra-video") label.className = "asset-check";
           const input = document.createElement("input");
           input.type = "checkbox";
           input.value = item.id;
@@ -366,7 +368,30 @@
           const name = document.createElement("span");
           name.textContent = item.name + (item.duration ? " · " + Number(item.duration).toFixed(1) + " 秒" : "");
           label.append(input, name);
-          container.append(label);
+          wrapper.append(label);
+          if (group === "extra-video") {
+            const meta = document.createElement("div");
+            meta.className = "video-asset-meta";
+            const size = document.createElement("select");
+            size.dataset.videoSize = "1";
+            size.setAttribute("aria-label", item.name + " 读取大小");
+            [["", "原大小"], ["0.5mp", "0.5 MP"], ["0.23mp", "0.23 MP"]].forEach(([value, title]) => {
+              const option = document.createElement("option");
+              option.value = value;
+              option.textContent = title;
+              size.append(option);
+            });
+            const windows = document.createElement("input");
+            windows.type = "text";
+            windows.maxLength = 80;
+            windows.placeholder = "窗口：全部";
+            windows.dataset.videoWindows = "1";
+            windows.setAttribute("aria-label", item.name + " 适用窗口");
+            size.disabled = windows.disabled = true;
+            meta.append(size, windows);
+            wrapper.append(meta);
+          }
+          container.append(wrapper);
         });
         if (typeof disabled === "string") {
           const note = document.createElement("p");
@@ -618,7 +643,21 @@
       payload.clip_start = clipStart;
       payload.clip_end = clipEnd;
       payload.person_image_ids = Array.from($("job-person-images").querySelectorAll("input:checked")).map(input => input.value);
-      payload.additional_video_ids = Array.from($("job-extra-videos").querySelectorAll("input:checked")).map(input => input.value);
+      const selectedExtraVideoInputs = Array.from($("job-extra-videos").querySelectorAll('input[data-asset-group="extra-video"]:checked'));
+      payload.additional_video_ids = selectedExtraVideoInputs.map(input => input.value);
+      const videoOptions = [];
+      const mainVideoSize = $("job-reference-video-size").value;
+      const mainVideoWindows = $("job-reference-video-windows").value.trim();
+      if (mainVideoSize || mainVideoWindows) videoOptions.push({
+        asset_id: payload.reference_video_id, size: mainVideoSize, windows: mainVideoWindows
+      });
+      selectedExtraVideoInputs.forEach(input => {
+        const wrapper = input.closest(".video-asset-option");
+        const size = wrapper.querySelector("[data-video-size]").value;
+        const windows = wrapper.querySelector("[data-video-windows]").value.trim();
+        if (size || windows) videoOptions.push({ asset_id: input.value, size, windows });
+      });
+      if (videoOptions.length) payload.video_options = videoOptions;
       payload.audio_reference_ids = Array.from($("job-audio-references").querySelectorAll("input:checked")).map(input => input.value);
       if (payload.person_image_ids.length > 12 || payload.additional_video_ids.length > 3 || payload.audio_reference_ids.length > 3) {
         text($("job-status"), "参考素材数量超过限制。");
@@ -763,6 +802,17 @@
     }
   });
   $("job-refmod-build-images").addEventListener("change", updateJobButton);
+  $("job-extra-videos").addEventListener("change", event => {
+    const input = event.target;
+    if (input instanceof HTMLInputElement && input.dataset.assetGroup === "extra-video") {
+      const wrapper = input.closest(".video-asset-option");
+      if (wrapper) wrapper.querySelectorAll("[data-video-size], [data-video-windows]").forEach(control => { control.disabled = !input.checked; });
+    }
+    updateJobButton();
+  });
+  $("job-extra-videos").addEventListener("input", updateJobButton);
+  $("job-reference-video-size").addEventListener("change", updateJobButton);
+  $("job-reference-video-windows").addEventListener("input", updateJobButton);
   $("job-refmod-build-images").addEventListener("input", updateJobButton);
   $("job-refmod-new-name").addEventListener("input", updateJobButton);
   $("job-submit").addEventListener("click", submitMobileJob);
