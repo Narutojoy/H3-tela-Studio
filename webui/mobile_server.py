@@ -177,6 +177,16 @@ def primitive_map(value):
             if isinstance(v, (str, int, float, bool)) or v is None}
 
 
+def mobile_error_summary(value):
+    """Return a short failure hint without leaking local filesystem paths."""
+    if not isinstance(value, str):
+        return ""
+    summary = " ".join(value.replace("\\r", " ").replace("\\n", " ").split())
+    summary = re.sub(r"(?i)(?:[A-Z]:\\\\|\\\\\\\\)[^\\s\\\"']+", "[本机路径]", summary)
+    summary = re.sub(r"(?<![:\\w])/(?:[^/\\s\\\"']+/)*[^/\\s\\\"']+", "[本机路径]", summary)
+    return summary[:240]
+
+
 class MobileHandler(BaseHTTPRequestHandler):
     server_version = "H3TelaMobile/0.1"
 
@@ -327,6 +337,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                 {**{k: item.get(k) for k in
                     ("id", "tab", "status", "created_at", "finished_at", "star")},
                  "output_name": ntpath.basename(str(item.get("out") or "")),
+                 "error": mobile_error_summary(item.get("error")),
                  "has_video": PureWindowsPath(str(item.get("out") or "")).suffix.lower()
                              in {".mp4", ".webm", ".mov", ".mkv"}}
                 for item in (history.get("items") or []) if isinstance(item, dict)
