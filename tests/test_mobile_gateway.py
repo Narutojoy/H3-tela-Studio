@@ -109,7 +109,7 @@ class MobileGatewayTests(unittest.TestCase):
             mobile_server.mobile_error_summary("failed at /home/user/private/output.mp4"),
             "failed at [本机路径]",
         )
-        self.assertLessEqual(mobile_server.mobile_error_summary("x" * 500), 240)
+        self.assertLessEqual(len(mobile_server.mobile_error_summary("x" * 500)), 240)
 
     def test_primitive_map_drops_nested_values(self):
         result = mobile_server.primitive_map({
