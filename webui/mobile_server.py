@@ -186,7 +186,6 @@ def mobile_error_summary(value):
     summary = re.sub(r"(?<![:\\w])/(?:[^/\\s\\\"']+/)*[^/\\s\\\"']+", "[本机路径]", summary)
     return summary[:240]
 
-
 class MobileHandler(BaseHTTPRequestHandler):
     server_version = "H3TelaMobile/0.1"
 
