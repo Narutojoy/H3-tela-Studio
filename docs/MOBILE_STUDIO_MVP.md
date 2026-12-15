@@ -4,7 +4,7 @@
 
 This branch adds an independent mobile dashboard beside the existing desktop UI. It does not modify `webui/server.py`, the desktop assets, Tela, the model folders, or the generation queue. Mobile uploads are passed through the existing upload endpoint; generation and other destructive actions remain disabled.
 
-The first checkpoint is intentionally read-only:
+The first checkpoint intentionally keeps generation and destructive actions disabled:
 
 - Show Tela state, current job, queue count, GPU/system primitive metrics.
 - List scanned checkpoints and LoRAs without exposing local absolute paths.
