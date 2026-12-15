@@ -2,7 +2,7 @@
 
 ## Scope of this branch
 
-This branch adds an independent mobile dashboard beside the existing desktop UI. It does not modify `webui/server.py`, the desktop assets, Tela, or the model folders. Mobile uploads are passed through the existing upload endpoint. The first constrained generation paths add text-to-video and first/last-frame image-to-video jobs to the existing queue; reference-video workflows and destructive actions remain disabled.
+This branch adds an independent mobile dashboard beside the existing desktop UI. It does not modify `webui/server.py`, the desktop assets, Tela, or the model folders. Mobile uploads are passed through the existing upload endpoint. Constrained text-to-video, first/last-frame image-to-video, and a first reference-video workflow submit validated jobs to the existing queue. Destructive actions remain disabled.
 
 - Show Tela state, current job, queue count, GPU/system primitive metrics.
 - List scanned checkpoints and LoRAs without exposing local absolute paths.
@@ -10,13 +10,13 @@ This branch adds an independent mobile dashboard beside the existing desktop UI.
 - Preview completed history videos through a server-side history-ID lookup and byte-range proxy; the phone never supplies a filesystem path.
 - Require a bearer token for API operations; a short-lived HttpOnly session cookie is used only for browser-native video playback.
 - Upload images, videos, and audio through a size-limited, signature-checked gateway endpoint with upload progress.
-- Submit constrained text-to-video and first/last-frame image-to-video jobs. The phone sends model IDs, optional LoRA IDs, and image asset IDs; the gateway resolves the actual checkpoint, LoRA, and image paths on the PC. Both paths are limited to 1–15 seconds, a small resolution allowlist, and 1–25 sampling steps.
+- Submit constrained T2V and I2V jobs, plus reference-video jobs using a selected library video, a 1–15 second clip range, optional person reference image, and generated/forced/disabled audio. The phone sends IDs rather than filesystem paths; the gateway resolves checkpoint, LoRA, and media paths on the PC. Jobs use an allowlisted resolution and 1–25 sampling steps. Reference-video mode requires a `ref2va` checkpoint.
 - Bind the gateway to one explicit IP address. For remote access, use the PC's WireGuard interface IP, not `0.0.0.0`.
 - Keep the existing H3-tela HTTP server bound to `127.0.0.1`.
 
 ## Files
 
-- `webui/mobile_server.py`: standard-library HTTP gateway; proxies allowlisted status reads, history-ID-bound video streams, bounded media uploads, and constrained text-to-video jobs.
+- `webui/mobile_server.py`: standard-library HTTP gateway; proxies allowlisted status reads, history-ID-bound video streams, bounded media uploads, and constrained T2V, I2V, and reference-video jobs.
 - `webui/start_mobile_studio.ps1`: Windows PowerShell launcher with local API and bind-address checks.
 - `webui/mobile/index.html`, `app.js`, `style.css`: independent mobile page.
 
@@ -43,15 +43,15 @@ Do not put the token in a URL, source file, screenshot, or chat. The token is he
 - Add a Windows Firewall inbound rule limited to the WireGuard interface/profile and the chosen TCP port. Do not create a public-network allow rule.
 - The gateway uses HTTP inside the WireGuard tunnel. This first checkpoint is not yet a fully installable PWA; service-worker installation requires a trusted HTTPS origin.
 - The existing local H3-tela API has no authentication. It remains loopback-only and must never be exposed directly.
-- Authenticated POST routes are `/m/api/upload` and `/m/api/jobs`. Upload requires a bearer header (cookie-only requests are rejected), a declared content length, a 256 MB maximum, an allowlisted extension, and a matching file signature. It streams data to the loopback backend in chunks.
-- Mobile job submission accepts only strict T2V or first/last-frame I2V fields. The gateway resolves model IDs and optional LoRA IDs against the live model scan and image asset IDs against the current input index, rejects ambiguous/missing assets, unreadable models, and non-ready Tela state, computes H3's required 17k+5 frame count, and forwards only the validated payload. It does not accept browser-supplied paths, arbitrary refs, arbitrary tabs, or advanced desktop form fields.
+- Authenticated POST routes are `/m/api/upload`, `/m/api/jobs`, and `/m/api/jobs/cancel`. Upload requires a bearer header (cookie-only requests are rejected), a declared content length, a 256 MB maximum, an allowlisted extension, and a matching file signature. It streams data to the loopback backend in chunks.
+- Mobile job submission accepts only strict T2V, first/last-frame I2V, or reference-video fields. The gateway resolves model IDs and optional LoRA IDs against the live model scan, and image/video asset IDs against the current input index. It rejects ambiguous/missing assets, unreadable models, invalid clip ranges, incompatible reference-video checkpoints, and non-ready Tela state. Reference-video jobs use the desktop backend's `tab=ref`, `request.refs`, `trim`, and `cut` structure; H3's required 17k+5 frame count is calculated server-side. It does not accept browser-supplied paths, arbitrary refs, arbitrary tabs, or advanced desktop form fields.
 - Mobile cancellation accepts only a 32-character job ID that is currently running or queued. The UI asks for confirmation; cancelling a running job stops the Tela process, so the next generation may need to reload the model. Disconnecting the browser does not cancel work. Deletion, settings changes, and arbitrary file streaming remain unavailable. Video preview is limited to completed video entries in the existing history list; the upstream `/file` endpoint applies its own allowed-directory check.
 
 ## Known follow-up work
 
 1. Test on the user's packaged Windows Python runtime and verify the actual local WebUI port.
-2. Extend generation beyond T2V and first/last-frame I2V: reference-video workflows, multiple LoRAs, and advanced H3 options.
-3. Extend generation with reference-video workflows, multiple LoRAs, and advanced H3 options.
+2. Add multiple LoRAs and advanced H3 options using the exact desktop request schema.
+3. Add HTTPS for trusted PWA installation, and only then add a service worker that caches static assets but never private API or video responses.
 4. Add HTTPS for trusted PWA installation, and only then add a service worker that caches static assets but never private API or video responses.
 
 ## Validation status
