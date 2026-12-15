@@ -269,7 +269,7 @@ class MobileHandler(BaseHTTPRequestHandler):
         if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 1 <= seconds <= 15:
             return self.send_json({"ok": False, "error": "时长必须在 1 到 15 秒之间"}, 400)
         size = body.get("size")
-        if size not in MOBILE_SIZES:
+        if not isinstance(size, str) or size not in MOBILE_SIZES:
             return self.send_json({"ok": False, "error": "分辨率不在允许列表中"}, 400)
         steps = body.get("steps", 6)
         if isinstance(steps, bool) or not isinstance(steps, int) or not 1 <= steps <= 25:
