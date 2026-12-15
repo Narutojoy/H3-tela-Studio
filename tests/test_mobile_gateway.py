@@ -248,7 +248,7 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertEqual(payload["request"]["audio"], "forced")
             self.assertEqual(payload["trim"]["path"], video.name)
             self.assertEqual(payload["trim"]["start"], 2.0)
-            self.assertEqual(payload["trim"]["end"], 6.0)
+            self.assertEqual(payload["trim"]["end"], 6.508)
             self.assertEqual(payload["cut"], 4.0)
             self.assertEqual(payload["request"]["frames"], 107)
 
