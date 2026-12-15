@@ -48,7 +48,7 @@ class MobilePackagingTests(unittest.TestCase):
         launcher = (ROOT / "webui" / "start_mobile_studio.ps1").read_text(encoding="utf-8").lower()
         self.assertIn("get-nettcpconnection -localport 8788 -state listen", launcher)
         self.assertIn("read-host \"请输入本机 ipv4 地址\"", launcher)
-        self.assertIn("new-netfirewallrule", launcher) is False
+        self.assertNotIn("new-netfirewallrule", launcher)
         self.assertNotIn("remove-netfirewallrule", launcher)
         self.assertNotIn("wireguard", launcher)
         self.assertNotIn("wg easy", launcher)
