@@ -43,6 +43,7 @@ class MobilePackagingTests(unittest.TestCase):
             self.assertTrue((destination / "mobile" / "style.css").is_file())
             self.assertTrue((destination / "mobile" / "manifest.webmanifest").is_file())
             self.assertTrue((destination / "mobile" / "sw.js").is_file())
+            self.assertIn("h3tela-mobile-static-v2", (destination / "mobile" / "sw.js").read_text(encoding="utf-8"))
             self.assertTrue((destination / "mobile" / "icon.svg").is_file())
             self.assertFalse((destination / "start_mobile_studio.ps1").exists())
 
