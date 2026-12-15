@@ -296,7 +296,7 @@ class MobileHandler(BaseHTTPRequestHandler):
         request = urllib.request.Request(self.server.upstream + "/file?" + urlencode({"path": path}),
                                          headers={"Accept": "video/*,audio/*,application/octet-stream"})
         byte_range = self.headers.get("Range")
-        if byte_range and re.fullmatch(r"bytes=\\d*-\\d*", byte_range):
+        if byte_range and re.fullmatch(r"bytes=\d*-\d*", byte_range):
             request.add_header("Range", byte_range)
         try:
             response = urllib.request.urlopen(request, timeout=25)
