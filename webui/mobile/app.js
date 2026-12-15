@@ -148,7 +148,7 @@
     const videoDuration = selectedVideo ? Number(selectedVideo) : null;
     const selectedModel = $("job-model").selectedOptions[0];
     const modelName = selectedModel ? selectedModel.dataset.name || selectedModel.textContent : "";
-    const modelCompatible = mode !== "ref" || /ref2va/i.test(modelName);
+    const modelCompatible = mode === "ref" ? /ref2va/i.test(modelName) : /fl2va/i.test(modelName);
     const clipValid = Number.isFinite(start) && Number.isFinite(end) &&
       start >= 0 && end - start >= 1 && end - start <= 15 &&
       (videoDuration === null || end <= videoDuration);
@@ -191,14 +191,47 @@
       $("job-lora-strength").disabled = loraSelect.selectedOptions.length === 0;
       const first = $("job-first-frame");
       const last = $("job-last-frame");
-      const person = $("job-person-image");
+      const personList = $("job-person-images");
+      const extraVideoList = $("job-extra-videos");
+      const audioList = $("job-audio-references");
       first.replaceChildren();
       last.replaceChildren();
-      person.replaceChildren();
-      const personPlaceholder = document.createElement("option");
-      personPlaceholder.value = "";
-      personPlaceholder.textContent = "不指定人物图";
-      person.append(personPlaceholder);
+      personList.replaceChildren();
+      extraVideoList.replaceChildren();
+      audioList.replaceChildren();
+      function fillAssetChecks(container, items, group, disabled, emptyLabel) {
+        if (!items.length) {
+          const empty = document.createElement("p");
+          empty.className = "muted-text";
+          empty.textContent = emptyLabel;
+          container.append(empty);
+          return;
+        }
+        items.forEach(item => {
+          const label = document.createElement("label");
+          label.className = "asset-check";
+          const input = document.createElement("input");
+          input.type = "checkbox";
+          input.value = item.id;
+          input.disabled = !!disabled;
+          input.dataset.assetGroup = group;
+          const name = document.createElement("span");
+          name.textContent = item.name + (item.duration ? " · " + Number(item.duration).toFixed(1) + " 秒" : "");
+          label.append(input, name);
+          container.append(label);
+        });
+        if (typeof disabled === "string") {
+          const note = document.createElement("p");
+          note.className = "muted-text";
+          note.textContent = disabled;
+          container.append(note);
+        }
+      }
+      fillAssetChecks(personList, data.images || [], "person", false, "素材库中没有图片");
+      fillAssetChecks(extraVideoList, data.videos || [], "extra-video",
+        data.supports_additional_videos ? false : "当前 Tela 引擎版本不支持附加参考视频", "素材库中没有视频");
+      fillAssetChecks(audioList, data.audios || [], "audio",
+        data.supports_multi_audio ? false : "当前引擎仅支持一段音频参考", "素材库中没有音频");
       const firstPlaceholder = document.createElement("option");
       firstPlaceholder.value = "";
       firstPlaceholder.textContent = (data.images || []).length ? "请选择首帧图片" : "素材库中没有图片";
@@ -329,7 +362,13 @@
       payload.reference_video_id = $("job-reference-video").value;
       payload.clip_start = clipStart;
       payload.clip_end = clipEnd;
-      payload.person_image_id = $("job-person-image").value;
+      payload.person_image_ids = Array.from($("job-person-images").querySelectorAll("input:checked")).map(input => input.value);
+      payload.additional_video_ids = Array.from($("job-extra-videos").querySelectorAll("input:checked")).map(input => input.value);
+      payload.audio_reference_ids = Array.from($("job-audio-references").querySelectorAll("input:checked")).map(input => input.value);
+      if (payload.person_image_ids.length > 12 || payload.additional_video_ids.length > 3 || payload.audio_reference_ids.length > 3) {
+        text($("job-status"), "参考素材数量超过限制。");
+        return;
+      }
       payload.audio_mode = $("job-audio-mode").value;
     }
     button.disabled = true;
@@ -370,6 +409,17 @@
   });
   $("job-clip-start").addEventListener("input", updateJobButton);
   $("job-clip-end").addEventListener("input", updateJobButton);
+  document.addEventListener("change", event => {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || input.type !== "checkbox" || !input.dataset.assetGroup || !input.checked) return;
+    const limits = { person: 12, "extra-video": 3, audio: 3 };
+    const group = input.dataset.assetGroup;
+    const checked = document.querySelectorAll('input[data-asset-group="' + group + '"]:checked');
+    if (checked.length > limits[group]) {
+      input.checked = false;
+      text($("job-status"), "该类参考素材最多选择 " + limits[group] + " 个。");
+    }
+  });
   $("job-lora").addEventListener("change", () => {
     $("job-lora-strength").disabled = $("job-lora").selectedOptions.length === 0;
   });
