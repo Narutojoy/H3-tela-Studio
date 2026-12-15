@@ -122,6 +122,20 @@ class MobileGatewayTests(unittest.TestCase):
             inputs["items"].append({"kind": "image", "path": handle.name})
             self.assertIsNone(mobile_server.resolve_image_asset(inputs, asset_id))
 
+    def test_mobile_reference_video_asset_id_resolves_only_unique_video(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".mp4") as handle:
+            inputs = {"items": [
+                {"kind": "video", "path": handle.name},
+                {"kind": "image", "path": handle.name},
+            ]}
+            asset_id = Path(handle.name).name
+            self.assertEqual(mobile_server.resolve_video_asset(inputs, asset_id), handle.name)
+            self.assertIsNone(mobile_server.resolve_video_asset(inputs, "../" + asset_id))
+            self.assertIsNone(mobile_server.resolve_video_asset(inputs, "missing.mp4"))
+            inputs["items"].append({"kind": "video", "path": handle.name})
+            self.assertIsNone(mobile_server.resolve_video_asset(inputs, asset_id))
+
     def test_mobile_i2v_requires_a_first_frame(self):
         import tempfile
         with tempfile.NamedTemporaryFile(suffix=".safetensors") as model:
@@ -143,13 +157,16 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertIn("首帧", result["error"])
 
     def test_mobile_options_exposes_lora_ids_without_paths(self):
-        payloads = {
-            "config": {"checkpoints": [], "loras": [
-                {"file": "h3/style.safetensors", "name": "style", "mb": 42}
-            ], "loras_more": []},
-            "status": {"tela": {"state": "ready"}},
-            "inputs": {"items": []},
-        }
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".mp4") as video:
+            payloads = {
+                "config": {"checkpoints": [], "loras": [
+                    {"file": "h3/style.safetensors", "name": "style", "mb": 42}
+                ], "loras_more": []},
+                "status": {"tela": {"state": "ready"}},
+                "inputs": {"items": [{"kind": "video", "path": video.name, "name": "motion.mp4",
+                                      "meta": {"duration": 12.5}}]},
+            }
         handler = types.SimpleNamespace(
             path="/m/api/options",
             headers={"Authorization": "Bearer " + "b" * 32},
@@ -162,6 +179,9 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(result["loras"][0]["id"], "h3/style.safetensors")
         self.assertNotIn("path", result["loras"][0])
+        self.assertEqual(result["videos"][0]["id"], Path(video.name).name)
+        self.assertEqual(result["videos"][0]["duration"], 12.5)
+        self.assertNotIn("path", result["videos"][0])
 
     def test_upload_signature_checks_extension_and_content(self):
         self.assertTrue(mobile_server.valid_upload_signature(".png", b"\x89PNG\r\n\x1a\nrest"))
