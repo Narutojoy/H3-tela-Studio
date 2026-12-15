@@ -850,6 +850,14 @@ class MobileGatewayTests(unittest.TestCase):
             # independent audio references are present.
             self.assertEqual(request["audio"], "generate")
 
+            # Reference-image modifiers must be rejected when the installed
+            # Tela engine does not advertise the refsz capability.
+            payloads["status"]["tela"]["caps"] = {}
+            handler.rfile = io.BytesIO(body)
+            status, rejected = mobile_server.MobileHandler.submit_text_video(handler)
+            self.assertEqual(status, 400)
+            self.assertIn("不支持参考图片尺寸", rejected["error"])
+
     def test_upload_signature_checks_extension_and_content(self):
         self.assertTrue(mobile_server.valid_upload_signature(".png", b"\x89PNG\r\n\x1a\nrest"))
         self.assertTrue(mobile_server.valid_upload_signature(".mp4", b"0000ftypisom"))
