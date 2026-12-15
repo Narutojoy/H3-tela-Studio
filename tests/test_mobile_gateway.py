@@ -145,8 +145,44 @@ class MobileGatewayTests(unittest.TestCase):
                 status, result = mobile_server.MobileHandler.mobile_asset_delete(handler)
             self.assertEqual(status, 200)
             self.assertTrue(result["ok"])
-            self.assertEqual(captured["path"], "/api/inputs/delete")
-            self.assertEqual(captured["payload"], {"path": source.name})
+            self.assertEqual(captured["path"], "/api/inputs/clear")
+            self.assertEqual(captured["payload"], {"paths": [asset_id]})
+
+    def test_mobile_trash_restore_uses_verified_item_and_desktop_restore_api(self):
+        body = json.dumps({"asset_id": "restore.png"}).encode()
+        captured = {}
+
+        class FakeResponse:
+            status = 200
+            def read(self, _limit):
+                return b'{"ok":true,"restored":1}'
+
+        class FakeConnection:
+            def __init__(self, host, port, timeout=20):
+                captured["host"], captured["port"] = host, port
+            def request(self, method, path, body, headers):
+                captured.update(method=method, path=path, payload=json.loads(body.decode()))
+            def getresponse(self):
+                return FakeResponse()
+            def close(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "restore.png"
+            target.write_bytes(b"test")
+            handler = types.SimpleNamespace(
+                headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+                rfile=io.BytesIO(body),
+                server=types.SimpleNamespace(upstream="http://127.0.0.1:8770"),
+                upstream_json=lambda key: {"items": [{"path": str(target), "kind": "image"}]},
+                send_json=lambda value, status=200, extra_headers=(): (status, value),
+            )
+            with patch.object(mobile_server.http.client, "HTTPConnection", FakeConnection):
+                status, result = mobile_server.MobileHandler.mobile_trash_action(handler, "restore")
+        self.assertEqual(status, 200)
+        self.assertTrue(result["ok"])
+        self.assertEqual(captured["path"], "/api/inputs/restore")
+        self.assertEqual(captured["payload"], {"paths": ["restore.png"]})
 
     def test_mobile_asset_delete_rejects_ambiguous_index_match(self):
         body = json.dumps({"asset_id": "same.png"}).encode()
