@@ -964,7 +964,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "名字只能使用英文字母、数字、下划线和短横线，最长 48 位"}, 400)
         if not isinstance(image_ids, list) or not 1 <= len(image_ids) <= 8:
             return self.send_json({"ok": False, "error": "请选择 1 到 8 张人物参考图片"}, 400)
-        if len(set(image_ids)) != len(image_ids) or any(not isinstance(x, str) for x in image_ids):
+        if any(not isinstance(x, str) for x in image_ids) or len(set(image_ids)) != len(image_ids):
             return self.send_json({"ok": False, "error": "参考图片不能重复，且必须使用素材 ID"}, 400)
         if concept not in ("character", "object", "style", "scene"):
             return self.send_json({"ok": False, "error": "RefMod 类型无效"}, 400)
@@ -972,13 +972,16 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "描述不能超过 300 个字符"}, 400)
         try:
             status = self.upstream_json("status")
-            config = self.upstream_json("config")
             inputs = self.upstream_json("inputs")
         except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
             return self.send_json({"ok": False, "error": "无法读取小肥猴状态或素材库"}, 502)
         if not (status.get("tela") or {}).get("new"):
             return self.send_json({"ok": False, "error": "当前 Tela 引擎版本不支持 RefMod"}, 400)
-        existing = {str(x.get("name") or "") for x in (self.upstream_json("refmods").get("refmods") or [])
+        try:
+            refmods_data = self.upstream_json("refmods")
+        except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+            return self.send_json({"ok": False, "error": "无法读取现有 RefMod 列表"}, 502)
+        existing = {str(x.get("name") or "") for x in (refmods_data.get("refmods") or [])
                     if isinstance(x, dict)}
         if name in existing:
             return self.send_json({"ok": False, "error": "同名 RefMod 已存在，请换一个名字"}, 409)
