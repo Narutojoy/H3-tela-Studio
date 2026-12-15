@@ -15,6 +15,7 @@ class MobilePackagingTests(unittest.TestCase):
         self.assertTrue(build_update.allowed("webui/mobile/app.js"))
         self.assertTrue(build_update.allowed("webui/mobile/style.css"))
         self.assertTrue(build_update.allowed("webui/start_mobile_studio.ps1"))
+        self.assertTrue(build_update.allowed("webui/mobile_server.py"))
 
     def test_full_release_copies_mobile_page_and_launcher(self):
         import tempfile
@@ -22,6 +23,7 @@ class MobilePackagingTests(unittest.TestCase):
             destination = Path(folder) / "webui"
             make_release.copy_mobile_assets(ROOT / "webui", destination)
             self.assertTrue((destination / "start_mobile_studio.ps1").is_file())
+            self.assertTrue((destination / "mobile_server.py").is_file())
             self.assertTrue((destination / "mobile" / "index.html").is_file())
             self.assertTrue((destination / "mobile" / "app.js").is_file())
             self.assertTrue((destination / "mobile" / "style.css").is_file())
