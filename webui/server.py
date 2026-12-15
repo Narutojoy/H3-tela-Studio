@@ -3479,13 +3479,13 @@ class Handler(BaseHTTPRequestHandler):
 UPDATER = updater.Updater()
 
 # ---------------------------------------------------------------- 手机控制服务：随桌面端同进程启动，桌面退出时自动停止
-MOBILE_ACCESS = {"ok": False, "enabled": False, "url": "", "token": "", "error": ""}
-MOBILE_HTTPD = None
+MOBILE_ACCESS = {"ok": False, "enabled": False, "url": "", "urls": [], "token": "", "error": ""}
+MOBILE_HTTPDS = []
 
 
 def start_mobile_gateway(upstream_port):
-    """在本机 LAN IPv4 上启动受令牌保护的独立移动端网关。"""
-    global MOBILE_HTTPD
+    """Bind the token-protected mobile gateway to each detected private IPv4 interface."""
+    global MOBILE_HTTPDS
     try:
         import mobile_server
         candidates = []
@@ -3500,30 +3500,47 @@ def start_mobile_gateway(upstream_port):
         candidates = list(dict.fromkeys(candidates))
         if not candidates:
             raise RuntimeError("没有检测到可供手机访问的局域网 IPv4 地址")
-        bind_ip = candidates[0]
+
         token = secrets.token_urlsafe(32)
-        httpd = ThreadingHTTPServer((bind_ip, 8788), mobile_server.MobileHandler)
-        httpd.mobile_token = token
-        httpd.upstream = f"http://127.0.0.1:{upstream_port}"
-        threading.Thread(target=httpd.serve_forever, name="MobileStudio", daemon=True).start()
-        MOBILE_HTTPD = httpd
-        MOBILE_ACCESS.update(ok=True, enabled=True, url=f"http://{bind_ip}:8788/mobile/",
+        servers = []
+        urls = []
+        failures = []
+        for bind_ip in candidates:
+            try:
+                httpd = ThreadingHTTPServer((bind_ip, 8788), mobile_server.MobileHandler)
+                httpd.mobile_token = token
+                httpd.upstream = f"http://127.0.0.1:{upstream_port}"
+                thread = threading.Thread(target=httpd.serve_forever,
+                                          name="MobileStudio-" + bind_ip, daemon=True)
+                thread.start()
+                servers.append(httpd)
+                urls.append(f"http://{bind_ip}:{httpd.server_port}/mobile/")
+            except OSError as exc:
+                failures.append(f"{bind_ip}: {exc}")
+        if not servers:
+            raise RuntimeError("手机服务端口 8788 无法监听：" + "; ".join(failures[:3]))
+
+        MOBILE_HTTPDS = servers
+        MOBILE_ACCESS.update(ok=True, enabled=True, url=urls[0], urls=urls,
                              token=token, error="")
-        print(f"手机控制已启动：http://{bind_ip}:8788/mobile/")
+        print("手机控制已启动：" + "；".join(urls))
+        if failures:
+            print("部分网络地址未能监听：" + "; ".join(failures[:3]))
     except Exception as exc:
-        MOBILE_ACCESS.update(ok=True, enabled=False, url="", token="", error=str(exc))
+        MOBILE_ACCESS.update(ok=True, enabled=False, url="", urls=[], token="", error=str(exc))
         print(f"手机控制暂不可用：{exc}")
 
 
 def stop_mobile_gateway():
-    global MOBILE_HTTPD
-    if MOBILE_HTTPD is not None:
+    global MOBILE_HTTPDS
+    for httpd in MOBILE_HTTPDS:
         try:
-            MOBILE_HTTPD.shutdown()
-            MOBILE_HTTPD.server_close()
+            httpd.shutdown()
+            httpd.server_close()
         except Exception:
             pass
-        MOBILE_HTTPD = None
+    MOBILE_HTTPDS = []
+    MOBILE_ACCESS.update(enabled=False, url="", urls=[], token="")
 
 
 def main():
