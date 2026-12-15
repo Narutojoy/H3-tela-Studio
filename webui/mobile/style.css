@@ -292,3 +292,33 @@ textarea:focus, select:focus {
   width: 100%;
   margin-top: 10px;
 }
+
+.video-asset-option {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid #30394a;
+  border-radius: 9px;
+  background: #151a24;
+}
+.video-asset-option .asset-check {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.video-asset-meta {
+  display: grid;
+  grid-template-columns: minmax(92px, 0.8fr) minmax(0, 1.2fr);
+  gap: 7px;
+  padding-left: 26px;
+}
+.video-asset-meta select,
+.video-asset-meta input,
+.video-meta-main select,
+.video-meta-main input {
+  width: 100%;
+  min-width: 0;
+}
+.video-meta-main {
+  margin-top: 9px;
+}
