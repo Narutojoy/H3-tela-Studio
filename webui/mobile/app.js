@@ -120,6 +120,24 @@
         video.setAttribute("aria-label", "预览 " + (item.output_name || "生成视频"));
         row.append(video);
       }
+      if (item.id) {
+        const actions = document.createElement("div");
+        actions.className = "history-actions";
+        const star = document.createElement("button");
+        star.type = "button";
+        star.className = "secondary history-action";
+        star.textContent = item.star ? "★ 已收藏" : "☆ 收藏";
+        star.setAttribute("aria-label", item.star ? "取消收藏" : "收藏历史记录");
+        star.addEventListener("click", () => mobileHistoryAction(item.id, "star", !item.star));
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "secondary history-action";
+        remove.textContent = "移除记录";
+        remove.setAttribute("aria-label", "只移除历史记录，不删除视频文件");
+        remove.addEventListener("click", () => mobileHistoryAction(item.id, "delete"));
+        actions.append(star, remove);
+        row.append(actions);
+      }
       history.append(row);
     });
     if (!historyItems.length) addRow(history, "暂无历史记录", "", "");
@@ -629,6 +647,20 @@
       jobEngineReady = false;
       button.disabled = true;
       text($("job-status"), "读取模型列表失败：" + (error.message || String(error)));
+    }
+  }
+  async function mobileHistoryAction(id, action, starValue) {
+    if (action === "delete" && !window.confirm("只从历史列表移除此记录？生成的视频文件不会删除。")) return;
+    try {
+      const payload = action === "star" ? { id, star: !!starValue } : { id };
+      const result = await api("/m/api/history/" + action, payload);
+      if (!result.ok) throw new Error(result.error || "历史记录操作失败");
+      text($("job-status"), action === "star"
+        ? (starValue ? "已收藏历史记录。" : "已取消收藏。")
+        : "已从历史列表移除记录，视频文件保留。");
+      await refresh();
+    } catch (error) {
+      text($("job-status"), "历史记录操作失败：" + (error.message || String(error)));
     }
   }
   async function refresh() {
