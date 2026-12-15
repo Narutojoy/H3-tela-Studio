@@ -13,12 +13,13 @@ import http.cookies
 import re
 import ipaddress
 import json
+import ntpath
 import os
 import sys
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from urllib.parse import quote, urlencode, unquote, urlsplit
 
 HERE = Path(__file__).resolve().parent
@@ -228,14 +229,14 @@ class MobileHandler(BaseHTTPRequestHandler):
             },
             "inputs": [
                 {**{k: item.get(k) for k in ("name", "kind", "created")},
-                 "asset_id": Path(str(item.get("path") or "")).name}
+                 "asset_id": ntpath.basename(str(item.get("path") or ""))}
                 for item in (inputs.get("items") or []) if isinstance(item, dict)
             ],
             "history": [
                 {**{k: item.get(k) for k in
                     ("id", "tab", "status", "created_at", "finished_at", "star")},
-                 "output_name": Path(str(item.get("out") or "")).name,
-                 "has_video": Path(str(item.get("out") or "")).suffix.lower()
+                 "output_name": ntpath.basename(str(item.get("out") or "")),
+                 "has_video": PureWindowsPath(str(item.get("out") or "")).suffix.lower()
                              in {".mp4", ".webm", ".mov", ".mkv"}}
                 for item in (history.get("items") or []) if isinstance(item, dict)
             ],
@@ -304,7 +305,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": False, "error": str(message)[:240]}, 502)
             return self.send_json({
                 "ok": True,
-                "asset_id": Path(str(payload.get("path") or "")).name,
+                "asset_id": ntpath.basename(str(payload.get("path") or "")),
                 "name": payload.get("name") or name,
                 "kind": payload.get("kind") or "other",
                 "created": payload.get("created"),
