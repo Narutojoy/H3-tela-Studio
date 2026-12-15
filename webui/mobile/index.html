@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#10131a">
+  <title>小肥猴 Mobile Studio</title>
+  <link rel="stylesheet" href="/mobile/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">H3-TELA STUDIO</p>
+      <h1>Mobile Studio</h1>
+    </div>
+    <span id="connection" class="pill muted">未连接</span>
+  </header>
+
+  <main>
+    <section id="login-panel" class="panel login-panel">
+      <h2>连接电脑工作台</h2>
+      <p class="muted-text">输入在电脑上配置的 Mobile Studio 访问令牌。令牌只保存在当前浏览器会话中。</p>
+      <label for="token">访问令牌</label>
+      <input id="token" type="password" autocomplete="current-password" placeholder="粘贴访问令牌">
+      <button id="connect" class="primary">连接</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </section>
+
+    <section id="dashboard" hidden>
+      <div class="section-heading">
+        <div><p class="eyebrow">LIVE MONITOR</p><h2>运行状态</h2></div>
+        <button id="refresh" class="secondary">刷新</button>
+      </div>
+      <div class="cards">
+        <article class="panel stat-card">
+          <span class="muted-text">Tela 引擎</span>
+          <strong id="tela-state">—</strong>
+          <small id="tela-detail" class="muted-text">等待数据</small>
+        </article>
+        <article class="panel stat-card">
+          <span class="muted-text">GPU</span>
+          <strong id="gpu-name">—</strong>
+          <small id="gpu-detail" class="muted-text">等待数据</small>
+        </article>
+        <article class="panel stat-card">
+          <span class="muted-text">当前任务</span>
+          <strong id="job-stage">空闲</strong>
+          <small id="job-detail" class="muted-text">没有正在执行的任务</small>
+        </article>
+        <article class="panel stat-card">
+          <span class="muted-text">排队任务</span>
+          <strong id="queue-count">0</strong>
+          <small class="muted-text">等待执行</small>
+        </article>
+      </div>
+
+      <section class="panel">
+        <div class="section-heading compact"><h2>模型库</h2><span id="model-count" class="muted-text"></span></div>
+        <div id="models" class="simple-list"><p class="muted-text">尚未读取</p></div>
+      </section>
+
+      <section class="panel">
+        <div class="section-heading compact"><h2>最近素材</h2><span id="input-count" class="muted-text"></span></div>
+        <div id="inputs" class="simple-list"><p class="muted-text">尚未读取</p></div>
+      </section>
+
+      <section class="panel">
+        <div class="section-heading compact"><h2>最近历史</h2><span id="history-count" class="muted-text"></span></div>
+        <div id="history" class="simple-list"><p class="muted-text">尚未读取</p></div>
+      </section>
+
+      <div class="footer-actions">
+        <span id="updated" class="muted-text">尚未更新</span>
+        <button id="disconnect" class="secondary">断开连接</button>
+      </div>
+    </section>
+    <p id="page-error" class="error" role="alert"></p>
+  </main>
+  <script src="/mobile/app.js" defer></script>
+</body>
+</html>
