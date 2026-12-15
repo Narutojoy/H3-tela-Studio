@@ -73,6 +73,8 @@ class MobilePackagingTests(unittest.TestCase):
         html = (ROOT / "webui" / "mobile" / "index.html").read_text(encoding="utf-8")
         app = (ROOT / "webui" / "mobile" / "app.js").read_text(encoding="utf-8")
         ux = (ROOT / "webui" / "mobile" / "ux-refine.js").read_text(encoding="utf-8")
+        css = (ROOT / "webui" / "mobile" / "style.css").read_text(encoding="utf-8")
+        sw = (ROOT / "webui" / "mobile" / "sw.js").read_text(encoding="utf-8")
         gateway = (ROOT / "webui" / "mobile_server.py").read_text(encoding="utf-8")
         self.assertIn('data-mode="ref"', html)
         self.assertIn('id="job-video-status"', html)
