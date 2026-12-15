@@ -42,7 +42,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\\start_mobile_studio.ps1"
 
 启动脚本会列出本机 IPv4 地址，请选择电脑 WireGuard 隧道接口的地址，并输入 `YES` 确认。脚本会生成一次性访问令牌，手机连接同一 WireGuard 网络后，在浏览器打开脚本显示的 `http://<WireGuard-IP>:8788/mobile/` 地址并输入令牌。
 
-**安全要求：**不要把 8788 端口暴露到公网或普通局域网；如 Windows 防火墙拦截，只允许 WireGuard 接口访问 TCP 8788。当前移动网页通过 WireGuard 隧道内的 HTTP 工作，尚未提供 HTTPS/PWA 安装。关闭启动脚本窗口会停止移动端网关，不会停止桌面端小肥猴。
+**安全要求：**不要把 8788 端口暴露到公网或普通局域网；如 Windows 防火墙拦截，只允许 WireGuard 接口访问 TCP 8788。默认可通过 WireGuard 隧道内的 HTTP 使用；也可在启动脚本中提供 PEM 证书和私钥启用 HTTPS。PWA 安装仅在手机信任证书、浏览器确认连接安全后可用，Service Worker 只缓存网页静态外壳，不缓存 API 或生成视频。关闭启动脚本窗口会停止移动端网关，不会停止桌面端小肥猴。
 
 移动端支持任务提交、素材上传、历史预览、取消任务，以及部分 H3 高级选项。此功能仍属实验版，正式使用前请先备份，不要把它当作桌面端全部功能的替代品。
 
