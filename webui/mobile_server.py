@@ -1054,6 +1054,63 @@ class MobileHandler(BaseHTTPRequestHandler):
         finally:
             connection.close()
 
+    def mobile_history_action(self, action):
+        if self.headers.get("Transfer-Encoding"):
+            return self.send_json({"ok": False, "error": "不支持分块请求"}, 411)
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            length = 0
+        if length <= 0 or length > 2048:
+            return self.send_json({"ok": False, "error": "历史操作请求大小无效"}, 400)
+        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+            return self.send_json({"ok": False, "error": "请求必须使用 application/json"}, 415)
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeError, ValueError):
+            return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
+        expected_keys = {"id", "star"} if action == "star" else {"id"}
+        if not isinstance(body, dict) or set(body) != expected_keys:
+            return self.send_json({"ok": False, "error": "历史操作参数无效"}, 400)
+        history_id = body.get("id")
+        if not isinstance(history_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", history_id):
+            return self.send_json({"ok": False, "error": "历史记录编号无效"}, 400)
+        if action == "star" and not isinstance(body.get("star"), bool):
+            return self.send_json({"ok": False, "error": "收藏状态必须是布尔值"}, 400)
+        try:
+            history = self.upstream_json("history")
+        except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+            return self.send_json({"ok": False, "error": "无法读取历史记录"}, 502)
+        if not any(isinstance(item, dict) and str(item.get("id", "")) == history_id
+                   for item in (history.get("items") or [])):
+            return self.send_json({"ok": False, "error": "历史记录不存在"}, 404)
+        upstream = urlsplit(self.server.upstream)
+        if upstream.hostname != "127.0.0.1" or not upstream.port:
+            return self.send_json({"ok": False, "error": "上游地址配置不安全"}, 500)
+        path = "/api/history/" + action
+        payload = {"id": history_id}
+        if action == "star":
+            payload["star"] = body["star"]
+        raw = json.dumps(payload).encode("utf-8")
+        connection = http.client.HTTPConnection("127.0.0.1", upstream.port, timeout=15)
+        try:
+            connection.request("POST", path, body=raw,
+                               headers={"Content-Type": "application/json",
+                                        "Content-Length": str(len(raw))})
+            response = connection.getresponse()
+            result_raw = response.read(64 * 1024 + 1)
+            if len(result_raw) > 64 * 1024:
+                return self.send_json({"ok": False, "error": "小肥猴返回内容过大"}, 502)
+            result = json.loads(result_raw.decode("utf-8"))
+            if response.status >= 400 or not isinstance(result, dict) or not result.get("ok"):
+                message = result.get("error", "小肥猴未能处理历史记录") if isinstance(result, dict) else "小肥猴返回异常"
+                return self.send_json({"ok": False, "error": str(message)[:200]}, 409)
+            return self.send_json({"ok": True, "id": history_id, "action": action})
+        except (OSError, http.client.HTTPException, ValueError):
+            return self.send_json({"ok": False, "error": "历史记录操作失败，请检查小肥猴后台连接"}, 502)
+        finally:
+            connection.close()
+
     def build_mobile_refmod(self):
         if self.headers.get("Transfer-Encoding"):
             return self.send_json({"ok": False, "error": "不支持分块请求"}, 411)
@@ -1137,7 +1194,7 @@ class MobileHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urlsplit(self.path)
-        if parsed.query or parsed.fragment or parsed.path not in ("/m/api/upload", "/m/api/jobs", "/m/api/jobs/cancel", "/m/api/refmods/build"):
+        if parsed.query or parsed.fragment or parsed.path not in ("/m/api/upload", "/m/api/jobs", "/m/api/jobs/cancel", "/m/api/refmods/build", "/m/api/history/star", "/m/api/history/delete"):
             return self.send_json({"ok": False, "error": "not found"}, 404)
         supplied = self.headers.get("Authorization", "")
         expected = "Bearer " + self.server.mobile_token
@@ -1151,6 +1208,10 @@ class MobileHandler(BaseHTTPRequestHandler):
             if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
                 return self.send_json({"ok": False, "error": "请求必须使用 application/json"}, 415)
             return self.cancel_mobile_job()
+        if parsed.path == "/m/api/history/star":
+            return self.mobile_history_action("star")
+        if parsed.path == "/m/api/history/delete":
+            return self.mobile_history_action("delete")
         if self.headers.get("Transfer-Encoding"):
             return self.send_json({"ok": False, "error": "不支持分块传输，请使用带长度的文件上传"}, 411)
         try:
