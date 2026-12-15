@@ -393,3 +393,8 @@ textarea:focus, select:focus {
   padding: 6px 10px;
   font-size: 0.82rem;
 }
+
+.history-more {
+  width: 100%;
+  margin-top: 10px;
+}
