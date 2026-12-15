@@ -207,7 +207,7 @@ class MobileGatewayTests(unittest.TestCase):
         from unittest.mock import patch
 
         with tempfile.TemporaryDirectory() as folder:
-            names = ["model.safetensors", "person.png", "main.mp4", "extra.mp4", "voice.wav"]
+            names = ["model.safetensors", "person.png", "main.mp4", "extra.mp4", "voice.wav", "control.png"]
             paths = {}
             for name in names:
                 path = Path(folder) / name
@@ -223,20 +223,29 @@ class MobileGatewayTests(unittest.TestCase):
                 "additional_video_ids": ["extra.mp4"],
                 "audio_reference_ids": ["voice.wav"], "audio_mode": "forced",
                 "sampler": "piflow", "cfg": 2.5, "expand_prompt": False,
+                "controlnet": {"model_id": "model_patches/fun_cn.safetensors", "media_mode": "asset", "media_id": "control.png", "strength": 1.0, "start": 0.0, "end": 0.75},
+                "ups": {"name": "relayvsr", "detail": 0.8, "interval": 8},
+                "dials": [{"id": "dials/cinematic.safetensors", "strength": 0.7, "hold": True}],
+                "audio_window": {"start": 0.5, "end": 2.5},
+                "autofix": True, "blur": "auto",
             }).encode()
             payloads = {
                 "config": {"checkpoints": [{
                     "rel": "H3/ref2va_pruned_int8.safetensors",
                     "name": "ref2va_pruned_int8.safetensors",
                     "bad": False, "path": paths["model.safetensors"],
-                }], "loras": [], "loras_more": []},
+                }], "loras": [], "loras_more": [],
+                    "controlnets": [{"file": "model_patches/fun_cn.safetensors"}],
+                    "upscalers": {"relayvsr-x2": True},
+                    "dials": [{"file": "dials/cinematic.safetensors"}]},
                 "status": {"tela": {"state": "ready", "new": True, "multi_audio": True,
-                                    "caps": {"refsz": True}}},
+                                    "caps": {"refsz": True, "cn": True, "ups": True, "dial": True, "audio_win": True}}},
                 "inputs": {"items": [
                     {"kind": "image", "path": paths["person.png"]},
                     {"kind": "video", "path": paths["main.mp4"], "meta": {"duration": 8}},
                     {"kind": "video", "path": paths["extra.mp4"], "meta": {"duration": 8}},
                     {"kind": "audio", "path": paths["voice.wav"]},
+                    {"kind": "image", "path": paths["control.png"]},
                 ]},
             }
             captured = {}
@@ -279,7 +288,14 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertIn("knots=1.0,0.990476,0.965243,0.923077,0.8,0.631579,0.0", request["options"])
             self.assertIn("remake=on", request["options"])
             self.assertIn("keyframe-until=0.9", request["options"])
-            self.assertEqual(request["audio"], "forced")
+            self.assertEqual(request["audio"], "forced:0.50s-2.50s")
+            extras = captured["payload"]["extras"]
+            self.assertEqual(extras["cn"]["file"], "model_patches/fun_cn.safetensors")
+            self.assertEqual(extras["cn"]["media"], paths["control.png"])
+            self.assertEqual(extras["ups"], {"name": "relayvsr", "detail": 0.8, "interval": 8})
+            self.assertEqual(extras["dials"], [{"file": "dials/cinematic.safetensors", "strength": 0.7, "hold": True}])
+            self.assertTrue(captured["payload"]["autofix"])
+            self.assertEqual(captured["payload"]["blur"], "auto")
 
     def test_mobile_remake_requires_new_tela_engine(self):
         import tempfile
