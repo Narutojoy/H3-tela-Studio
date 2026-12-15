@@ -27,8 +27,8 @@ HERE = Path(__file__).resolve().parent
 KEY = HERE / "private" / "update-signing-key.xml"
 PRODUCT = "h3-tela-studio"
 EXE = "小肥猴H3-tela Studio.exe"
-EXACT = {EXE.lower(), "使用说明.txt", "webui/启动.bat", "webui/update-sources.json", "webui/update-trust.json"}
-PREFIX = ("webui/static/", "desktop/lib/", "python/", "bin/", "presets/", "assets/", "lib/", "include/", "ffmpeg/")
+EXACT = {EXE.lower(), "使用说明.txt", "webui/启动.bat", "webui/start_mobile_studio.ps1", "webui/update-sources.json", "webui/update-trust.json"}
+PREFIX = ("webui/static/", "webui/mobile/", "desktop/lib/", "python/", "bin/", "presets/", "assets/", "lib/", "include/", "ffmpeg/")
 
 
 def allowed(path):
