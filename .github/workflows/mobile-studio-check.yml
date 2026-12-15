@@ -46,6 +46,8 @@ jobs:
       - name: Check mobile JavaScript syntax
         run: |
           node --check webui/static/app.js
+          node --check webui/static/qrcode.js
+          node -e "const qrcode=require('./webui/static/qrcode.js');const q=qrcode(0,'M');q.addData('http://127.0.0.1:8788/mobile/#token=test');q.make();if(!q.createSvgTag(5,8).includes('<svg'))process.exit(1)"
           node --check webui/mobile/app.js
           node --check webui/mobile/sw.js
 
