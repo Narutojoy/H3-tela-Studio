@@ -155,6 +155,54 @@
     await refresh();
     startPolling();
   }
+  function uploadFile(file) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/m/api/upload");
+      xhr.setRequestHeader("Authorization", "Bearer " + token);
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
+      xhr.upload.addEventListener("progress", event => {
+        if (event.lengthComputable) {
+          text($("upload-status"), file.name + " · " + Math.round(event.loaded / event.total * 100) + "%");
+        }
+      });
+      xhr.addEventListener("load", () => {
+        let result = {};
+        try { result = JSON.parse(xhr.responseText || "{}"); } catch (_) {}
+        if (xhr.status >= 200 && xhr.status < 300 && result.ok) resolve(result);
+        else reject(new Error(result.error || ("上传失败，HTTP " + xhr.status)));
+      });
+      xhr.addEventListener("error", () => reject(new Error("网络中断，上传未完成。")));
+      xhr.addEventListener("abort", () => reject(new Error("上传已取消。")));
+      xhr.send(file);
+    });
+  }
+  $("upload-start").addEventListener("click", async () => {
+    const files = Array.from($("upload-files").files || []);
+    if (!files.length) {
+      text($("upload-status"), "请先选择要上传的文件。");
+      return;
+    }
+    $("upload-start").disabled = true;
+    let completed = 0;
+    try {
+      for (const file of files) {
+        if (file.size > 256 * 1024 * 1024) throw new Error(file.name + " 超过 256 MB 限制。");
+        text($("upload-status"), "准备上传：" + file.name);
+        const result = await uploadFile(file);
+        completed += 1;
+        text($("upload-status"), "已上传 " + completed + "/" + files.length + "：" + result.name + (result.dup ? "（素材库已有相同文件）" : ""));
+      }
+      $("upload-files").value = "";
+      await refresh();
+      text($("upload-status"), "上传完成，共 " + completed + " 个文件。");
+    } catch (error) {
+      text($("upload-status"), error.message || String(error));
+    } finally {
+      $("upload-start").disabled = false;
+    }
+  });
   $("connect").addEventListener("click", async () => {
     $("login-error").textContent = "";
     $("connect").disabled = true;
