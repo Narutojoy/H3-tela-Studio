@@ -105,6 +105,8 @@ class MobilePackagingTests(unittest.TestCase):
         self.assertIn('id="job-video-trim-track"', html)
         self.assertIn('function updateVideoTrimDisplay()', app)
         self.assertIn('videoTrimTrack.addEventListener("pointerdown"', app)
+        self.assertIn('mode = time >= start && time <= end', app)
+        self.assertIn('成片时长（1–60 秒）', html)
         self.assertIn('end - start <= 60', app)
         self.assertIn('or clip_end - clip_start > 60', gateway)
         self.assertIn('function mobileFramesForSeconds(seconds)', app)
