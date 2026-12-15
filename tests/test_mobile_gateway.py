@@ -248,6 +248,7 @@ class MobileGatewayTests(unittest.TestCase):
                            "created_at": 123, "finished_at": 124, "star": False,
                            "out": "/private/output.mp4"}]
             },
+            "refmods": {"refmods": []},
         }
 
         handler = object.__new__(mobile_server.MobileHandler)
