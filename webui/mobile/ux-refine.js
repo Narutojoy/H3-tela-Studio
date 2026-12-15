@@ -104,6 +104,7 @@
       const details=make("details","reference-asset-category");details.open=open;
       const summary=make("summary","",title);
       const count=make("span","asset-category-count","");
+      if(id==="job-reference-video-grid")count.id="job-reference-video-count";
       summary.append(count);details.append(summary);
       let nodes=[target];
       let cursor=target;
