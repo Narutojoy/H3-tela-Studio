@@ -79,7 +79,7 @@
     if(sample){const title=sample.querySelector("summary");if(title)title.textContent="采样参数";panes.sampling.append(sample);}
     const stepsLabel=params.querySelector('label[for="job-steps"]'),stepsInput=$("job-steps");
     if(stepsLabel&&stepsInput){const wrap=make("div","settings-field");wrap.append(stepsLabel,stepsInput);panes.sampling.append(wrap);}
-    const longLabel=params.querySelector('label[for="job-window-frames"]'),longSelect=$("job-window-frames");
+    const longLabel=sample&&sample.querySelector('label[for="job-window-frames"]'),longSelect=$("job-window-frames");
     if(longLabel&&longSelect){const help=longSelect.nextElementSibling,wrap=make("div","settings-field");wrap.append(longLabel,longSelect);if(help&&help.classList.contains("muted-text"))wrap.append(help);panes.longvideo.append(wrap);}
     const control=Array.from(group.querySelectorAll("details")).find(d=>/ControlNet/.test((d.querySelector("summary")||{}).textContent||""));
     if(control)panes.controlnet.append(control);
