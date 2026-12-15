@@ -292,7 +292,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "audio_mode"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "audio_mode", "sampler", "cfg", "prompt_neg", "window_frames"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
@@ -385,6 +385,33 @@ class MobileHandler(BaseHTTPRequestHandler):
 
         request_data = {"prompt": prompt.strip(), "size": size,
                         "frames": frames, "seed": seed, "steps": steps}
+        sampler = body.get("sampler", "")
+        allowed_samplers = {"euler", "lcm", "piflow", "euler_ancestral", "res_2s",
+                            "res_multistep", "dpmpp_2m", "dpmpp_2m_sde",
+                            "er_sde", "dpmpp_3m_sde"}
+        if sampler:
+            if not isinstance(sampler, str) or sampler not in allowed_samplers:
+                return self.send_json({"ok": False, "error": "采样器不在允许列表中"}, 400)
+            request_data["sampler"] = sampler
+        cfg = body.get("cfg")
+        if cfg is not None:
+            if (isinstance(cfg, bool) or not isinstance(cfg, (int, float))
+                    or not math.isfinite(cfg) or not 0 <= cfg <= 10):
+                return self.send_json({"ok": False, "error": "CFG 必须在 0 到 10 之间"}, 400)
+            request_data["cfg"] = round(float(cfg), 3)
+        prompt_neg = body.get("prompt_neg", "")
+        if not isinstance(prompt_neg, str) or len(prompt_neg) > 4000:
+            return self.send_json({"ok": False, "error": "负面提示词不能超过 4000 个字符"}, 400)
+        if prompt_neg.strip():
+            request_data["prompt_neg"] = prompt_neg.strip()
+        window_frames = body.get("window_frames")
+        if window_frames is not None:
+            if isinstance(window_frames, bool) or not isinstance(window_frames, int) or window_frames not in {141, 243, 362, 481}:
+                return self.send_json({"ok": False, "error": "分窗口帧数不在允许列表中"}, 400)
+            request_data["window_frames"] = window_frames
+            request_data["window_overlap"] = 39
+            if sampler in {"res_multistep", "dpmpp_2m", "dpmpp_2m_sde", "er_sde", "dpmpp_3m_sde"}:
+                request_data["window_blend"] = "pin"
         payload_trim = None
         payload_cut = round(float(seconds), 3)
         if mode == "ref":
