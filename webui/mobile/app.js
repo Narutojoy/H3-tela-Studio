@@ -186,12 +186,54 @@
 
     const models = $("models");
     models.replaceChildren();
-    const cps = (data.models && data.models.checkpoints) || [];
-    const loras = (data.models && data.models.loras) || [];
-    text($("model-count"), cps.length + " 个主模型 · " + loras.length + " 个 LoRA");
-    cps.forEach(m => addRow(models, m.name, [m.rel, m.gb ? m.gb + " GB" : ""].filter(Boolean).join(" · "), m.bad ? "异常" : "主模型"));
-    loras.forEach(m => addRow(models, m.name, m.file || "", "LoRA"));
-    if (!cps.length && !loras.length) addRow(models, "没有扫描到模型", "检查小肥猴模型目录", "");
+    const catalog = data.models || {};
+    const cps = catalog.checkpoints || [];
+    const loras = catalog.loras || [];
+    const lorasMore = catalog.loras_more || [];
+    const groups = [
+      ["主模型", cps, item => [item.rel, item.gb ? item.gb + " GB" : ""].filter(Boolean).join(" · "), item => item.bad ? "异常" : "主模型"],
+      ["常用 LoRA", loras, item => [item.file, item.mb ? item.mb + " MB" : ""].filter(Boolean).join(" · "), () => "LoRA"],
+      ["其他 LoRA", lorasMore, item => [item.file, item.mb ? item.mb + " MB" : ""].filter(Boolean).join(" · "), () => "LoRA"],
+      ["ControlNet", catalog.controlnets || [], item => [item.file, item.mb ? item.mb + " MB" : ""].filter(Boolean).join(" · "), () => "ControlNet"],
+      ["Latent 放大模型", catalog.latent_upscalers || [], item => [item.file, item.mb ? item.mb + " MB" : ""].filter(Boolean).join(" · "), () => "放大模型"],
+      ["Dial", catalog.dials || [], item => [item.file, item.mb ? item.mb + " MB" : ""].filter(Boolean).join(" · "), () => "Dial"],
+      ["RefMod", catalog.refmods || [], item => item.kb ? item.kb + " KB" : "", () => "RefMod"]
+    ];
+    const totalModels = groups.reduce((sum, group) => sum + group[1].length, 0);
+    text($("model-count"), totalModels + " 个模型 / 组件");
+    groups.forEach(([label, items, detail, tag]) => {
+      if (!items.length) return;
+      const details = document.createElement("details");
+      details.className = "model-category";
+      details.open = label === "主模型" || label === "常用 LoRA";
+      const summary = document.createElement("summary");
+      summary.textContent = label + "（" + items.length + "）";
+      const list = document.createElement("div");
+      list.className = "simple-list model-category-list";
+      items.forEach(item => addRow(list, item.name || item.file || "未命名", detail(item), tag(item)));
+      details.append(summary, list);
+      models.append(details);
+    });
+    const upscale = catalog.upscalers || {};
+    const upscaleItems = [
+      ["像素超分 · RelayVSR ×2", upscale.relayvsr_x2],
+      ["像素超分 · RelayVSR ×4", upscale["relayvsr-x4"]],
+      ["像素超分 · SeedVR2 3B", upscale.seedvr2],
+      ["像素超分 · SeedVR2 7B", upscale["seedvr2-7b"]],
+      ["像素超分 · SeedVR2 7B sharp", upscale["seedvr2-7b-sharp"]]
+    ].filter(item => item[1]);
+    if (upscaleItems.length) {
+      const details = document.createElement("details");
+      details.className = "model-category";
+      const summary = document.createElement("summary");
+      summary.textContent = "像素超分模型（" + upscaleItems.length + "）";
+      const list = document.createElement("div");
+      list.className = "model-category-list";
+      upscaleItems.forEach(item => addRow(list, item[0], "已检测到可用模型", "可用"));
+      details.append(summary, list);
+      models.append(details);
+    }
+    if (!totalModels && !upscaleItems.length) addRow(models, "没有扫描到模型", "检查小肥猴模型目录", "");
 
     const inputItems = data.inputs || [];
     window.dispatchEvent(new CustomEvent("mobile-assets-updated", { detail: inputItems }));
@@ -271,6 +313,7 @@
     if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
     return data;
   }
+  window.mobileStudioApi = api;
   function updateJobButton() {
     const buildName = $("job-refmod-new-name").value.trim();
     const buildImages = $("job-refmod-build-images").querySelectorAll('input[data-asset-group="refmod-build"]:checked');
