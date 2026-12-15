@@ -83,6 +83,15 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertIn("640x1152", mobile_server.MOBILE_SIZES)
         self.assertIn("1152x640", mobile_server.MOBILE_SIZES)
         self.assertNotIn("4096x4096", mobile_server.MOBILE_SIZES)
+    def test_mobile_checkpoint_family_matches_desktop_tab_rules(self):
+        fl_model = {"name": "fl2va_pruned_int8.safetensors"}
+        ref_model = {"name": "ref2va_pruned_int8.safetensors"}
+        self.assertTrue(mobile_server.mobile_checkpoint_matches_mode("t2v", fl_model))
+        self.assertTrue(mobile_server.mobile_checkpoint_matches_mode("fl", fl_model))
+        self.assertTrue(mobile_server.mobile_checkpoint_matches_mode("ref", ref_model))
+        self.assertFalse(mobile_server.mobile_checkpoint_matches_mode("ref", fl_model))
+        self.assertFalse(mobile_server.mobile_checkpoint_matches_mode("fl", ref_model))
+        self.assertFalse(mobile_server.mobile_checkpoint_matches_mode("t2v", ref_model))
 
     def test_mobile_job_rejects_client_supplied_paths(self):
         body = json.dumps({"prompt": "test", "model_id": "H3/model.safetensors",
