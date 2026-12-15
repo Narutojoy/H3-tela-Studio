@@ -77,6 +77,18 @@ UPSTREAM_PATHS = {
 }
 
 
+def resolve_image_asset(inputs, asset_id):
+    if not isinstance(asset_id, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,180}", asset_id):
+        return None
+    matches = [
+        item.get("path") for item in (inputs.get("items") or [])
+        if isinstance(item, dict) and item.get("kind") == "image"
+        and ntpath.basename(str(item.get("path") or "")) == asset_id
+        and item.get("path") and Path(item["path"]).is_file()
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def json_bytes(value):
     return json.dumps(value, ensure_ascii=False).encode("utf-8")
 
@@ -313,20 +325,14 @@ class MobileHandler(BaseHTTPRequestHandler):
                 inputs = self.upstream_json("inputs")
             except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
                 return self.send_json({"ok": False, "error": "无法读取素材库"}, 502)
-            def find_image(asset_id):
-                matches = [item for item in (inputs.get("items") or [])
-                           if isinstance(item, dict) and item.get("kind") == "image"
-                           and ntpath.basename(str(item.get("path") or "")) == asset_id
-                           and item.get("path") and Path(item["path"]).is_file()]
-                return matches[0]["path"] if len(matches) == 1 else None
-            first_path = find_image(first_id)
+            first_path = resolve_image_asset(inputs, first_id)
             if not first_path:
                 return self.send_json({"ok": False, "error": "首帧素材不存在或编号不唯一，请刷新素材列表"}, 400)
             request_data["first_frame"] = first_path
             if last_id:
                 if not isinstance(last_id, str) or len(last_id) > 180:
                     return self.send_json({"ok": False, "error": "尾帧素材编号无效"}, 400)
-                last_path = find_image(last_id)
+                last_path = resolve_image_asset(inputs, last_id)
                 if not last_path:
                     return self.send_json({"ok": False, "error": "尾帧素材不存在或编号不唯一，请刷新素材列表"}, 400)
                 request_data["last_frame"] = last_path
