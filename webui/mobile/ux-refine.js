@@ -1,0 +1,104 @@
+/* Mobile Studio UX refinement: desktop-aligned controls, existing payload fields preserved. */
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const make = (tag, cls, text) => { const el=document.createElement(tag); if(cls)el.className=cls; if(text!==undefined)el.textContent=text; return el; };
+
+  function splitLookGroups() {
+    document.querySelectorAll(".person-look-meta").forEach(panel => {
+      if(panel.dataset.splitReady)return;
+      const groups=Array.from(panel.querySelectorAll(":scope > .look-field-group"));
+      if(groups.length<2)return;
+      panel.dataset.splitReady="1";
+      const nav=make("div","look-category-tabs");
+      ["人物","环境"].forEach((name,index)=>{
+        const button=make("button",index===0?"active":"",name); button.type="button";
+        button.setAttribute("aria-pressed",index===0?"true":"false");
+        button.addEventListener("click",()=>{
+          groups.forEach((node,i)=>node.hidden=i!==index);
+          Array.from(nav.children).forEach((node,i)=>{node.classList.toggle("active",i===index);node.setAttribute("aria-pressed",i===index?"true":"false");});
+        });
+        nav.append(button); groups[index].hidden=index!==0;
+      });
+      panel.insertBefore(nav,groups[0]);
+    });
+  }
+
+  function setupLoraPicker() {
+    const native=$("job-lora"); if(!native||native.dataset.customPicker)return;
+    native.dataset.customPicker="1"; native.classList.add("native-lora-select");
+    const root=make("div","lora-picker"), trigger=make("button","lora-picker-trigger");
+    trigger.type="button"; trigger.setAttribute("aria-expanded","false");
+    const summary=make("span","lora-picker-summary","选择 LoRA"), caret=make("span","lora-picker-caret","⌄");
+    trigger.append(summary,caret);
+    const pop=make("div","lora-picker-popover"); pop.hidden=true;
+    const search=make("input","lora-picker-search"); search.type="search"; search.placeholder="搜索 LoRA 名称"; search.setAttribute("aria-label","搜索 LoRA");
+    const count=make("p","lora-picker-count","最多选择 8 个"), options=make("div","lora-picker-options"), chips=make("div","lora-selected");
+    pop.append(search,count,options); root.append(chips,trigger,pop); native.insertAdjacentElement("afterend",root);
+    const selected=()=>Array.from(native.options).filter(o=>o.selected);
+    const refresh=()=>{
+      const chosen=selected(); summary.textContent=chosen.length?"已选择 "+chosen.length+" 个 LoRA":"选择 LoRA";
+      count.textContent=chosen.length+"/8 个已选 · 最多选择 8 个"; chips.replaceChildren();
+      chosen.forEach(option=>{
+        const chip=make("span","lora-chip"), name=make("span","",option.textContent), remove=make("button","","×");
+        remove.type="button"; remove.setAttribute("aria-label","移除 "+option.textContent);
+        remove.addEventListener("click",()=>{option.selected=false;native.dispatchEvent(new Event("change",{bubbles:true}));refresh();});
+        chip.append(name,remove);chips.append(chip);
+      });
+      options.replaceChildren();
+      Array.from(native.options).forEach(option=>{
+        const label=make("label","lora-option");if(option.selected)label.classList.add("selected");
+        const check=document.createElement("input");check.type="checkbox";check.checked=option.selected;check.disabled=!option.selected&&chosen.length>=8;
+        label.append(check,make("span","",option.textContent));
+        label.hidden=!!search.value&&!option.textContent.toLowerCase().includes(search.value.toLowerCase());
+        check.addEventListener("change",()=>{option.selected=check.checked;native.dispatchEvent(new Event("change",{bubbles:true}));refresh();});
+        options.append(label);
+      });
+      $("job-lora-strength").disabled=chosen.length===0;
+    };
+    trigger.addEventListener("click",()=>{pop.hidden=!pop.hidden;trigger.setAttribute("aria-expanded",pop.hidden?"false":"true");if(!pop.hidden)search.focus();});
+    search.addEventListener("input",refresh);
+    document.addEventListener("click",event=>{if(!root.contains(event.target)){pop.hidden=true;trigger.setAttribute("aria-expanded","false");}});
+    native.addEventListener("change",refresh);new MutationObserver(refresh).observe(native,{childList:true});refresh();
+  }
+
+  function setupMoreSettings() {
+    const enhance=document.querySelector('[data-tab-panel="enhance"]'), params=document.querySelector('[data-tab-panel="params"]');
+    const group=enhance&&enhance.querySelector(".enhancement-group");
+    if(!enhance||!params||!group||enhance.dataset.desktopTabs)return;
+    enhance.dataset.desktopTabs="1";
+    const nav=make("div","more-settings-tabs"),content=make("div","more-settings-content"),panes={};
+    const keys=["sampling","upscale","controlnet","longvideo"],labels=["采样","放大","ControlNet","长视频"];
+    keys.forEach((key,i)=>{
+      const button=make("button",i===0?"active":"",labels[i]);button.type="button";button.setAttribute("aria-pressed",i===0?"true":"false");
+      const pane=make("section","more-settings-pane");pane.hidden=i!==0;pane.dataset.settingsPane=key;
+      button.addEventListener("click",()=>{keys.forEach(k=>panes[k].hidden=k!==key);Array.from(nav.children).forEach((b,j)=>{b.classList.toggle("active",j===i);b.setAttribute("aria-pressed",j===i?"true":"false");});});
+      nav.append(button);content.append(pane);panes[key]=pane;
+    });
+    const sample=params.querySelector('details.advanced-options:has(#job-sampler)');
+    if(sample){const title=sample.querySelector("summary");if(title)title.textContent="采样参数";panes.sampling.append(sample);}
+    const longLabel=params.querySelector('label[for="job-window-frames"]'),longSelect=$("job-window-frames");
+    if(longLabel&&longSelect){const help=longSelect.nextElementSibling,wrap=make("div","settings-field");wrap.append(longLabel,longSelect);if(help&&help.classList.contains("muted-text"))wrap.append(help);panes.longvideo.append(wrap);}
+    const control=Array.from(group.querySelectorAll("details")).find(d=>/ControlNet/.test((d.querySelector("summary")||{}).textContent||""));
+    if(control)panes.controlnet.append(control);
+    Array.from(group.querySelectorAll("details")).filter(d=>/latent 二采放大|像素超分/.test((d.querySelector("summary")||{}).textContent||"")).forEach(d=>panes.upscale.append(d));
+    const heading=group.querySelector(".group-heading");if(heading)heading.remove();
+    group.prepend(nav,content);group.append(make("p","muted-text","参数分组与小肥猴桌面端保持一致，具体可用项由当前 Tela 内核能力决定。"));
+  }
+
+  function groupLibraryRows() {
+    const models=$("models");if(!models||models.dataset.grouped||!models.children.length)return;
+    const rows=Array.from(models.children);if(!rows.some(row=>/主模型|LoRA/.test(row.textContent)))return;
+    models.dataset.grouped="1";const groups=new Map();
+    rows.forEach(row=>{
+      const kind=/LoRA/.test(row.textContent)?"LoRA":"主模型";
+      if(!groups.has(kind)){const details=make("details","library-category");details.open=kind==="主模型";const summary=make("summary","",kind),list=make("div","library-category-list");details.append(summary,list);groups.set(kind,{details,list});models.append(details);}
+      groups.get(kind).list.append(row);
+    });
+  }
+
+  function init(){splitLookGroups();setupLoraPicker();setupMoreSettings();groupLibraryRows();}
+  new MutationObserver(init).observe(document.documentElement,{childList:true,subtree:true});
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();
+  setTimeout(init,250);setTimeout(init,1000);
+})();
