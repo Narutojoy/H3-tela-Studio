@@ -322,3 +322,33 @@ textarea:focus, select:focus {
 .video-meta-main {
   margin-top: 9px;
 }
+
+.person-asset-option {
+  display: grid;
+  gap: 5px;
+  padding: 7px 8px;
+  border: 1px solid #30394a;
+  border-radius: 9px;
+  background: #151a24;
+}
+.person-asset-option .asset-check {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.asset-prompt-only {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-left: 27px;
+  color: #aeb8ca;
+  font-size: 11px;
+}
+.asset-prompt-only input {
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin: 0;
+  accent-color: #8292f4;
+}
