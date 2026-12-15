@@ -88,3 +88,15 @@ button:disabled { opacity: .55; cursor: wait; }
   border: 1px solid var(--line, #293241);
   border-radius: 12px;
 }
+
+
+#upload-files {
+  display: block;
+  width: 100%;
+  margin: 12px 0;
+  color: var(--text, #eef2f8);
+}
+#upload-status {
+  min-height: 1.4em;
+  overflow-wrap: anywhere;
+}
