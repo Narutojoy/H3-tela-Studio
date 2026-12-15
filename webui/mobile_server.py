@@ -1325,18 +1325,20 @@ class MobileHandler(BaseHTTPRequestHandler):
                 missing_loras += 1
                 continue
             saved_file = str(saved.get("file") or "")
-            candidate = next((x for x in available_loras if isinstance(x, dict)
-                              and x.get("file") and (
-                                  str(x.get("file")) == saved_file
-                                  or (saved_file and ntpath.basename(str(x.get("file"))) == ntpath.basename(saved_file))
-                              )), None)
-            if candidate:
+            # LoRA IDs exposed to mobile are exact config file identifiers.
+            # Never fall back to basename: two folders may contain same-named files.
+            matches = [x for x in available_loras if isinstance(x, dict)
+                       and isinstance(x.get("file"), str)
+                       and saved_file and x["file"] == saved_file]
+            if len(matches) == 1:
+                candidate = matches[0]
                 try:
                     strength = max(0.0, min(2.0, float(saved.get("strength", 1.0))))
                 except (TypeError, ValueError):
                     strength = 1.0
                 restored_loras.append({"id": candidate["file"], "strength": strength})
             else:
+                # Missing or duplicated identifiers are intentionally skipped.
                 missing_loras += 1
 
         try:
