@@ -455,6 +455,33 @@
     }
     return 1450;
   }
+  function formatVideoTime(seconds) {
+    const value = Math.max(0, Number(seconds) || 0);
+    const minutes = Math.floor(value / 60);
+    const wholeSeconds = Math.floor(value % 60);
+    const centiseconds = Math.floor((value - Math.floor(value)) * 100);
+    return String(minutes).padStart(2, "0") + ":" + String(wholeSeconds).padStart(2, "0") + "." + String(centiseconds).padStart(2, "0");
+  }
+  function syncVideoPreviewTime() {
+    const video = $("job-video-preview");
+    const duration = Number(video.duration) || Number(($("job-reference-video").selectedOptions[0] || {}).dataset.duration) || 0;
+    const current = Number(video.currentTime) || 0;
+    $("job-video-seek").max = String(Math.max(0.001, duration));
+    $("job-video-seek").value = String(Math.min(duration || current, current));
+    $("job-video-current-time").textContent = formatVideoTime(current);
+    $("job-video-duration-label").textContent = formatVideoTime(duration);
+  }
+  function loadReferenceVideoPreview() {
+    const id = $("job-reference-video").value;
+    const video = $("job-video-preview");
+    const src = id ? "/m/api/assets/" + encodeURIComponent(id) + "/media" : "";
+    if (video.dataset.assetId === id && video.getAttribute("src")) return;
+    video.pause();
+    video.dataset.assetId = id;
+    if (src) { video.src = src; video.load(); }
+    else { video.removeAttribute("src"); video.load(); }
+    syncVideoPreviewTime();
+  }
   function updateVideoTrimDisplay() {
     const panel = $("job-video-trim");
     const selected = $("job-reference-video").selectedOptions[0];
@@ -469,6 +496,7 @@
     const track = $("job-video-trim-track");
     track.dataset.duration = String(duration);
     $("job-video-total").textContent = "视频总长 " + duration.toFixed(1) + " 秒";
+    loadReferenceVideoPreview();
     $("job-video-trim-selection").style.left = (start / duration * 100) + "%";
     $("job-video-trim-selection").style.width = (length / duration * 100) + "%";
     $("job-video-trim-start-handle").style.left = (start / duration * 100) + "%";
@@ -1782,6 +1810,7 @@
       card.setAttribute("aria-pressed", active ? "true" : "false");
     });
     const duration = Number(($("job-reference-video").selectedOptions[0] || {}).dataset.duration);
+    loadReferenceVideoPreview();
     if (Number.isFinite(duration) && duration > 0) {
       $("job-clip-start").value = "0";
       $("job-clip-end").value = String(Math.min(6, duration, 60));
@@ -1796,6 +1825,67 @@
     $("job-clip-start").value = "0";
     $("job-clip-end").value = String(duration);
     updateJobButton();
+  });
+  const previewVideo = $("job-video-preview");
+  const previewSeek = $("job-video-seek");
+  previewVideo.addEventListener("loadedmetadata", () => {
+    const actualDuration = Number(previewVideo.duration);
+    if (Number.isFinite(actualDuration) && actualDuration > 0) {
+      const option = $("job-reference-video").selectedOptions[0];
+      if (option) option.dataset.duration = String(actualDuration);
+      $("job-video-duration-label").textContent = formatVideoTime(actualDuration);
+      $("job-clip-start").max = String(actualDuration);
+      $("job-clip-end").max = String(actualDuration);
+      previewVideo.currentTime = Math.min(Number($("job-clip-start").value) || 0, actualDuration);
+      updateJobButton();
+    }
+    syncVideoPreviewTime();
+  });
+  previewVideo.addEventListener("timeupdate", () => {
+    const end = Number($("job-clip-end").value);
+    if (previewVideo.currentTime >= end && !previewVideo.paused) {
+      previewVideo.pause();
+      previewVideo.currentTime = Math.max(0, Number($("job-clip-start").value) || 0);
+    }
+    syncVideoPreviewTime();
+  });
+  previewVideo.addEventListener("play", () => { $("job-video-play-toggle").textContent = "暂停"; });
+  previewVideo.addEventListener("pause", () => { $("job-video-play-toggle").textContent = "播放"; });
+  previewSeek.addEventListener("input", () => {
+    const target = Math.max(0, Math.min(Number(previewVideo.duration) || Number(previewSeek.max), Number(previewSeek.value)));
+    if (Number.isFinite(target)) previewVideo.currentTime = target;
+    syncVideoPreviewTime();
+  });
+  $("job-video-play-toggle").addEventListener("click", () => {
+    if (!previewVideo.src) return;
+    if (previewVideo.paused) {
+      const start = Number($("job-clip-start").value) || 0;
+      const end = Number($("job-clip-end").value) || Number(previewVideo.duration);
+      if (previewVideo.currentTime < start || previewVideo.currentTime >= end) previewVideo.currentTime = start;
+      previewVideo.play().catch(() => {});
+    } else previewVideo.pause();
+  });
+  const nudgePreviewFrame = direction => {
+    if (!previewVideo.src) return;
+    previewVideo.pause();
+    const duration = Number(previewVideo.duration) || Number(previewSeek.max) || 0;
+    previewVideo.currentTime = Math.max(0, Math.min(duration, previewVideo.currentTime + direction / 24));
+    syncVideoPreviewTime();
+  };
+  $("job-video-frame-back").addEventListener("click", () => nudgePreviewFrame(-1));
+  $("job-video-frame-forward").addEventListener("click", () => nudgePreviewFrame(1));
+  const previewStage = $("job-video-preview-stage");
+  $("job-video-preview-expand").addEventListener("click", () => {
+    previewStage.classList.add("expanded");
+    $("job-video-preview-close").hidden = false;
+  });
+  const closePreview = () => {
+    previewStage.classList.remove("expanded");
+    $("job-video-preview-close").hidden = true;
+  };
+  $("job-video-preview-close").addEventListener("click", closePreview);
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && previewStage.classList.contains("expanded")) closePreview();
   });
   const videoTrimTrack = $("job-video-trim-track");
   videoTrimTrack.addEventListener("pointerdown", event => {
