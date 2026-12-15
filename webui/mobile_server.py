@@ -591,6 +591,99 @@ class MobileHandler(BaseHTTPRequestHandler):
         if mode != "ref" and (body.get("reference_video_id") or body.get("clip_start") is not None or body.get("clip_end") is not None or body.get("person_image_id") or body.get("person_image_ids") or body.get("additional_video_ids") or body.get("audio_reference_ids") or body.get("audio_mode") is not None or "expand_prompt" in body):
             return self.send_json({"ok": False, "error": "该模式不能携带参考视频参数"}, 400)
 
+        mobile_inpaint = None
+        mobile_extras = None
+        if inpaint_spec is not None:
+            tela_caps = (status.get("tela") or {}).get("caps") or {}
+            if not tela_caps.get("new"):
+                return self.send_json({"ok": False, "error": "当前 Tela 引擎版本不支持局部重绘"}, 400)
+            if set(inpaint_spec) - {"mode", "mask_id", "denoise", "grow", "feather", "invert", "facefix"}:
+                return self.send_json({"ok": False, "error": "局部重绘包含不支持的字段"}, 400)
+            inp_mode = inpaint_spec.get("mode")
+            if inp_mode not in ("face", "mask"):
+                return self.send_json({"ok": False, "error": "局部重绘模式必须是自动找脸或上传遮罩"}, 400)
+            denoise = inpaint_spec.get("denoise", 0.7)
+            grow = inpaint_spec.get("grow", 8)
+            feather = inpaint_spec.get("feather", 12)
+            invert = inpaint_spec.get("invert", False)
+            facefix = inpaint_spec.get("facefix", False)
+            if (isinstance(denoise, bool) or not isinstance(denoise, (int, float))
+                    or not math.isfinite(denoise) or not 0.3 <= denoise <= 1):
+                return self.send_json({"ok": False, "error": "重画强度必须在 0.3 到 1 之间"}, 400)
+            if (isinstance(grow, bool) or not isinstance(grow, int) or not 0 <= grow <= 256
+                    or isinstance(feather, bool) or not isinstance(feather, int) or not 0 <= feather <= 256):
+                return self.send_json({"ok": False, "error": "遮罩外扩和羽化必须是 0 到 256 的整数"}, 400)
+            if not isinstance(invert, bool) or not isinstance(facefix, bool):
+                return self.send_json({"ok": False, "error": "遮罩反转和 FaceFix 必须是布尔值"}, 400)
+            mask_path = ""
+            if inp_mode == "mask":
+                mask_id = inpaint_spec.get("mask_id")
+                try:
+                    mask_inputs = self.upstream_json("inputs")
+                except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+                    return self.send_json({"ok": False, "error": "无法读取遮罩素材库"}, 502)
+                mask_path = resolve_mask_asset(mask_inputs, mask_id)
+                if not mask_path:
+                    return self.send_json({"ok": False, "error": "重绘遮罩不存在或编号不唯一，请刷新素材列表"}, 400)
+            elif inpaint_spec.get("mask_id"):
+                return self.send_json({"ok": False, "error": "自动找脸模式不能携带遮罩文件"}, 400)
+            if controlnet_spec is not None:
+                return self.send_json({"ok": False, "error": "局部重绘不能与 ControlNet 同时使用"}, 400)
+            # The desktop treats the selected reference video as the inpaint canvas,
+            # not as a regular video reference. Audio references and person pictures remain.
+            request_data["refs"] = person_paths + audio_paths
+            mobile_inpaint = {
+                "mode": inp_mode, "mask": mask_path, "canvas": video_path,
+                "denoise": round(float(denoise), 3), "grow": grow, "feather": feather,
+                "invert": invert, "facefix": facefix,
+            }
+
+        if controlnet_spec is not None:
+            caps = (status.get("tela") or {}).get("caps") or {}
+            if not caps.get("cn"):
+                return self.send_json({"ok": False, "error": "当前 Tela 引擎不支持 ControlNet，需要支持 ControlNet 的 0.5.20 以上内核"}, 400)
+            if set(controlnet_spec) - {"model_id", "media_mode", "media_id", "strength", "start", "end"}:
+                return self.send_json({"ok": False, "error": "ControlNet 包含不支持的字段"}, 400)
+            if inpaint_spec is not None:
+                return self.send_json({"ok": False, "error": "ControlNet 不能与局部重绘同时使用"}, 400)
+            control_model_id = controlnet_spec.get("model_id")
+            control_model = next((x for x in (config.get("controlnets") or [])
+                                  if isinstance(x, dict) and x.get("file") == control_model_id), None)
+            if not control_model:
+                return self.send_json({"ok": False, "error": "所选 ControlNet 模型不存在，请刷新模型列表"}, 400)
+            strength = controlnet_spec.get("strength", 1.0)
+            cn_start = controlnet_spec.get("start", 0.0)
+            cn_end = controlnet_spec.get("end", 0.75)
+            for value, low, high in ((strength, 0, 3), (cn_start, 0, 1), (cn_end, 0, 1)):
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not low <= value <= high:
+                    return self.send_json({"ok": False, "error": "ControlNet 强度或采样区间超出范围"}, 400)
+            if cn_end <= cn_start:
+                return self.send_json({"ok": False, "error": "ControlNet 结束进度必须大于开始进度"}, 400)
+            media_mode = controlnet_spec.get("media_mode", "asset")
+            if media_mode == "edges":
+                if mode != "ref":
+                    return self.send_json({"ok": False, "error": "从参考视频提取边缘只适用于参考视频模式"}, 400)
+                control_media = "edges"
+            elif media_mode == "asset":
+                media_id = controlnet_spec.get("media_id")
+                try:
+                    control_inputs = self.upstream_json("inputs")
+                except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+                    return self.send_json({"ok": False, "error": "无法读取 ControlNet 控制素材库"}, 502)
+                control_media = resolve_mask_asset(control_inputs, media_id)
+                if not control_media:
+                    return self.send_json({"ok": False, "error": "ControlNet 控制素材不存在或编号不唯一，请刷新素材列表"}, 400)
+            else:
+                return self.send_json({"ok": False, "error": "ControlNet 控制素材来源无效"}, 400)
+            window = request_data.get("window_frames")
+            if window and request_data.get("frames", 0) > window:
+                return self.send_json({"ok": False, "error": "ControlNet 不能与超过单窗口长度的长视频分段同时使用"}, 400)
+            mobile_extras = {"cn": {
+                "file": control_model["file"], "strength": round(float(strength), 3),
+                "start": round(float(cn_start), 3), "end": round(float(cn_end), 3),
+                "media": control_media,
+            }}
+
         payload = {
             "tab": "ref" if mode == "ref" else ("fl" if mode == "fl" else "t2v"),
             "request": request_data,
@@ -598,6 +691,8 @@ class MobileHandler(BaseHTTPRequestHandler):
             "expand": bool(mode == "ref" and expand_prompt),
             "trim": payload_trim,
             "cut": payload_cut,
+            "inpaint": mobile_inpaint,
+            "extras": mobile_extras,
         }
         upstream = urlsplit(self.server.upstream)
         if upstream.hostname != "127.0.0.1" or not upstream.port:
