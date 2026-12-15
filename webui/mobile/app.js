@@ -414,6 +414,7 @@
       }
       $("upload-files").value = "";
       await refresh();
+      await loadJobOptions();
       text($("upload-status"), "上传完成，共 " + completed + " 个文件。");
     } catch (error) {
       text($("upload-status"), error.message || String(error));
