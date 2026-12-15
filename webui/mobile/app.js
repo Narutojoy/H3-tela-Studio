@@ -634,7 +634,7 @@
       }
       payload.expand_prompt = $("job-expand-prompt").checked;
       const selectedRefmodsForJob = Array.from($("job-refmods-list").querySelectorAll("input[data-refmod-name]:checked"));
-      if (selectedRefmodsForJob.length) {
+      if (mode === "ref" && selectedRefmodsForJob.length) {
         payload.refmods = selectedRefmodsForJob.map(input => ({
           name: input.dataset.refmodName,
           strength: Number(input.closest(".refmod-row").querySelector("[data-refmod-strength]").value),
