@@ -14,6 +14,8 @@
   let historyFilter = "all";
   let jobEngineReady = false;
   let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false, dial: false, audioWindow: false, refmods: false, referenceImageOptions: false, faceTools: false, sigmaShift: false, remake: false };
+  const modelCategoryOpenState = new Map();
+  let lastAssetSignature = null;
 
   const MOBILE_TEMPLATES = {
     t2v: [
@@ -185,6 +187,9 @@
     if (!queued.length) addRow(queueList, "当前没有排队任务", "", "");
 
     const models = $("models");
+    models.querySelectorAll("details.model-category").forEach(details => {
+      if (details.dataset.category) modelCategoryOpenState.set(details.dataset.category, details.open);
+    });
     models.replaceChildren();
     const catalog = data.models || {};
     const cps = catalog.checkpoints || [];
@@ -205,7 +210,11 @@
       if (!items.length) return;
       const details = document.createElement("details");
       details.className = "model-category";
-      details.open = label === "主模型" || label === "常用 LoRA";
+      details.dataset.category = label;
+      details.open = modelCategoryOpenState.has(label)
+        ? modelCategoryOpenState.get(label)
+        : label === "主模型" || label === "常用 LoRA";
+      details.addEventListener("toggle", () => modelCategoryOpenState.set(label, details.open));
       const summary = document.createElement("summary");
       summary.textContent = label + "（" + items.length + "）";
       const list = document.createElement("div");
@@ -236,7 +245,13 @@
     if (!totalModels && !upscaleItems.length) addRow(models, "没有扫描到模型", "检查小肥猴模型目录", "");
 
     const inputItems = data.inputs || [];
-    window.dispatchEvent(new CustomEvent("mobile-assets-updated", { detail: inputItems }));
+    const assetSignature = JSON.stringify(inputItems.map(item => [
+      item.asset_id, item.name, item.kind, item.created, item.duration, item.size
+    ]));
+    if (assetSignature !== lastAssetSignature) {
+      lastAssetSignature = assetSignature;
+      window.dispatchEvent(new CustomEvent("mobile-assets-updated", { detail: inputItems }));
+    }
 
     const history = $("history");
     history.replaceChildren();
