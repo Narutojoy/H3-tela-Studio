@@ -4,7 +4,7 @@
   let token = sessionStorage.getItem(tokenKey) || "";
   let timer = null;
   let jobEngineReady = false;
-  let jobCapabilities = { inpaint: false, controlnet: false, latent: false };
+  let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false };
 
   function text(el, value) { el.textContent = value == null || value === "" ? "—" : String(value); }
   function metricLine(obj) {
@@ -156,6 +156,13 @@
     const latentMode = $("job-latent-mode").value;
     $("job-latent-split").hidden = latentMode !== "split";
     $("job-latent-refine").hidden = latentMode !== "refine";
+    const pixelEnabled = $("job-upscale-enabled").checked;
+    $("job-upscale-enabled").disabled = !jobCapabilities.pixel;
+    $("job-upscale-controls").hidden = !pixelEnabled;
+    const upscaleName = $("job-upscale-model").value;
+    const relayUpscale = upscaleName.startsWith("relayvsr");
+    $("job-upscale-relay-controls").hidden = !relayUpscale;
+    $("job-upscale-seed-controls").hidden = !upscaleName.startsWith("seedvr2");
     $("job-controlnet-source").querySelector('option[value="edges"]').disabled = mode !== "ref";
     if (mode !== "ref" && $("job-controlnet-source").value === "edges") $("job-controlnet-source").value = "asset";
     $("job-controlnet-media-wrap").hidden = !controlEnabled || $("job-controlnet-source").value === "edges";
@@ -201,10 +208,20 @@
       (latentMode !== "split" || (Number.isInteger(latentS1) && latentS1 >= 1 && latentS1 <= 25 &&
                                   Number.isInteger(latentS2) && latentS2 >= 1 && latentS2 <= 25)) &&
       (latentMode !== "refine" || (Number.isFinite(latentDenoise) && latentDenoise >= 0.2 && latentDenoise <= 0.9)));
+    const upscaleDetail = Number($("job-upscale-detail").value);
+    const upscaleInterval = $("job-upscale-interval").value.trim();
+    const upscaleTile = Number($("job-upscale-tile").value);
+    const pixelValid = !pixelEnabled || (jobCapabilities.pixel && !!upscaleName &&
+      (relayUpscale
+        ? Number.isFinite(upscaleDetail) && upscaleDetail >= 0 && upscaleDetail <= 1 &&
+          (upscaleInterval === "" || (Number.isInteger(Number(upscaleInterval)) && Number(upscaleInterval) >= 1 && Number(upscaleInterval) <= 120))
+        : ["lab", "wavelet", "adain", "off"].includes($("job-upscale-cfix").value) &&
+          [0, 512, 768, 1024].includes(upscaleTile)));
+    const latentPixelConflict = latentEnabled && pixelEnabled;
     $("job-submit").disabled = !jobEngineReady || !$("job-model").value || !modelCompatible ||
       (mode === "fl" && !$("job-first-frame").value) ||
       (mode === "ref" && (!$("job-reference-video").value || !clipValid)) ||
-      !inpaintValid || !controlValid || featureConflict || controlWindowConflict || !latentValid;
+      !inpaintValid || !controlValid || featureConflict || controlWindowConflict || !latentValid || !pixelValid || latentPixelConflict;
     if (mode === "ref" && !modelCompatible) {
       text($("job-status"), "参考视频模式需要 ref2va 系列主模型，请先在主模型列表中选择对应模型。");
     } else if (mode === "ref" && inpaintMode !== "" && !jobCapabilities.inpaint) {
@@ -221,6 +238,10 @@
       text($("job-status"), "ControlNet 不能与超出单窗口长度的长视频分段同时使用。");
     } else if (latentEnabled && !latentValid) {
       text($("job-status"), "请选择 latent 放大模型，并检查放大倍数、分段步数或重采强度。");
+    } else if (pixelEnabled && !pixelValid) {
+      text($("job-status"), "请选择已安装的像素超分模型，并检查细节强度、关键帧间隔或分块尺寸。");
+    } else if (latentPixelConflict) {
+      text($("job-status"), "移动端暂不支持 latent 二采与像素超分同时启用，请选择其中一种。");
     }
   }
   async function loadJobOptions() {
@@ -232,7 +253,8 @@
       jobCapabilities = {
         inpaint: !!data.supports_inpaint,
         controlnet: !!data.supports_controlnet && (data.controlnets || []).length > 0,
-        latent: !!data.supports_latent_upscale && (data.latent_upscalers || []).length > 0
+        latent: !!data.supports_latent_upscale && (data.latent_upscalers || []).length > 0,
+        pixel: !!data.supports_pixel_upscale && (data.upscalers || []).length > 0
       };
       select.replaceChildren();
       const usable = (data.checkpoints || []).filter(item => !item.bad);
@@ -267,6 +289,7 @@
       const controlMediaSelect = $("job-controlnet-media");
       const controlModelSelect = $("job-controlnet-model");
       const latentModelSelect = $("job-latent-model");
+      const upscaleModelSelect = $("job-upscale-model");
       first.replaceChildren();
       last.replaceChildren();
       personList.replaceChildren();
@@ -276,6 +299,7 @@
       controlMediaSelect.replaceChildren();
       controlModelSelect.replaceChildren();
       latentModelSelect.replaceChildren();
+      upscaleModelSelect.replaceChildren();
       function fillAssetChecks(container, items, group, limit, disabled, emptyLabel) {
         if (!items.length) {
           const empty = document.createElement("p");
@@ -327,8 +351,10 @@
       fillSelect(controlMediaSelect, data.control_assets || [], "请选择控制图片或视频", item => item.name + (item.kind === "video" ? " · 视频" : " · 图片"));
       fillSelect(controlModelSelect, data.controlnets || [], (data.controlnets || []).length ? "请选择 ControlNet 模型" : "没有可用的 ControlNet 模型", item => item.name + (item.mb ? " · " + item.mb + " MB" : ""));
       fillSelect(latentModelSelect, data.latent_upscalers || [], (data.latent_upscalers || []).length ? "请选择 latent 放大模型" : "没有可用的 latent 放大模型", item => item.name + (item.mb ? " · " + item.mb + " MB" : ""));
+      fillSelect(upscaleModelSelect, data.upscalers || [], (data.upscalers || []).length ? "请选择像素超分模型" : "没有可用的像素超分模型", item => item.name);
       $("job-controlnet-enabled").disabled = !jobCapabilities.controlnet;
       $("job-latent-enabled").disabled = !jobCapabilities.latent;
+      $("job-upscale-enabled").disabled = !jobCapabilities.pixel;
       $("job-inpaint-mode").disabled = !jobCapabilities.inpaint;
       const firstPlaceholder = document.createElement("option");
       firstPlaceholder.value = "";
@@ -495,6 +521,16 @@
         payload.latent.denoise = Number($("job-latent-denoise").value);
       }
     }
+    if ($("job-upscale-enabled").checked) {
+      payload.ups = { name: $("job-upscale-model").value };
+      if (payload.ups.name.startsWith("relayvsr")) {
+        payload.ups.detail = Number($("job-upscale-detail").value);
+        if ($("job-upscale-interval").value.trim() !== "") payload.ups.interval = Number($("job-upscale-interval").value);
+      } else {
+        payload.ups.cfix = $("job-upscale-cfix").value;
+        payload.ups.tile = Number($("job-upscale-tile").value);
+      }
+    }
     if ($("job-controlnet-enabled").checked) {
       payload.controlnet = {
         model_id: $("job-controlnet-model").value,
@@ -537,6 +573,8 @@
    "job-controlnet-strength", "job-controlnet-start", "job-controlnet-end",
    "job-latent-enabled", "job-latent-model", "job-latent-scale", "job-latent-mode",
    "job-latent-s1", "job-latent-s2", "job-latent-denoise",
+   "job-upscale-enabled", "job-upscale-model", "job-upscale-detail",
+   "job-upscale-interval", "job-upscale-cfix", "job-upscale-tile",
    "job-seconds", "job-window-frames"].forEach(id => {
     $(id).addEventListener("change", updateJobButton);
     $(id).addEventListener("input", updateJobButton);
