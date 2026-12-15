@@ -121,6 +121,10 @@
             <p class="muted-text">局部重绘以截取的参考视频为底片，只重画遮罩区域；不能与 ControlNet 同时使用。</p>
           </details>
           <label class="inline-check"><input id="job-expand-prompt" type="checkbox" checked> 自动扩写人物替换提示词（推荐；已有六段式提示词不会改写）</label>
+          <label class="inline-check"><input id="job-autofix" type="checkbox"> 出片后自动修脸（额外增加一次处理）</label>
+          <label for="job-face-blur">参考视频人脸模糊</label>
+          <select id="job-face-blur"><option value="">关闭</option><option value="auto">自动检测</option><option value="1">等级 1</option><option value="2">等级 2</option><option value="3">等级 3</option><option value="4">等级 4</option><option value="5">等级 5</option></select>
+          <p class="muted-text">自动修脸和人脸模糊只适用于普通参考视频生成；局部重绘时会禁用。两项都会增加处理时间。</p>
           <p class="muted-text">参考视频截取区间必须在 1–15 秒内。人物参考图用于身份/外观参考。</p>
         </div>
           <details class="advanced-options">
