@@ -1,5 +1,5 @@
 # 小肥猴 Mobile Studio 启动器（Windows PowerShell 5.1+）
-# 只启动独立移动网关；不配置 VPN、路由器或 Windows 防火墙。
+# 只启动独立移动网关；不修改网络或防火墙配置。
 $ErrorActionPreference = "Stop"
 $webuiDir = $PSScriptRoot
 $programDir = Split-Path -Parent $webuiDir
