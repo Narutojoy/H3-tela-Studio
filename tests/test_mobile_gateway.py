@@ -311,6 +311,83 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertEqual(payload["cut"], 4.0)
             self.assertEqual(payload["request"]["frames"], 107)
 
+    def test_reference_video_job_preserves_desktop_multi_asset_order(self):
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as folder:
+            names = ["model.safetensors", "person-a.png", "person-b.png",
+                     "main.mp4", "extra-a.mp4", "extra-b.mp4", "voice-a.wav", "voice-b.wav"]
+            paths = {}
+            for name in names:
+                path = Path(folder) / name
+                path.write_bytes(b"test")
+                paths[name] = str(path)
+            body = json.dumps({
+                "mode": "ref", "prompt": "replace the performer",
+                "model_id": "H3/ref2va_pruned_int8.safetensors",
+                "seconds": 4, "size": "640x1152", "steps": 6, "seed": 42,
+                "reference_video_id": "main.mp4", "clip_start": 1.0, "clip_end": 5.0,
+                "person_image_ids": ["person-a.png", "person-b.png"],
+                "additional_video_ids": ["extra-a.mp4", "extra-b.mp4"],
+                "audio_reference_ids": ["voice-a.wav", "voice-b.wav"],
+                "audio_mode": "forced",
+            }).encode()
+            payloads = {
+                "config": {"checkpoints": [{
+                    "rel": "H3/ref2va_pruned_int8.safetensors",
+                    "name": "ref2va_pruned_int8.safetensors",
+                    "bad": False, "path": paths["model.safetensors"],
+                }], "loras": [], "loras_more": []},
+                "status": {"tela": {"state": "ready", "new": True, "multi_audio": True}},
+                "inputs": {"items": [
+                    {"kind": "image", "path": paths["person-a.png"]},
+                    {"kind": "image", "path": paths["person-b.png"]},
+                    {"kind": "video", "path": paths["main.mp4"], "meta": {"duration": 8}},
+                    {"kind": "video", "path": paths["extra-a.mp4"], "meta": {"duration": 8}},
+                    {"kind": "video", "path": paths["extra-b.mp4"], "meta": {"duration": 8}},
+                    {"kind": "audio", "path": paths["voice-a.wav"]},
+                    {"kind": "audio", "path": paths["voice-b.wav"]},
+                ]},
+            }
+            captured = {}
+
+            class FakeResponse:
+                status = 200
+                def read(self, _limit):
+                    return b'{"ok":true,"id":"0123456789abcdef0123456789abcdef"}'
+
+            class FakeConnection:
+                def __init__(self, host, port, timeout=15):
+                    self.host, self.port, self.timeout = host, port, timeout
+                def request(self, method, path, body, headers):
+                    captured["payload"] = json.loads(body.decode("utf-8"))
+                def getresponse(self):
+                    return FakeResponse()
+                def close(self):
+                    pass
+
+            handler = types.SimpleNamespace(
+                headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+                rfile=io.BytesIO(body),
+                server=types.SimpleNamespace(upstream="http://127.0.0.1:8770"),
+                upstream_json=lambda key: payloads[key],
+                send_json=lambda value, status=200, extra_headers=(): (status, value),
+            )
+            with patch.object(mobile_server.http.client, "HTTPConnection", FakeConnection):
+                status, result = mobile_server.MobileHandler.submit_text_video(handler)
+
+            self.assertEqual(status, 200)
+            request = captured["payload"]["request"]
+            self.assertEqual(request["refs"], [
+                paths["person-a.png"], paths["person-b.png"], paths["main.mp4"],
+                paths["extra-a.mp4"], paths["extra-b.mp4"],
+                paths["voice-a.wav"], paths["voice-b.wav"],
+            ])
+            # Desktop switches away from copying original video audio when multiple
+            # independent audio references are present.
+            self.assertEqual(request["audio"], "generate")
+
     def test_upload_signature_checks_extension_and_content(self):
         self.assertTrue(mobile_server.valid_upload_signature(".png", b"\x89PNG\r\n\x1a\nrest"))
         self.assertTrue(mobile_server.valid_upload_signature(".mp4", b"0000ftypisom"))
