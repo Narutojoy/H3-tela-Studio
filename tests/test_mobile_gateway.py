@@ -62,12 +62,20 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertEqual(result["models"]["checkpoints"][0]["name"], "h3.safetensors")
         self.assertNotIn("path", result["models"]["checkpoints"][0])
         self.assertNotIn("path", result["inputs"][0])
+        self.assertEqual(result["inputs"][0]["asset_id"], "reference.png")
         self.assertEqual(result["history"][0]["output_name"], "output.mp4")
         self.assertTrue(result["history"][0]["has_video"])
         serialized = json.dumps(result, ensure_ascii=False)
         self.assertNotIn("C:\\\\secret", serialized)
         self.assertNotIn("C:\\\\models", serialized)
         self.assertNotIn("/private/output.mp4", serialized)
+
+    def test_upload_signature_checks_extension_and_content(self):
+        self.assertTrue(mobile_server.valid_upload_signature(".png", b"\\x89PNG\\r\\n\\x1a\\nrest"))
+        self.assertTrue(mobile_server.valid_upload_signature(".mp4", b"0000ftypisom"))
+        self.assertTrue(mobile_server.valid_upload_signature(".webm", b"\\x1a\\x45\\xdf\\xa3rest"))
+        self.assertFalse(mobile_server.valid_upload_signature(".png", b"MZ" + b"\\x00" * 30))
+        self.assertFalse(mobile_server.valid_upload_signature(".exe", b"MZ"))
 
     def test_bearer_authorization_requires_exact_token(self):
         token = "a" * 32
