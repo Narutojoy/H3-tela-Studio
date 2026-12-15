@@ -94,7 +94,22 @@
     history.replaceChildren();
     const historyItems = data.history || [];
     text($("history-count"), historyItems.length + " 条");
-    historyItems.slice(0, 8).forEach(item => addRow(history, item.output_name || item.id, dateText(item.finished_at || item.created_at), item.status));
+    historyItems.slice(0, 8).forEach(item => {
+      const row = document.createElement("div");
+      row.className = "history-item";
+      addRow(row, item.output_name || item.id, dateText(item.finished_at || item.created_at), item.status);
+      if (item.has_video && item.status === "done" && item.id) {
+        const video = document.createElement("video");
+        video.className = "history-video";
+        video.controls = true;
+        video.preload = "metadata";
+        video.playsInline = true;
+        video.src = "/m/api/history/" + encodeURIComponent(item.id) + "/video";
+        video.setAttribute("aria-label", "预览 " + (item.output_name || "生成视频"));
+        row.append(video);
+      }
+      history.append(row);
+    });
     if (!historyItems.length) addRow(history, "暂无历史记录", "", "");
 
     text($("updated"), "最近更新：" + new Date().toLocaleTimeString());
@@ -152,6 +167,10 @@
   });
   $("refresh").addEventListener("click", refresh);
   $("disconnect").addEventListener("click", () => {
+    if (token) fetch("/m/api/logout", {
+      headers: { "Authorization": "Bearer " + token },
+      cache: "no-store"
+    }).catch(() => {});
     if (timer) clearInterval(timer);
     timer = null;
     token = "";
