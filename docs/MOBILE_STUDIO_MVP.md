@@ -17,32 +17,25 @@ This branch adds an independent mobile dashboard beside the existing desktop UI.
 ## Files
 
 - `webui/mobile_server.py`: standard-library HTTP gateway; proxies allowlisted status reads, history-ID-bound video streams, bounded media uploads, and constrained T2V, I2V, and reference-video jobs.
-- `webui/start_mobile_studio.ps1`: Windows PowerShell launcher with local API and local-address checks.
-- `webui/mobile/index.html`, `app.js`, `style.css`: independent mobile page. `manifest.webmanifest`, `sw.js`, and `icon.svg` add the PWA shell; the service worker caches only the mobile shell assets, never API responses or generated video streams. Registration and the install prompt are enabled only on a trusted secure origin (HTTPS or localhost). The gateway serves HTTP only. If HTTPS is desired, terminate TLS in the user's existing reverse proxy; Mobile Studio does not manage certificates or TLS.
+- `webui/server.py`: starts the mobile gateway alongside the desktop HTTP server and shuts it down with the desktop process. The gateway binds only to detected private IPv4 addresses; it does not bind to a wildcard address.
+- `webui/static/qrcode.js`: locally bundled MIT-licensed QR generator. QR codes are generated in the desktop browser; the bearer token is not sent to an external QR service.
+- `webui/mobile/index.html`, `app.js`, `style.css`: independent mobile page. `manifest.webmanifest`, `sw.js`, and `icon.svg` add the PWA shell; the service worker caches only mobile shell assets, never API responses or generated video streams. Registration and install prompts require a trusted secure origin (HTTPS or localhost). The gateway itself serves HTTP only; use an existing reverse proxy for TLS if needed.
 
-## Start (Windows PowerShell)
+## Start and pair
 
-1. Keep H3-tela Studio running normally. The launcher reads `webui_port` from `webui/data/settings.json` (default `8770`) and checks that configured local API port.
-2. Copy only these newly added files/folders from this branch into the same relative location in the program directory: `webui/mobile_server.py`, `webui/start_mobile_studio.ps1`, and the entire `webui/mobile/` folder. Do **not** replace `webui/server.py`, `webui/static/`, `webui/data/`, or any existing model/media folders. This keeps the installed desktop UI and its backend untouched.
-3. Open PowerShell and run:
+1. Start H3-tela Studio normally. The mobile gateway starts automatically with the desktop backend; no separate PowerShell window or launcher is required.
+2. Click the desktop header's **手机控制** button. The panel shows a locally generated QR code, the available private IPv4 access addresses, and a manual address/token fallback.
+3. Choose the address reachable by the phone, then scan the QR code with the phone camera. The URL fragment carries the one-time token to the mobile page; the page removes the fragment immediately and authenticates with the gateway. URL fragments are not included in HTTP requests.
+4. The gateway uses TCP port 8788 and a fresh random bearer token for each desktop run. Closing the desktop app stops the gateway and invalidates that token. A Windows Firewall prompt may appear; if so, allow access only on trusted private networks.
+5. The gateway serves HTTP only. If HTTPS or PWA installation is desired, use the existing reverse proxy for TLS termination and preserve the `/mobile/` and `/m/api/` paths. Certificates remain the responsibility of that proxy.
 
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File ".\webui\start_mobile_studio.ps1"
-   ```
-
-   The launcher uses the bundled interpreter at `<program directory>\python\python.exe`. It reads the configured WebUI port, checks that the local H3-tela API is already responding, and lists the computer's IPv4 addresses. Enter the local IPv4 address on which the mobile gateway should listen (normally the PC's LAN address). The launcher does not require administrator privileges and does not create or modify Windows Firewall rules. Finally, it generates a random 256-bit bearer token and starts the gateway.
-
-4. On any client that can reach the selected PC address, open the URL printed by the launcher and enter the one-time token shown in the PowerShell window. Network connectivity and any firewall policy are managed outside Mobile Studio.
-
-5. If HTTPS or PWA installation is desired, use the existing LAN reverse proxy for TLS termination. Configure it to proxy the Mobile Studio HTTP endpoint and preserve /mobile/ and /m/api/ paths. The gateway itself does not load, issue, or configure certificates.
-
-Do not put the token in a URL, source file, screenshot, or chat. The token is held in browser `sessionStorage` for the current tab session. After successful authentication, the gateway also sets an HttpOnly, SameSite=Strict cookie for native video playback; disconnect clears that cookie. Closing the PowerShell process stops the gateway. The launcher does not create, remove, or modify Windows Firewall rules.
+Do not share the QR code, token, or screenshots that expose them. The token is held in browser `sessionStorage` for the current tab; the gateway also sets an HttpOnly, SameSite=Strict cookie for native video playback. Disconnect clears the cookie.
 
 ## Network safety
 
 - Do not bind this service to `0.0.0.0` or expose it unintentionally to untrusted networks.
 - Bind only to a specific PC address that intended clients can reach.
-- The launcher does not change Windows Firewall. Apply an inbound TCP 8788 rule yourself if your network policy requires one, and scope it to trusted networks rather than opening it broadly.
+- Mobile Studio does not create or modify Windows Firewall rules. If Windows asks for network access, allow it only on trusted private networks; do not expose the service to public networks.
 - The gateway serves HTTP only. For HTTPS, use an existing reverse proxy in front of it; the proxy owns certificates and TLS termination. Forward /mobile/ and /m/api/ to the gateway without rewriting those paths.
 - The existing local H3-tela API has no authentication. It remains loopback-only and must never be exposed directly.
 - Authenticated POST routes are `/m/api/upload`, `/m/api/jobs`, and `/m/api/jobs/cancel`. Upload requires a bearer header (cookie-only requests are rejected), a declared content length, a 256 MB maximum, an allowlisted extension, and a matching file signature. It streams data to the loopback backend in chunks.
@@ -51,10 +44,10 @@ Do not put the token in a URL, source file, screenshot, or chat. The token is he
 
 ## Known follow-up work
 
-1. Test on the packaged Windows Python runtime and verify the local WebUI port, selected PC address, and access from a client on the user's network.
+1. Test automatic startup, multiple private IPv4 bindings, QR scanning, and one-scan login on the packaged Windows runtime and a real phone.
 2. Continue auditing task lifecycle feedback and the remaining desktop parity gaps; the page refreshes current/queued/history state every six seconds, but generation and cancellation behavior still require an actual Tela run.
-3. If using the existing reverse proxy, verify its HTTPS route to the HTTP gateway, then test PWA installation and offline shell behavior. The service worker remains inactive when accessing the gateway directly over ordinary HTTP.
+3. If using the existing reverse proxy, verify its HTTPS route to the HTTP gateway, then test PWA installation and offline shell behavior.
 
 ## Validation status
 
-The code has been committed to this feature branch but has not yet been run on the user's Windows installation. Treat it as an initial implementation for review/testing, not a production-ready remote-control service.
+The integrated startup and local QR pairing code has passed automated source/package checks, but has not yet been run on the user's Windows installation or scanned with a real phone. Treat it as a test build until that device check is complete.
