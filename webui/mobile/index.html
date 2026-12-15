@@ -59,6 +59,24 @@
             <p class="muted-text">选择电脑端已制作的 RefMod，可重复使用已编码的人物、物体或风格特征。</p>
             <div id="job-refmods-list" class="asset-check-list"><p class="muted-text">读取 RefMod 列表中…</p></div>
             <p class="muted-text">每个 RefMod 可单独设置强度和重复次数；最多选择 8 个。</p>
+            <details class="refmod-create">
+              <summary>用素材库图片制作新的 RefMod</summary>
+              <label for="job-refmod-new-name">RefMod 名称</label>
+              <input id="job-refmod-new-name" type="text" maxlength="48" pattern="[A-Za-z0-9_-]+" placeholder="例如 hero_character">
+              <label for="job-refmod-concept">参考类型</label>
+              <select id="job-refmod-concept">
+                <option value="character">人物</option>
+                <option value="object">物体</option>
+                <option value="style">风格</option>
+                <option value="scene">场景</option>
+              </select>
+              <label for="job-refmod-description">补充描述（可选）</label>
+              <input id="job-refmod-description" type="text" maxlength="300" placeholder="最多 300 个字符">
+              <label>选择 1–8 张图片</label>
+              <div id="job-refmod-build-images" class="asset-check-list"><p class="muted-text">读取图片素材中…</p></div>
+              <button id="job-refmod-build" type="button" class="secondary-button" disabled>制作 RefMod</button>
+              <p class="muted-text">制作会占用显卡，耗时视图片和电脑性能而定。完成后会自动加入本次生成可选列表。</p>
+            </details>
           </details>
           <label for="job-audio-mode">声音处理</label>
           <select id="job-audio-mode"><option value="generate">生成声音</option><option value="forced">沿用参考视频原声</option><option value="none">无声</option></select>
