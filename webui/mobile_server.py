@@ -1,8 +1,8 @@
-"""Read-only Mobile Studio gateway for H3-tela Studio.
+"""Mobile Studio gateway for H3-tela Studio.
 
-This first MVP deliberately exposes no mutation endpoints. It binds to one
-explicit IP address (use the PC's WireGuard address for remote access), keeps
-the original H3-tela server on 127.0.0.1, and requires a bearer token.
+The gateway binds to one explicit IP address, keeps the original H3-tela
+server on 127.0.0.1, and requires a bearer token. It exposes only allowlisted
+read operations, history-ID video playback, and bounded media uploads.
 """
 from __future__ import annotations
 
