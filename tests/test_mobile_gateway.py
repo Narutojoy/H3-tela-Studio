@@ -136,6 +136,20 @@ class MobileGatewayTests(unittest.TestCase):
             inputs["items"].append({"kind": "image", "path": handle.name})
             self.assertIsNone(mobile_server.resolve_image_asset(inputs, asset_id))
 
+    def test_mobile_mask_asset_resolves_image_or_video_only(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".png") as image, tempfile.NamedTemporaryFile(suffix=".mp4") as video:
+            inputs = {"items": [
+                {"kind": "image", "path": image.name},
+                {"kind": "video", "path": video.name},
+                {"kind": "audio", "path": image.name},
+            ]}
+            self.assertEqual(mobile_server.resolve_mask_asset(inputs, Path(image.name).name), image.name)
+            self.assertEqual(mobile_server.resolve_mask_asset(inputs, Path(video.name).name), video.name)
+            self.assertIsNone(mobile_server.resolve_mask_asset(inputs, "../" + Path(image.name).name))
+            inputs["items"].append({"kind": "image", "path": image.name})
+            self.assertIsNone(mobile_server.resolve_mask_asset(inputs, Path(image.name).name))
+
     def test_mobile_audio_asset_id_resolves_only_unique_audio(self):
         import tempfile
         with tempfile.NamedTemporaryFile(suffix=".wav") as handle:
@@ -224,6 +238,117 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertEqual(result["videos"][0]["id"], video_path.name)
             self.assertEqual(result["videos"][0]["duration"], 12.5)
             self.assertNotIn("path", result["videos"][0])
+
+    def test_mobile_reference_video_job_sends_face_inpaint_without_video_ref(self):
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as folder:
+            model = Path(folder) / "ref2va_pruned_int8.safetensors"
+            video = Path(folder) / "guide.mp4"
+            model.write_bytes(b"model")
+            video.write_bytes(b"video")
+            body = json.dumps({
+                "mode": "ref", "prompt": "replace the face",
+                "model_id": "H3/ref2va_pruned_int8.safetensors",
+                "seconds": 4, "size": "640x1152", "steps": 6, "seed": 42,
+                "reference_video_id": video.name, "clip_start": 1, "clip_end": 5,
+                "audio_mode": "forced",
+                "inpaint": {"mode": "face", "denoise": 0.65, "grow": 8,
+                            "feather": 12, "invert": False, "facefix": True},
+            }).encode()
+            payloads = {
+                "config": {"checkpoints": [{
+                    "rel": "H3/ref2va_pruned_int8.safetensors", "name": model.name,
+                    "bad": False, "path": str(model),
+                }], "loras": [], "loras_more": []},
+                "status": {"tela": {"state": "ready", "new": True, "multi_audio": False,
+                                    "caps": {"new": True, "cn": True}}},
+                "inputs": {"items": [{"kind": "video", "path": str(video),
+                                      "meta": {"duration": 8}}]},
+            }
+            captured = {}
+            class FakeResponse:
+                status = 200
+                def read(self, _limit):
+                    return b'{"ok":true,"id":"0123456789abcdef0123456789abcdef"}'
+            class FakeConnection:
+                def __init__(self, host, port, timeout=15): pass
+                def request(self, method, path, body, headers):
+                    captured["payload"] = json.loads(body.decode("utf-8"))
+                def getresponse(self): return FakeResponse()
+                def close(self): pass
+            handler = types.SimpleNamespace(
+                headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+                rfile=io.BytesIO(body),
+                server=types.SimpleNamespace(upstream="http://127.0.0.1:8770"),
+                upstream_json=lambda key: payloads[key],
+                send_json=lambda value, status=200, extra_headers=(): (status, value),
+            )
+            with patch.object(mobile_server.http.client, "HTTPConnection", FakeConnection):
+                status, result = mobile_server.MobileHandler.submit_text_video(handler)
+            self.assertEqual(status, 200)
+            self.assertEqual(captured["payload"]["inpaint"]["mode"], "face")
+            self.assertEqual(captured["payload"]["inpaint"]["canvas"], str(video))
+            self.assertEqual(captured["payload"]["inpaint"]["denoise"], 0.65)
+            self.assertTrue(captured["payload"]["inpaint"]["facefix"])
+            self.assertEqual(captured["payload"]["request"].get("refs"), [])
+
+    def test_mobile_reference_video_job_sends_allowlisted_controlnet_edges(self):
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as folder:
+            model = Path(folder) / "ref2va_pruned_int8.safetensors"
+            video = Path(folder) / "guide.mp4"
+            model.write_bytes(b"model")
+            video.write_bytes(b"video")
+            body = json.dumps({
+                "mode": "ref", "prompt": "follow the reference pose",
+                "model_id": "H3/ref2va_pruned_int8.safetensors",
+                "seconds": 4, "size": "640x1152", "steps": 6, "seed": 42,
+                "reference_video_id": video.name, "clip_start": 1, "clip_end": 5,
+                "audio_mode": "generate",
+                "controlnet": {"model_id": "model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8.safetensors",
+                               "media_mode": "edges", "strength": 1.5, "start": 0, "end": 0.75},
+            }).encode()
+            payloads = {
+                "config": {"checkpoints": [{
+                    "rel": "H3/ref2va_pruned_int8.safetensors", "name": model.name,
+                    "bad": False, "path": str(model),
+                }], "loras": [], "loras_more": [],
+                    "controlnets": [{"file": "model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8.safetensors",
+                                     "name": "Fun ControlNet Union", "mb": 2400}]},
+                "status": {"tela": {"state": "ready", "new": True,
+                                    "caps": {"new": True, "cn": True}}},
+                "inputs": {"items": [{"kind": "video", "path": str(video),
+                                      "meta": {"duration": 8}}]},
+            }
+            captured = {}
+            class FakeResponse:
+                status = 200
+                def read(self, _limit):
+                    return b'{"ok":true,"id":"0123456789abcdef0123456789abcdef"}'
+            class FakeConnection:
+                def __init__(self, host, port, timeout=15): pass
+                def request(self, method, path, body, headers):
+                    captured["payload"] = json.loads(body.decode("utf-8"))
+                def getresponse(self): return FakeResponse()
+                def close(self): pass
+            handler = types.SimpleNamespace(
+                headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+                rfile=io.BytesIO(body),
+                server=types.SimpleNamespace(upstream="http://127.0.0.1:8770"),
+                upstream_json=lambda key: payloads[key],
+                send_json=lambda value, status=200, extra_headers=(): (status, value),
+            )
+            with patch.object(mobile_server.http.client, "HTTPConnection", FakeConnection):
+                status, result = mobile_server.MobileHandler.submit_text_video(handler)
+            self.assertEqual(status, 200)
+            self.assertEqual(captured["payload"]["extras"]["cn"]["file"],
+                             "model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8.safetensors")
+            self.assertEqual(captured["payload"]["extras"]["cn"]["media"], "edges")
+            self.assertEqual(captured["payload"]["extras"]["cn"]["strength"], 1.5)
 
     def test_reference_video_job_builds_safe_trimmed_ref_payload(self):
         import tempfile
