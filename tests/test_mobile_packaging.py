@@ -143,7 +143,7 @@ class MobilePackagingTests(unittest.TestCase):
         self.assertIn('updateReferenceSelectionCounts', app)
         self.assertIn('tab-icon-svg', html)
         self.assertIn('tab-icon-svg', css)
-        self.assertIn('h3tela-mobile-static-v9', sw)
+        self.assertIn('h3tela-mobile-static-v10', sw)
         self.assertIn('model-category', app)
         self.assertIn('id="job-longvideo-settings"', html)
         self.assertIn('id="job-refmod-settings"', html)
