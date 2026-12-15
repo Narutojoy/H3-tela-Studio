@@ -790,8 +790,6 @@ class MobileHandler(BaseHTTPRequestHandler):
             caps = (status.get("tela") or {}).get("caps") or {}
             if not caps.get("ups"):
                 return self.send_json({"ok": False, "error": "当前 Tela 引擎不支持像素超分，需要支持 --upscaler 的 0.5.19 以上内核"}, 400)
-            if latent_spec is not None:
-                return self.send_json({"ok": False, "error": "移动端暂不支持 latent 二采和像素超分串联，请分两次处理"}, 400)
             if set(ups_spec) - {"name", "detail", "interval", "cfix", "tile"}:
                 return self.send_json({"ok": False, "error": "像素超分包含不支持的字段"}, 400)
             upscale_name = ups_spec.get("name")
@@ -824,6 +822,10 @@ class MobileHandler(BaseHTTPRequestHandler):
                     return self.send_json({"ok": False, "error": "SeedVR2 分块解码尺寸无效"}, 400)
                 ups.update(cfix=cfix, tile=tile)
             mobile_extras = mobile_extras or {}
+            if latent_spec is not None:
+                # Match the desktop workflow: the worker emits the latent-upscaled
+                # video first, then queues pixel upscaling after the first job completes.
+                ups["after"] = True
             mobile_extras["ups"] = ups
 
         if dial_specs is not None:
