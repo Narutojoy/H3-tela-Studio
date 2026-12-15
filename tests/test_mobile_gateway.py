@@ -57,7 +57,7 @@ class MobileGatewayTests(unittest.TestCase):
         result = handler.overview()
 
         self.assertEqual(result["system"]["ram_total"], 64000)
-        self.assertEqual(result["current"], {})
+        self.assertIsNone(result["current"]["id"])
         self.assertEqual(result["queue"][0]["id"], "job-1")
         self.assertEqual(result["models"]["checkpoints"][0]["name"], "h3.safetensors")
         self.assertNotIn("path", result["models"]["checkpoints"][0])
