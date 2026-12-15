@@ -279,6 +279,58 @@ class MobileHandler(BaseHTTPRequestHandler):
             except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
                 pass
 
+    def stream_asset_poster(self, asset_id):
+        """Serve only the cached poster belonging to one exact indexed image/video asset."""
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,180}", asset_id):
+            return self.send_json({"ok": False, "error": "素材编号无效"}, 400)
+        inputs = self.upstream_json("inputs")
+        matches = [
+            item for item in (inputs.get("items") or [])
+            if isinstance(item, dict) and item.get("kind") in ("image", "video")
+            and ntpath.basename(str(item.get("path") or "")) == asset_id
+            and item.get("path") and Path(item["path"]).is_file()
+        ]
+        if len(matches) != 1:
+            return self.send_json({"ok": False, "error": "素材不存在或编号不唯一"}, 404)
+        item = matches[0]
+        poster = str(item.get("poster") or "")
+        if not poster and item.get("kind") == "image":
+            poster = str(item.get("path") or "")
+        if not poster or not Path(poster).is_file() or Path(poster).suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp"):
+            return self.send_json({"ok": False, "error": "该素材没有可用预览图"}, 404)
+        # The upstream /file handler re-validates that this exact indexed poster
+        # resides in an allowed INPUTS / OUTPUTS / CACHE directory.
+        request = urllib.request.Request(
+            self.server.upstream + "/file?" + urlencode({"path": poster}),
+            headers={"Accept": "image/jpeg,image/png,image/webp"})
+        try:
+            response = urllib.request.urlopen(request, timeout=20)
+        except (OSError, urllib.error.URLError, TimeoutError):
+            return self.send_json({"ok": False, "error": "素材预览暂时不可用"}, 502)
+        with response:
+            if response.getcode() != 200:
+                return self.send_json({"ok": False, "error": "素材预览暂时不可用"}, 502)
+            self.send_response(200)
+            content_type = response.headers.get("Content-Type", "image/jpeg")
+            if not content_type.startswith("image/"):
+                content_type = "image/jpeg"
+            self.send_header("Content-Type", content_type)
+            length = response.headers.get("Content-Length")
+            if length and length.isdigit():
+                self.send_header("Content-Length", length)
+            self.send_header("Cache-Control", "private, max-age=300")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            try:
+                while True:
+                    chunk = response.read(256 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
+                pass
+
     def upstream_json(self, key):
         url = self.server.upstream + UPSTREAM_PATHS[key]
         request = urllib.request.Request(url, headers={"Accept": "application/json"})
@@ -1246,14 +1298,112 @@ class MobileHandler(BaseHTTPRequestHandler):
         finally:
             connection.close()
 
+    def mobile_prompt_preview(self):
+        """Preview the exact desktop H3 prompt expansion using indexed asset IDs only."""
+        if self.headers.get("Transfer-Encoding"):
+            return self.send_json({"ok": False, "error": "不支持分块请求"}, 411)
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            length = 0
+        if length <= 0 or length > 64 * 1024:
+            return self.send_json({"ok": False, "error": "提示词预览请求大小无效"}, 413 if length > 64 * 1024 else 400)
+        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+            return self.send_json({"ok": False, "error": "请求必须使用 application/json"}, 415)
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeError, ValueError):
+            return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
+        allowed = {"mode", "prompt", "reference_video_id", "person_image_ids",
+                   "additional_video_ids", "audio_reference_ids", "audio_mode", "looks"}
+        if not isinstance(body, dict) or set(body) - allowed:
+            return self.send_json({"ok": False, "error": "提示词预览参数无效"}, 400)
+        prompt = body.get("prompt")
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 8000:
+            return self.send_json({"ok": False, "error": "请先填写提示词"}, 400)
+        if body.get("mode") != "ref":
+            return self.send_json({"ok": True, "prompt": prompt, "expanded": False})
+        try:
+            inputs = self.upstream_json("inputs")
+            person_paths = resolve_asset_ids(inputs, body.get("person_image_ids", []),
+                                             resolve_image_asset, 12, "人物参考图")
+            video_id = body.get("reference_video_id", "")
+            video_path = resolve_video_asset(inputs, video_id) if video_id else None
+            if video_id and not video_path:
+                raise ValueError("参考视频不存在，请刷新素材列表")
+            extra_paths = resolve_asset_ids(inputs, body.get("additional_video_ids", []),
+                                            resolve_video_asset, 3, "附加参考视频")
+            audio_paths = resolve_asset_ids(inputs, body.get("audio_reference_ids", []),
+                                            resolve_audio_asset, 3, "音频参考")
+        except ValueError as exc:
+            return self.send_json({"ok": False, "error": str(exc)}, 400)
+        except (OSError, urllib.error.URLError, TimeoutError, RuntimeError, ValueError):
+            return self.send_json({"ok": False, "error": "无法读取素材库，暂时不能预览自动扩写"}, 502)
+        audio_mode = body.get("audio_mode", "generate")
+        if audio_mode not in ("generate", "forced", "none"):
+            return self.send_json({"ok": False, "error": "声音处理方式无效"}, 400)
+        raw_looks = body.get("looks", [])
+        if not isinstance(raw_looks, list) or len(raw_looks) not in (0, len(person_paths)) or len(raw_looks) > 12:
+            return self.send_json({"ok": False, "error": "人物特征与所选图片数量不匹配"}, 400)
+        look_fields = {"who", "hair", "hairColor", "top", "bottom", "acc", "other",
+                       "place", "time", "weather", "light", "mood", "envOther", "scene"}
+        looks = []
+        for index, item in enumerate(raw_looks):
+            if item is None:
+                looks.append(None)
+                continue
+            if not isinstance(item, dict) or set(item) - look_fields:
+                return self.send_json({"ok": False, "error": "人物特征字段无效"}, 400)
+            clean = {}
+            for key, value in item.items():
+                if key == "scene":
+                    if not isinstance(value, bool) or (index == 0 and value):
+                        return self.send_json({"ok": False, "error": "第一张人物图不能设为场景图"}, 400)
+                    clean[key] = value
+                elif not isinstance(value, str) or len(value) > 80:
+                    return self.send_json({"ok": False, "error": "人物特征每项最多 80 个字符"}, 400)
+                else:
+                    clean[key] = re.sub(r"[<>\\r\\n（）()]+", " ", value).strip()
+            looks.append(clean or None)
+        refs = person_paths + ([video_path] if video_path else []) + extra_paths + audio_paths
+        upstream = urlsplit(self.server.upstream)
+        if upstream.hostname != "127.0.0.1" or not upstream.port:
+            return self.send_json({"ok": False, "error": "上游地址配置不安全"}, 500)
+        payload = {"tab": "ref", "request": {
+            "prompt": prompt.strip(), "refs": refs, "audio": audio_mode
+        }, "looks": looks}
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        connection = http.client.HTTPConnection("127.0.0.1", upstream.port, timeout=30)
+        try:
+            connection.request("POST", "/api/expand", body=raw,
+                               headers={"Content-Type": "application/json",
+                                        "Content-Length": str(len(raw))})
+            response = connection.getresponse()
+            result_raw = response.read(256 * 1024 + 1)
+            if len(result_raw) > 256 * 1024:
+                return self.send_json({"ok": False, "error": "提示词预览结果过大"}, 502)
+            result = json.loads(result_raw.decode("utf-8"))
+            if response.status >= 400 or not isinstance(result, dict) or not result.get("ok"):
+                message = result.get("error", "提示词扩写失败") if isinstance(result, dict) else "小肥猴返回异常"
+                return self.send_json({"ok": False, "error": mobile_error_summary(str(message))}, 502)
+            expanded = bool(result.get("prompt"))
+            return self.send_json({"ok": True, "prompt": result.get("prompt") or prompt,
+                                   "expanded": expanded})
+        except (OSError, http.client.HTTPException, ValueError, json.JSONDecodeError):
+            return self.send_json({"ok": False, "error": "提示词预览失败，请检查小肥猴后台连接"}, 502)
+        finally:
+            connection.close()
+
     def do_POST(self):
         parsed = urlsplit(self.path)
-        if parsed.query or parsed.fragment or parsed.path not in ("/m/api/upload", "/m/api/jobs", "/m/api/jobs/cancel", "/m/api/refmods/build", "/m/api/history/star", "/m/api/history/delete"):
+        if parsed.query or parsed.fragment or parsed.path not in ("/m/api/upload", "/m/api/jobs", "/m/api/jobs/cancel", "/m/api/refmods/build", "/m/api/history/star", "/m/api/history/delete", "/m/api/prompt-preview"):
             return self.send_json({"ok": False, "error": "not found"}, 404)
         supplied = self.headers.get("Authorization", "")
         expected = "Bearer " + self.server.mobile_token
         if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
             return self.send_json({"ok": False, "error": "未授权"}, 401)
+        if parsed.path == "/m/api/prompt-preview":
+            return self.mobile_prompt_preview()
         if parsed.path == "/m/api/jobs":
             return self.submit_text_video()
         if parsed.path == "/m/api/refmods/build":
@@ -1570,6 +1720,12 @@ class MobileHandler(BaseHTTPRequestHandler):
         if parsed.path == "/m/api/logout":
             cookie = "MOBILE_STUDIO_SESSION=; HttpOnly; SameSite=Strict; Path=/m/api/; Max-Age=0"
             return self.send_json({"ok": True}, extra_headers=(("Set-Cookie", cookie),))
+        match = re.fullmatch(r"/m/api/assets/([A-Za-z0-9_.-]{1,180})/poster", parsed.path)
+        if match:
+            try:
+                return self.stream_asset_poster(match.group(1))
+            except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+                return self.send_json({"ok": False, "error": "素材预览暂时不可用"}, 502)
         match = re.fullmatch(r"/m/api/history/([A-Za-z0-9_-]{1,80})/video", parsed.path)
         if match:
             try:
