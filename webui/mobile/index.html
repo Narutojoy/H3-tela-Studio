@@ -67,9 +67,22 @@
           <div id="job-reference-video-grid" class="media-card-grid video-card-grid"><p class="muted-text">正在读取视频素材…</p></div>
           <select id="job-reference-video" class="visually-hidden"><option value="">正在读取素材库…</option></select>
           <p id="job-video-status" class="field-status" role="status">正在读取视频素材列表…</p>
-          <div class="job-grid">
-            <div><label for="job-clip-start">截取开始（秒）</label><input id="job-clip-start" type="number" min="0" step="0.1" value="0"></div>
-            <div><label for="job-clip-end">截取结束（秒）</label><input id="job-clip-end" type="number" min="1" step="0.1" value="6"></div>
+          <div id="job-video-trim" class="video-trim-panel" hidden>
+            <div class="video-trim-heading">
+              <div><strong>截取片段</strong><span id="job-video-total" class="muted-text">视频总长 —</span></div>
+              <button id="job-video-trim-all" type="button" class="secondary video-trim-all">选整段</button>
+            </div>
+            <div id="job-video-trim-track" class="video-trim-track" data-duration="0" aria-label="拖动两端选择参考视频片段">
+              <div id="job-video-trim-selection" class="video-trim-selection"></div>
+              <div id="job-video-trim-start-handle" class="video-trim-handle" data-trim-handle="start" role="slider" tabindex="0" aria-label="截取开始位置"></div>
+              <div id="job-video-trim-end-handle" class="video-trim-handle" data-trim-handle="end" role="slider" tabindex="0" aria-label="截取结束位置"></div>
+            </div>
+            <p id="job-video-trim-readout" class="video-trim-readout">已选 6.0 秒</p>
+            <div class="job-grid">
+              <div><label for="job-clip-start">开始（秒）</label><input id="job-clip-start" type="number" min="0" step="0.1" value="0"></div>
+              <div><label for="job-clip-end">结束（秒）</label><input id="job-clip-end" type="number" min="1" step="0.1" value="6"></div>
+            </div>
+            <p id="job-video-trim-note" class="muted-text">拖动时间轴两端可精确选择片段，也可以直接修改开始和结束时间。</p>
           </div>
           <div class="job-grid video-meta-main">
             <div>
