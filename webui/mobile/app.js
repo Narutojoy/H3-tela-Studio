@@ -398,7 +398,7 @@
             const promptOnly = document.createElement("input");
             promptOnly.type = "checkbox";
             promptOnly.dataset.personPromptOnly = item.id;
-            promptOnly.disabled = !jobCapabilities.referenceImageOptions;
+            promptOnly.disabled = !jobCapabilities.referenceImageOptions || !input.checked;
             const caption = document.createElement("span");
             caption.textContent = "仅提示，不作为画面参考";
             meta.append(promptOnly, caption);
