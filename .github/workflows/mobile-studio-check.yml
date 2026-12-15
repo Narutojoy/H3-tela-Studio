@@ -8,6 +8,8 @@ on:
       - "webui/mobile_server.py"
       - "webui/mobile/**"
       - "webui/start_mobile_studio.ps1"
+      - "tools/make_release.py"
+      - "tools/build_update.py"
       - "tests/**"
       - ".github/workflows/mobile-studio-check.yml"
   pull_request:
@@ -15,6 +17,9 @@ on:
       - "webui/mobile_server.py"
       - "webui/mobile/**"
       - "webui/start_mobile_studio.ps1"
+      - "tools/make_release.py"
+      - "tools/build_update.py"
+      - "tests/**"
       - ".github/workflows/mobile-studio-check.yml"
 
 jobs:
