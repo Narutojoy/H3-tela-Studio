@@ -149,6 +149,7 @@ class MobileGatewayTests(unittest.TestCase):
             upstream_json=lambda key: payloads[key],
             send_json=lambda value, status=200, extra_headers=(): (status, value),
         )
+        handler.authorized = types.MethodType(mobile_server.MobileHandler.authorized, handler)
         status, result = mobile_server.MobileHandler.do_GET(handler)
         self.assertEqual(status, 200)
         self.assertEqual(result["loras"][0]["id"], "h3/style.safetensors")
