@@ -1084,6 +1084,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                                    "supports_latent_upscale": bool(caps.get("lup")),
                                    "supports_pixel_upscale": bool(caps.get("ups")),
                                    "supports_dial": bool(caps.get("dial")),
+                                   "supports_audio_window": bool(caps.get("audio_win")),
                                    "checkpoints": checkpoints,
                                    "loras": [{"id": item.get("file"), "name": item.get("name"),
                                               "mb": item.get("mb")}
