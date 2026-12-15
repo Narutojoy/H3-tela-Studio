@@ -384,7 +384,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                                        and ntpath.basename(str(x.get("path") or "")) == video_id).get("meta") or {}).get("duration") or 0)
             except (StopIteration, TypeError, ValueError):
                 duration = 0
-            if clip_end > duration + 0.001:
+            if duration > 0 and clip_end > duration + 0.001:
                 return self.send_json({"ok": False, "error": "截取结束时间超过参考视频长度"}, 400)
             clip_seconds = float(clip_end - clip_start)
             target = clip_seconds * 24
@@ -406,7 +406,8 @@ class MobileHandler(BaseHTTPRequestHandler):
                 request_data["refs"].append(person_path)
             request_data["refs"].append(video_path)
             payload_trim = {"path": video_path, "start": round(float(clip_start), 3),
-                            "end": round(float(clip_end), 3),
+                            "end": round(min(duration, float(clip_start) + frames / 24 + 0.05)
+                                         if duration > 0 else float(clip_end), 3),
                             "need": round(frames / 24, 3)}
             payload_cut = round(clip_seconds, 3) if frames / 24 - clip_seconds > 0.02 else None
         if mode == "fl":
