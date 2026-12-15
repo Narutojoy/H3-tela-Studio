@@ -1286,6 +1286,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                                    "supports_audio_window": bool(caps.get("audio_win")),
                                    "supports_refmods": bool(tela.get("new")),
                                     "supports_reference_image_options": bool(caps.get("refsz")),
+                                   "supports_reference_face_tools": bool(tela.get("new")),
                                    "checkpoints": checkpoints,
                                    "loras": [{"id": item.get("file"), "name": item.get("name"),
                                               "mb": item.get("mb")}
