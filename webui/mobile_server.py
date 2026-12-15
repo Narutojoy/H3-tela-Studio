@@ -135,6 +135,18 @@ def resolve_audio_asset(inputs, asset_id):
     return matches[0] if len(matches) == 1 else None
 
 
+def resolve_mask_asset(inputs, asset_id):
+    if not isinstance(asset_id, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,180}", asset_id):
+        return None
+    matches = [
+        item.get("path") for item in (inputs.get("items") or [])
+        if isinstance(item, dict) and item.get("kind") in ("image", "video")
+        and ntpath.basename(str(item.get("path") or "")) == asset_id
+        and item.get("path") and Path(item["path"]).is_file()
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def resolve_asset_ids(inputs, asset_ids, resolver, maximum, label):
     if not isinstance(asset_ids, list) or len(asset_ids) > maximum:
         raise ValueError(f"{label}最多选择 {maximum} 个")
@@ -331,7 +343,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "audio_reference_ids", "audio_mode", "expand_prompt", "sampler", "cfg", "prompt_neg", "window_frames"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "audio_reference_ids", "audio_mode", "expand_prompt", "inpaint", "controlnet", "sampler", "cfg", "prompt_neg", "window_frames"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
@@ -345,6 +357,14 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "自动扩写开关必须是布尔值"}, 400)
         if mode != "ref" and "expand_prompt" in body:
             return self.send_json({"ok": False, "error": "自动扩写只适用于参考视频模式"}, 400)
+        inpaint_spec = body.get("inpaint")
+        controlnet_spec = body.get("controlnet")
+        if inpaint_spec is not None and mode != "ref":
+            return self.send_json({"ok": False, "error": "移动端局部重绘目前只支持参考视频模式"}, 400)
+        if inpaint_spec is not None and not isinstance(inpaint_spec, dict):
+            return self.send_json({"ok": False, "error": "局部重绘参数格式无效"}, 400)
+        if controlnet_spec is not None and not isinstance(controlnet_spec, dict):
+            return self.send_json({"ok": False, "error": "ControlNet 参数格式无效"}, 400)
         model_id = body.get("model_id")
         if not isinstance(model_id, str) or not model_id or len(model_id) > 240:
             return self.send_json({"ok": False, "error": "请选择主模型"}, 400)
@@ -789,16 +809,33 @@ class MobileHandler(BaseHTTPRequestHandler):
                 if isinstance(item, dict) and item.get("kind") == "audio"
                 and item.get("path") and Path(item["path"]).is_file()
             ]
+            control_assets = [
+                {"id": ntpath.basename(str(item.get("path") or "")),
+                 "name": item.get("name") or ntpath.basename(str(item.get("path") or "")),
+                 "kind": item.get("kind")}
+                for item in (inputs.get("items") or [])
+                if isinstance(item, dict) and item.get("kind") in ("image", "video")
+                and item.get("path") and Path(item["path"]).is_file()
+            ]
+            controlnets = [
+                {"id": item.get("file"), "name": item.get("name"), "mb": item.get("mb")}
+                for item in (config.get("controlnets") or [])
+                if isinstance(item, dict) and item.get("file")
+            ]
             tela = status.get("tela") or {}
+            caps = tela.get("caps") or {}
             return self.send_json({"ok": True, "tela_state": tela.get("state"),
                                    "supports_additional_videos": bool(tela.get("new")),
                                    "supports_multi_audio": bool(tela.get("multi_audio")),
+                                   "supports_inpaint": bool(tela.get("new")),
+                                   "supports_controlnet": bool(caps.get("cn")),
                                    "checkpoints": checkpoints,
                                    "loras": [{"id": item.get("file"), "name": item.get("name"),
                                               "mb": item.get("mb")}
                                              for item in loras
                                              if isinstance(item, dict) and item.get("file")],
                                    "images": images, "videos": videos, "audios": audios,
+                                   "control_assets": control_assets, "controlnets": controlnets,
                                    "sizes": sorted(MOBILE_SIZES)})
         if parsed.path == "/m/api/health":
             cookie = ("MOBILE_STUDIO_SESSION=" + self.server.mobile_token +
