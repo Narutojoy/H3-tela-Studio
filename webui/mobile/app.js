@@ -148,6 +148,10 @@
     $("job-ref-assets").hidden = mode !== "ref";
     $("job-seconds-wrap").hidden = mode === "ref";
     const inpaintMode = mode === "ref" ? $("job-inpaint-mode").value : "";
+    if (mode !== "ref" || !jobCapabilities.faceTools || inpaintMode !== "") {
+      $("job-autofix").checked = false;
+      $("job-face-blur").value = "";
+    }
     $("job-autofix").disabled = mode !== "ref" || !jobCapabilities.faceTools || inpaintMode !== "";
     $("job-face-blur").disabled = mode !== "ref" || !jobCapabilities.faceTools || inpaintMode !== "";
     $("job-inpaint-mode").disabled = mode !== "ref" || !jobCapabilities.inpaint;
