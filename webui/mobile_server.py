@@ -18,7 +18,7 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "mobile"
@@ -106,7 +106,7 @@ class MobileHandler(BaseHTTPRequestHandler):
         # The only path accepted here comes from a matching history record.
         # The original server's /file endpoint independently applies safe_file()
         # and only serves files below its INPUTS / OUTPUTS / CACHE directories.
-        query = __import__("urllib.parse", fromlist=["urlencode"]).urlencode({"path": output})
+        query = urlencode({"path": output})
         url = self.server.upstream + "/file?" + query
         headers = {"Accept": "video/*,application/octet-stream"}
         byte_range = self.headers.get("Range")
