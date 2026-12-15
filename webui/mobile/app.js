@@ -140,8 +140,18 @@
   function updateJobButton() {
     const mode = $("job-mode").value;
     $("job-frame-assets").hidden = mode !== "fl";
+    $("job-ref-assets").hidden = mode !== "ref";
+    $("job-seconds-wrap").hidden = mode === "ref";
+    const start = Number($("job-clip-start").value);
+    const end = Number($("job-clip-end").value);
+    const selectedVideo = ($("job-reference-video").selectedOptions[0] || {}).dataset.duration;
+    const videoDuration = selectedVideo === undefined ? null : Number(selectedVideo);
+    const clipValid = Number.isFinite(start) && Number.isFinite(end) &&
+      start >= 0 && end - start >= 1 && end - start <= 15 &&
+      (videoDuration === null || end <= videoDuration);
     $("job-submit").disabled = !jobEngineReady || !$("job-model").value ||
-      (mode === "fl" && !$("job-first-frame").value);
+      (mode === "fl" && !$("job-first-frame").value) ||
+      (mode === "ref" && (!$("job-reference-video").value || !clipValid));
   }
   async function loadJobOptions() {
     const select = $("job-model");
@@ -189,12 +199,25 @@
       lastPlaceholder.textContent = "不指定尾帧";
       last.append(lastPlaceholder);
       (data.images || []).forEach(item => {
-        for (const target of [first, last]) {
+        for (const target of [first, last, $("job-person-image")]) {
           const option = document.createElement("option");
           option.value = item.id;
           option.textContent = item.name;
           target.append(option);
         }
+      });
+      const videoSelect = $("job-reference-video");
+      videoSelect.replaceChildren();
+      const videoPlaceholder = document.createElement("option");
+      videoPlaceholder.value = "";
+      videoPlaceholder.textContent = (data.videos || []).length ? "请选择参考视频" : "素材库中没有视频";
+      videoSelect.append(videoPlaceholder);
+      (data.videos || []).forEach(item => {
+        const option = document.createElement("option");
+        option.value = item.id;
+        option.dataset.duration = item.duration == null ? "" : String(item.duration);
+        option.textContent = item.name + (item.duration ? " · " + Number(item.duration).toFixed(1) + " 秒" : "");
+        videoSelect.append(option);
       });
       text($("job-status"), data.tela_state === "ready"
         ? (usable.length ? "引擎已就绪。可选择 T2V 或使用素材库图片做首尾帧图生视频。" : "模型库中没有可用的主模型。")
@@ -267,11 +290,14 @@
   });
   async function submitMobileJob() {
     const button = $("job-submit");
+    const mode = $("job-mode").value;
+    const clipStart = Number($("job-clip-start").value);
+    const clipEnd = Number($("job-clip-end").value);
     const payload = {
-      mode: $("job-mode").value,
+      mode,
       prompt: $("job-prompt").value,
       model_id: $("job-model").value,
-      seconds: Number($("job-seconds").value),
+      seconds: mode === "ref" ? clipEnd - clipStart : Number($("job-seconds").value),
       size: $("job-size").value,
       steps: Number($("job-steps").value),
       seed: $("job-seed").value.trim() === "" ? -1 : Number($("job-seed").value)
@@ -283,6 +309,12 @@
     if (payload.mode === "fl") {
       payload.first_frame_id = $("job-first-frame").value;
       if ($("job-last-frame").value) payload.last_frame_id = $("job-last-frame").value;
+    } else if (payload.mode === "ref") {
+      payload.reference_video_id = $("job-reference-video").value;
+      payload.clip_start = clipStart;
+      payload.clip_end = clipEnd;
+      payload.person_image_id = $("job-person-image").value;
+      payload.audio_mode = $("job-audio-mode").value;
     }
     button.disabled = true;
     text($("job-status"), "正在提交任务，正在检查模型和引擎状态…");
@@ -299,7 +331,8 @@
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.ok) throw new Error(result.error || ("HTTP " + response.status));
-      text($("job-status"), "已加入生成队列。任务编号：" + result.id + " · " + (result.mode === "fl" ? "首尾帧图生视频" : "文本转视频") + " · " + result.model + (result.lora ? " · LoRA " + result.lora : "") + " · " + result.frames + " 帧，目标 " + result.seconds + " 秒。");
+      const modeLabel = result.mode === "fl" ? "首尾帧图生视频" : result.mode === "ref" ? "参考视频生成" : "文本转视频";
+      text($("job-status"), "已加入生成队列。任务编号：" + result.id + " · " + modeLabel + " · " + result.model + (result.lora ? " · LoRA " + result.lora : "") + " · " + result.frames + " 帧，目标 " + result.seconds + " 秒。");
       await refresh();
     } catch (error) {
       text($("job-status"), "提交失败：" + (error.message || String(error)));
@@ -311,6 +344,16 @@
   $("job-mode").addEventListener("change", updateJobButton);
   $("job-model").addEventListener("change", updateJobButton);
   $("job-first-frame").addEventListener("change", updateJobButton);
+  $("job-reference-video").addEventListener("change", () => {
+    const duration = Number(($("job-reference-video").selectedOptions[0] || {}).dataset.duration);
+    if (Number.isFinite(duration) && duration > 0) {
+      $("job-clip-start").value = "0";
+      $("job-clip-end").value = String(Math.min(6, duration, 15));
+    }
+    updateJobButton();
+  });
+  $("job-clip-start").addEventListener("input", updateJobButton);
+  $("job-clip-end").addEventListener("input", updateJobButton);
   $("job-lora").addEventListener("change", () => {
     $("job-lora-strength").disabled = !$("job-lora").value;
   });
