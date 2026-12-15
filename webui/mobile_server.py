@@ -1460,35 +1460,45 @@ class MobileHandler(BaseHTTPRequestHandler):
                 inputs = self.upstream_json("inputs")
             except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
                 return self.send_json({"ok": False, "error": "无法读取素材库"}, 502)
+            input_items = [item for item in (inputs.get("items") or []) if isinstance(item, dict)]
+            asset_counts = {
+                "total": len(input_items),
+                "image": sum(1 for item in input_items if item.get("kind") == "image"),
+                "video": sum(1 for item in input_items if item.get("kind") == "video"),
+                "audio": sum(1 for item in input_items if item.get("kind") == "audio"),
+                "video_missing": sum(1 for item in input_items
+                                     if item.get("kind") == "video"
+                                     and item.get("path") and not Path(item["path"]).is_file()),
+            }
             loras = (config.get("loras") or []) + (config.get("loras_more") or [])
             images = [
                 {"id": ntpath.basename(str(item.get("path") or "")),
                  "name": item.get("name") or ntpath.basename(str(item.get("path") or ""))}
-                for item in (inputs.get("items") or [])
-                if isinstance(item, dict) and item.get("kind") == "image"
+                for item in input_items
+                if item.get("kind") == "image"
                 and item.get("path") and Path(item["path"]).is_file()
             ]
             videos = [
                 {"id": ntpath.basename(str(item.get("path") or "")),
                  "name": item.get("name") or ntpath.basename(str(item.get("path") or "")),
                  "duration": (item.get("meta") or {}).get("duration")}
-                for item in (inputs.get("items") or [])
-                if isinstance(item, dict) and item.get("kind") == "video"
+                for item in input_items
+                if item.get("kind") == "video"
                 and item.get("path") and Path(item["path"]).is_file()
             ]
             audios = [
                 {"id": ntpath.basename(str(item.get("path") or "")),
                  "name": item.get("name") or ntpath.basename(str(item.get("path") or ""))}
-                for item in (inputs.get("items") or [])
-                if isinstance(item, dict) and item.get("kind") == "audio"
+                for item in input_items
+                if item.get("kind") == "audio"
                 and item.get("path") and Path(item["path"]).is_file()
             ]
             control_assets = [
                 {"id": ntpath.basename(str(item.get("path") or "")),
                  "name": item.get("name") or ntpath.basename(str(item.get("path") or "")),
                  "kind": item.get("kind")}
-                for item in (inputs.get("items") or [])
-                if isinstance(item, dict) and item.get("kind") in ("image", "video")
+                for item in input_items
+                if item.get("kind") in ("image", "video")
                 and item.get("path") and Path(item["path"]).is_file()
             ]
             controlnets = [
@@ -1547,6 +1557,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                                              for item in loras
                                              if isinstance(item, dict) and item.get("file")],
                                    "images": images, "videos": videos, "audios": audios,
+                                   "asset_counts": asset_counts,
                                    "control_assets": control_assets, "controlnets": controlnets,
                                    "latent_upscalers": latent_upscalers, "upscalers": upscalers,
                                    "dials": dials, "refmods": refmods,
