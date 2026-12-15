@@ -45,7 +45,7 @@ This branch adds an independent mobile dashboard beside the existing desktop UI.
      -addext "extendedKeyUsage=serverAuth"
    ```
 
-   Keep `mobile.key` private and outside the repository. Run the launcher again and provide both PEM paths when prompted. Install/trust the matching certificate on the phone using Android's certificate settings; proceed only when the browser shows a valid secure connection without a certificate warning. If the phone does not trust the certificate, do not bypass the warning; remain on HTTP only inside WireGuard until a trusted certificate is available.
+   Keep `mobile.key` private and outside the repository. Run the launcher again and provide both PEM paths when prompted. Install/trust the matching certificate on the phone using Android's certificate settings; proceed only when the browser shows a valid secure connection without a certificate warning. If the client does not trust the certificate, do not bypass the warning; use HTTP only on a network you trust until a trusted certificate is available.
 
 Do not put the token in a URL, source file, screenshot, or chat. The token is held in browser `sessionStorage` for the current tab session. After successful authentication, the gateway also sets an HttpOnly, SameSite=Strict cookie for native video playback; disconnect clears that cookie. Closing the PowerShell process stops the gateway. The launcher does not create, remove, or modify Windows Firewall rules.
 
