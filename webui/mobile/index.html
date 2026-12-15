@@ -48,6 +48,17 @@
             <div><label for="job-clip-start">截取开始（秒）</label><input id="job-clip-start" type="number" min="0" step="0.1" value="0"></div>
             <div><label for="job-clip-end">截取结束（秒）</label><input id="job-clip-end" type="number" min="1" step="0.1" value="6"></div>
           </div>
+          <div class="job-grid video-meta-main">
+            <div>
+              <label for="job-reference-video-size">主参考视频读取大小</label>
+              <select id="job-reference-video-size"><option value="">原大小</option><option value="0.5mp">0.5 MP</option><option value="0.23mp">0.23 MP</option></select>
+            </div>
+            <div>
+              <label for="job-reference-video-windows">只用于窗口（可选）</label>
+              <input id="job-reference-video-windows" type="text" maxlength="80" placeholder="全部窗口，或 0-2、0,2">
+            </div>
+          </div>
+          <p class="muted-text">每段视频可单独降低读取大小，或指定参与哪些分窗口。窗口编号从 0 开始；填写窗口范围前，请先在高级参数中启用分窗口。</p>
           <label>人物参考图（可选，最多 12 张，顺序对应 Picture 1、Picture 2…）</label>
           <div id="job-person-images" class="asset-check-list"><p class="muted-text">读取素材库中…</p></div>
           <label>附加参考视频（可选，最多 3 段，对应 Video 2–4）</label>
