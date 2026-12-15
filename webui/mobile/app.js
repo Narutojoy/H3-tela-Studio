@@ -164,11 +164,22 @@
       start >= 0 && end - start >= 1 && end - start <= 15 &&
       (videoDuration === null || end <= videoDuration);
     const maskValid = mode !== "ref" || inpaintMode !== "mask" || !!$("job-mask-asset").value;
-    const inpaintValid = mode !== "ref" || inpaintMode === "" || (jobCapabilities.inpaint && maskValid);
+    const denoise = Number($("job-inpaint-denoise").value);
+    const grow = Number($("job-mask-grow").value);
+    const feather = Number($("job-mask-feather").value);
+    const inpaintParamsValid = Number.isFinite(denoise) && denoise >= 0.3 && denoise <= 1 &&
+      Number.isInteger(grow) && grow >= 0 && grow <= 256 &&
+      Number.isInteger(feather) && feather >= 0 && feather <= 256;
+    const inpaintValid = mode !== "ref" || inpaintMode === "" || (jobCapabilities.inpaint && maskValid && inpaintParamsValid);
     const controlSource = $("job-controlnet-source").value;
+    const controlStrength = Number($("job-controlnet-strength").value);
+    const controlStart = Number($("job-controlnet-start").value);
+    const controlEnd = Number($("job-controlnet-end").value);
     const controlValid = !controlEnabled || (jobCapabilities.controlnet && !!$("job-controlnet-model").value &&
       (controlSource === "edges" || !!$("job-controlnet-media").value) &&
-      Number($("job-controlnet-end").value) > Number($("job-controlnet-start").value));
+      Number.isFinite(controlStrength) && controlStrength >= 0 && controlStrength <= 2 &&
+      Number.isFinite(controlStart) && controlStart >= 0 && controlStart <= 1 &&
+      Number.isFinite(controlEnd) && controlEnd >= 0 && controlEnd <= 1 && controlEnd > controlStart);
     const windowFrames = Number($("job-window-frames").value);
     const targetSeconds = mode === "ref" ? end - start : Number($("job-seconds").value);
     const targetFrames = Number.isFinite(targetSeconds) && targetSeconds > 0
@@ -485,9 +496,11 @@
   }
   $("job-submit").addEventListener("click", submitMobileJob);
   $("job-mode").addEventListener("change", updateJobButton);
-  ["job-inpaint-mode", "job-mask-asset", "job-controlnet-enabled", "job-controlnet-model",
-   "job-controlnet-source", "job-controlnet-media", "job-controlnet-strength",
-   "job-controlnet-start", "job-controlnet-end"].forEach(id => {
+  ["job-inpaint-mode", "job-mask-asset", "job-inpaint-denoise", "job-mask-grow",
+   "job-mask-feather", "job-mask-invert", "job-facefix", "job-controlnet-enabled",
+   "job-controlnet-model", "job-controlnet-source", "job-controlnet-media",
+   "job-controlnet-strength", "job-controlnet-start", "job-controlnet-end",
+   "job-seconds", "job-window-frames"].forEach(id => {
     $(id).addEventListener("change", updateJobButton);
     $(id).addEventListener("input", updateJobButton);
   });
