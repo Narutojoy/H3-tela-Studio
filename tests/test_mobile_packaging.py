@@ -40,6 +40,9 @@ class MobilePackagingTests(unittest.TestCase):
             self.assertTrue((destination / "mobile" / "index.html").is_file())
             self.assertTrue((destination / "mobile" / "app.js").is_file())
             self.assertTrue((destination / "mobile" / "style.css").is_file())
+            self.assertTrue((destination / "mobile" / "manifest.webmanifest").is_file())
+            self.assertTrue((destination / "mobile" / "sw.js").is_file())
+            self.assertTrue((destination / "mobile" / "icon.svg").is_file())
 
     def test_mobile_allowlist_does_not_open_arbitrary_webui_files(self):
         self.assertFalse(build_update.allowed("webui/private.env"))
