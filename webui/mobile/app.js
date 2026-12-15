@@ -147,7 +147,7 @@
     const selectedVideo = ($("job-reference-video").selectedOptions[0] || {}).dataset.duration;
     const videoDuration = selectedVideo ? Number(selectedVideo) : null;
     const selectedModel = $("job-model").selectedOptions[0];
-    const modelName = selectedModel ? selectedModel.dataset.name || selectedModel.textContent : "";
+    const modelName = selectedModel ? (selectedModel.dataset.name || "") + " " + selectedModel.value : "";
     const modelCompatible = mode === "ref" ? /ref2va/i.test(modelName) : /fl2va/i.test(modelName);
     const clipValid = Number.isFinite(start) && Number.isFinite(end) &&
       start >= 0 && end - start >= 1 && end - start <= 15 &&
