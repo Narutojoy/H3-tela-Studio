@@ -3,6 +3,7 @@
   const tokenKey = "h3tela-mobile-session-token";
   let token = sessionStorage.getItem(tokenKey) || "";
   let timer = null;
+  let jobEngineReady = false;
 
   function text(el, value) { el.textContent = value == null || value === "" ? "—" : String(value); }
   function metricLine(obj) {
@@ -126,11 +127,18 @@
     if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
     return data;
   }
+  function updateJobButton() {
+    const mode = $("job-mode").value;
+    $("job-frame-assets").hidden = mode !== "fl";
+    $("job-submit").disabled = !jobEngineReady || !$("job-model").value ||
+      (mode === "fl" && !$("job-first-frame").value);
+  }
   async function loadJobOptions() {
     const select = $("job-model");
     const button = $("job-submit");
     try {
       const data = await api("/m/api/options");
+      jobEngineReady = data.tela_state === "ready";
       select.replaceChildren();
       const usable = (data.checkpoints || []).filter(item => !item.bad);
       usable.forEach(item => {
@@ -145,12 +153,32 @@
         option.textContent = "没有可用的 H3 主模型";
         select.append(option);
       }
-      button.disabled = !usable.length;
+      const first = $("job-first-frame");
+      const last = $("job-last-frame");
+      first.replaceChildren();
+      last.replaceChildren();
+      const firstPlaceholder = document.createElement("option");
+      firstPlaceholder.value = "";
+      firstPlaceholder.textContent = (data.images || []).length ? "请选择首帧图片" : "素材库中没有图片";
+      first.append(firstPlaceholder);
+      const lastPlaceholder = document.createElement("option");
+      lastPlaceholder.value = "";
+      lastPlaceholder.textContent = "不指定尾帧";
+      last.append(lastPlaceholder);
+      (data.images || []).forEach(item => {
+        for (const target of [first, last]) {
+          const option = document.createElement("option");
+          option.value = item.id;
+          option.textContent = item.name;
+          target.append(option);
+        }
+      });
       text($("job-status"), data.tela_state === "ready"
-        ? (usable.length ? "引擎已就绪，可以提交文本转视频任务。" : "模型库中没有可用的主模型。")
+        ? (usable.length ? "引擎已就绪。可选择 T2V 或使用素材库图片做首尾帧图生视频。" : "模型库中没有可用的主模型。")
         : "Tela 当前状态：" + (data.tela_state || "未知") + "。请先在电脑端启动并等待引擎就绪。");
-      if (data.tela_state !== "ready") button.disabled = true;
+      updateJobButton();
     } catch (error) {
+      jobEngineReady = false;
       button.disabled = true;
       text($("job-status"), "读取模型列表失败：" + (error.message || String(error)));
     }
@@ -159,9 +187,8 @@
     try {
       const data = await api("/m/api/overview");
       render(data);
-      const button = $("job-submit");
-      if (data.tela && data.tela.state !== "ready") button.disabled = true;
-      else if ($("job-model").value) button.disabled = false;
+      jobEngineReady = !!(data.tela && data.tela.state === "ready");
+      updateJobButton();
     } catch (error) {
       $("page-error").textContent = error.message || String(error);
       setConnection("offline", "连接中断");
@@ -198,6 +225,10 @@
       steps: Number($("job-steps").value),
       seed: $("job-seed").value.trim() === "" ? -1 : Number($("job-seed").value)
     };
+    if (payload.mode === "fl") {
+      payload.first_frame_id = $("job-first-frame").value;
+      if ($("job-last-frame").value) payload.last_frame_id = $("job-last-frame").value;
+    }
     button.disabled = true;
     text($("job-status"), "正在提交任务，正在检查模型和引擎状态…");
     try {
@@ -213,19 +244,18 @@
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.ok) throw new Error(result.error || ("HTTP " + response.status));
-      text($("job-status"), "已加入生成队列。任务编号：" + result.id + " · " + result.model + " · " + result.frames + " 帧，目标 " + result.seconds + " 秒。");
+      text($("job-status"), "已加入生成队列。任务编号：" + result.id + " · " + (result.mode === "fl" ? "首尾帧图生视频" : "文本转视频") + " · " + result.model + " · " + result.frames + " 帧，目标 " + result.seconds + " 秒。");
       await refresh();
     } catch (error) {
       text($("job-status"), "提交失败：" + (error.message || String(error)));
     } finally {
-      button.disabled = false;
-      if (!$("job-model").value) button.disabled = true;
+      updateJobButton();
     }
   }
   $("job-submit").addEventListener("click", submitMobileJob);
-  $("job-model").addEventListener("change", () => {
-    $("job-submit").disabled = !$("job-model").value;
-  });
+  $("job-mode").addEventListener("change", updateJobButton);
+  $("job-model").addEventListener("change", updateJobButton);
+  $("job-first-frame").addEventListener("change", updateJobButton);
   function uploadFile(file) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
