@@ -12,6 +12,80 @@ import mobile_server
 
 
 class MobileGatewayTests(unittest.TestCase):
+    def test_mobile_history_star_proxies_only_existing_history_id(self):
+        from unittest.mock import patch
+
+        history_id = "0123456789abcdef0123456789abcdef"
+        body = json.dumps({"id": history_id, "star": True}).encode()
+
+        class FakeResponse:
+            status = 200
+            def read(self, _limit):
+                return b'{"ok":true}'
+
+        captured = {}
+        class FakeConnection:
+            def __init__(self, host, port, timeout=15):
+                captured["host"], captured["port"] = host, port
+            def request(self, method, path, body, headers):
+                captured.update(method=method, path=path, payload=json.loads(body.decode()))
+            def getresponse(self):
+                return FakeResponse()
+            def close(self):
+                pass
+
+        handler = types.SimpleNamespace(
+            headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+            rfile=io.BytesIO(body),
+            server=types.SimpleNamespace(upstream="http://127.0.0.1:8770"),
+            upstream_json=lambda key: {"items": [{"id": history_id}]},
+            send_json=lambda value, status=200, extra_headers=(): (status, value),
+        )
+        with patch.object(mobile_server.http.client, "HTTPConnection", FakeConnection):
+            status, result = mobile_server.MobileHandler.mobile_history_action(handler, "star")
+        self.assertEqual(status, 200)
+        self.assertTrue(result["ok"])
+        self.assertEqual(captured["path"], "/api/history/star")
+        self.assertEqual(captured["payload"], {"id": history_id, "star": True})
+
+    def test_mobile_history_delete_never_requests_output_file_deletion(self):
+        from unittest.mock import patch
+
+        history_id = "0123456789abcdef0123456789abcdef"
+        body = json.dumps({"id": history_id}).encode()
+
+        class FakeResponse:
+            status = 200
+            def read(self, _limit):
+                return b'{"ok":true}'
+
+        captured = {}
+        class FakeConnection:
+            def __init__(self, host, port, timeout=15):
+                pass
+            def request(self, method, path, body, headers):
+                captured.update(method=method, path=path, payload=json.loads(body.decode()))
+            def getresponse(self):
+                return FakeResponse()
+            def close(self):
+                pass
+
+        handler = types.SimpleNamespace(
+            headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+            rfile=io.BytesIO(body),
+            server=types.SimpleNamespace(upstream="http://127.0.0.1:8770"),
+            upstream_json=lambda key: {"items": [{"id": history_id, "out": "C:/private/video.mp4"}]},
+            send_json=lambda value, status=200, extra_headers=(): (status, value),
+        )
+        with patch.object(mobile_server.http.client, "HTTPConnection", FakeConnection):
+            status, result = mobile_server.MobileHandler.mobile_history_action(handler, "delete")
+        self.assertEqual(status, 200)
+        self.assertTrue(result["ok"])
+        self.assertEqual(captured["path"], "/api/history/delete")
+        self.assertEqual(captured["payload"], {"id": history_id})
+        self.assertNotIn("file", captured["payload"])
+
+
     def test_primitive_map_drops_nested_values(self):
         result = mobile_server.primitive_map({
             "cpu": 23.5,
