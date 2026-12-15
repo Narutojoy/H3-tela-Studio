@@ -50,6 +50,9 @@
           <select id="job-last-frame"><option value="">不指定尾帧</option></select>
         </div>
         <div id="job-ref-assets" hidden>
+          <label for="job-ref-preset">参考视频预设</label>
+          <select id="job-ref-preset"><option value="default">标准参考视频</option><option value="remake">Viggle Remake（6 步 / CFG 1）</option></select>
+          <p class="muted-text">Remake 会自动将参考视频排在人物图之前，并使用桌面端同款 Sigma 和参数。需要主参考视频，以及至少一张人物图或一个 RefMod。</p>
           <label for="job-reference-video">参考视频（必选）</label>
           <select id="job-reference-video"><option value="">读取素材库中…</option></select>
           <div class="job-grid">
