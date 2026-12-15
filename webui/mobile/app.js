@@ -126,10 +126,42 @@
     if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
     return data;
   }
+  async function loadJobOptions() {
+    const select = $("job-model");
+    const button = $("job-submit");
+    try {
+      const data = await api("/m/api/options");
+      select.replaceChildren();
+      const usable = (data.checkpoints || []).filter(item => !item.bad);
+      usable.forEach(item => {
+        const option = document.createElement("option");
+        option.value = item.id;
+        option.textContent = item.name + (item.rel && item.rel !== item.name ? " · " + item.rel : "");
+        select.append(option);
+      });
+      if (!usable.length) {
+        const option = document.createElement("option");
+        option.value = "";
+        option.textContent = "没有可用的 H3 主模型";
+        select.append(option);
+      }
+      button.disabled = !usable.length;
+      text($("job-status"), data.tela_state === "ready"
+        ? (usable.length ? "引擎已就绪，可以提交文本转视频任务。" : "模型库中没有可用的主模型。")
+        : "Tela 当前状态：" + (data.tela_state || "未知") + "。请先在电脑端启动并等待引擎就绪。");
+      if (data.tela_state !== "ready") button.disabled = true;
+    } catch (error) {
+      button.disabled = true;
+      text($("job-status"), "读取模型列表失败：" + (error.message || String(error)));
+    }
+  }
   async function refresh() {
     try {
       const data = await api("/m/api/overview");
       render(data);
+      const button = $("job-submit");
+      if (data.tela && data.tela.state !== "ready") button.disabled = true;
+      else if ($("job-model").value) button.disabled = false;
     } catch (error) {
       $("page-error").textContent = error.message || String(error);
       setConnection("offline", "连接中断");
@@ -153,8 +185,47 @@
     $("dashboard").hidden = false;
     setConnection("online", "已连接");
     await refresh();
+    await loadJobOptions();
     startPolling();
   }
+  async function submitMobileJob() {
+    const button = $("job-submit");
+    const payload = {
+      prompt: $("job-prompt").value,
+      model_id: $("job-model").value,
+      seconds: Number($("job-seconds").value),
+      size: $("job-size").value,
+      steps: Number($("job-steps").value),
+      seed: $("job-seed").value.trim() === "" ? -1 : Number($("job-seed").value)
+    };
+    button.disabled = true;
+    text($("job-status"), "正在提交任务，正在检查模型和引擎状态…");
+    try {
+      const response = await fetch("/m/api/jobs", {
+        method: "POST",
+        headers: {
+          "Authorization": "Bearer " + token,
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        body: JSON.stringify(payload),
+        cache: "no-store"
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) throw new Error(result.error || ("HTTP " + response.status));
+      text($("job-status"), "已加入生成队列。任务编号：" + result.id + " · " + result.model + " · " + result.frames + " 帧，目标 " + result.seconds + " 秒。");
+      await refresh();
+    } catch (error) {
+      text($("job-status"), "提交失败：" + (error.message || String(error)));
+    } finally {
+      button.disabled = false;
+      if (!$("job-model").value) button.disabled = true;
+    }
+  }
+  $("job-submit").addEventListener("click", submitMobileJob);
+  $("job-model").addEventListener("change", () => {
+    $("job-submit").disabled = !$("job-model").value;
+  });
   function uploadFile(file) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -213,7 +284,10 @@
   $("token").addEventListener("keydown", event => {
     if (event.key === "Enter") $("connect").click();
   });
-  $("refresh").addEventListener("click", refresh);
+  $("refresh").addEventListener("click", async () => {
+    await refresh();
+    await loadJobOptions();
+  });
   $("disconnect").addEventListener("click", () => {
     if (token) fetch("/m/api/logout", {
       headers: { "Authorization": "Bearer " + token },
