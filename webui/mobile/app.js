@@ -3,6 +3,7 @@
   const tokenKey = "h3tela-mobile-session-token";
   let token = sessionStorage.getItem(tokenKey) || "";
   let timer = null;
+  let deferredInstallPrompt = null;
   let historyLimit = 8;
   let historyFilter = "all";
   let jobEngineReady = false;
@@ -1139,6 +1140,25 @@
     $("token").value = "";
     $("page-error").textContent = "";
     setConnection("muted", "未连接");
+  });
+  if ("serviceWorker" in navigator && window.isSecureContext) {
+    navigator.serviceWorker.register("/mobile/sw.js", { scope: "/mobile/" }).catch(() => {});
+  }
+  window.addEventListener("beforeinstallprompt", event => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    $("install-app").hidden = false;
+  });
+  $("install-app").addEventListener("click", async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice.catch(() => null);
+    deferredInstallPrompt = null;
+    $("install-app").hidden = true;
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    $("install-app").hidden = true;
   });
   if (token) {
     connect(token).catch(() => {
