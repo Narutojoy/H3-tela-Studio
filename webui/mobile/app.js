@@ -1874,6 +1874,26 @@
   };
   $("job-video-frame-back").addEventListener("click", () => nudgePreviewFrame(-1));
   $("job-video-frame-forward").addEventListener("click", () => nudgePreviewFrame(1));
+  $("job-video-mark-start").addEventListener("click", () => {
+    const current = Number(previewVideo.currentTime) || 0;
+    const end = Number($("job-clip-end").value) || 0;
+    if (current >= end - 1) {
+      text($("job-video-trim-note"), "开始点必须至少比结束点早 1 秒。");
+      return;
+    }
+    $("job-clip-start").value = current.toFixed(3);
+    updateJobButton();
+  });
+  $("job-video-mark-end").addEventListener("click", () => {
+    const current = Number(previewVideo.currentTime) || 0;
+    const start = Number($("job-clip-start").value) || 0;
+    if (current <= start + 1) {
+      text($("job-video-trim-note"), "结束点必须至少比开始点晚 1 秒。");
+      return;
+    }
+    $("job-clip-end").value = current.toFixed(3);
+    updateJobButton();
+  });
   const previewStage = $("job-video-preview-stage");
   $("job-video-preview-expand").addEventListener("click", () => {
     previewStage.classList.add("expanded");
