@@ -959,6 +959,55 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertEqual(status, 400)
             self.assertIn("不支持参考图片尺寸", rejected["error"])
 
+    def test_mobile_history_reuse_returns_only_allowlisted_basic_parameters(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            checkpoint = Path(folder) / "fl2va_pruned_int8.safetensors"
+            checkpoint.write_bytes(b"model")
+            history_item = {
+                "id": "history123", "tab": "t2v", "status": "done",
+                "request": {"prompt": "a cinematic scene", "size": "640x1152",
+                            "frames": 141, "steps": 8, "seed": 123},
+                "profile": {"checkpoint": str(checkpoint),
+                            "loras": [{"file": "h3/style.safetensors", "strength": 0.75}]},
+                "cut": 5.9, "out": "C:\\private\\secret.mp4",
+                "extras": {"private_path": "C:\\private\\model.safetensors"},
+            }
+            payloads = {
+                "history": {"items": [history_item]},
+                "config": {
+                    "checkpoints": [{"path": str(checkpoint), "rel": "H3/fl2va_pruned_int8.safetensors",
+                                     "bad": False}],
+                    "loras": [{"file": "h3/style.safetensors"}], "loras_more": [],
+                },
+            }
+            handler = object.__new__(mobile_server.MobileHandler)
+            handler.upstream_json = lambda key: payloads[key]
+            handler.send_json = lambda value, status=200, extra_headers=(): (status, value)
+            status, result = handler.mobile_history_reuse("history123")
+            self.assertEqual(status, 200)
+            self.assertEqual(result["reuse"]["mode"], "t2v")
+            self.assertEqual(result["reuse"]["model_id"], "H3/fl2va_pruned_int8.safetensors")
+            self.assertEqual(result["reuse"]["loras"], [{"id": "h3/style.safetensors", "strength": 0.75}])
+            self.assertEqual(result["reuse"]["seed"], 123)
+            self.assertNotIn("out", result["reuse"])
+            self.assertNotIn("extras", result["reuse"])
+            self.assertNotIn("private_path", json.dumps(result))
+
+    def test_mobile_history_reuse_rejects_missing_model_and_unsupported_record(self):
+        handler = object.__new__(mobile_server.MobileHandler)
+        handler.upstream_json = lambda key: {
+            "history": {"items": [{"id": "history123", "tab": "img", "status": "done",
+                                   "request": {"prompt": "test"}}]},
+            "config": {"checkpoints": []},
+        }[key]
+        handler.send_json = lambda value, status=200, extra_headers=(): (status, value)
+        status, result = handler.mobile_history_reuse("history123")
+        self.assertEqual(status, 409)
+        self.assertIn("不是可复用", result["error"])
+        status, result = handler.mobile_history_reuse("missing")
+        self.assertEqual(status, 404)
+
     def test_upload_signature_checks_extension_and_content(self):
         self.assertTrue(mobile_server.valid_upload_signature(".png", b"\x89PNG\r\n\x1a\nrest"))
         self.assertTrue(mobile_server.valid_upload_signature(".mp4", b"0000ftypisom"))
