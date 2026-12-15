@@ -83,7 +83,7 @@ UPSTREAM_PATHS = {
 }
 
 
-def mobile_checkpoint_matches_mode(mode, model):
+def mobile_checkpoint_matches_mode(mode, model, remake=False):
     """Mirror the desktop tab's checkpoint-family restrictions."""
     if not isinstance(model, dict):
         return False
@@ -93,7 +93,8 @@ def mobile_checkpoint_matches_mode(mode, model):
     if mode in ("t2v", "fl"):
         return bool(re.search(r"fl2va_pruned_int8", identity, re.I))
     if mode == "ref":
-        return bool(re.search(r"ref2va_pruned_int8", identity, re.I))
+        return bool(re.search(r"ref2va_pruned_int8", identity, re.I)
+                    or (remake and re.search(r"viggle.*remake|remake", identity, re.I)))
     return False
 
 def mobile_job_is_active(status, job_id):
@@ -358,7 +359,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "video_options", "audio_reference_ids", "audio_mode", "audio_window", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "dials", "refmods", "sampler", "cfg", "prompt_neg", "window_frames", "reference_image_size", "person_prompt_only_ids", "looks", "autofix", "blur", "shift_video", "shift_audio"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "video_options", "audio_reference_ids", "audio_mode", "audio_window", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "dials", "refmods", "sampler", "cfg", "prompt_neg", "window_frames", "reference_image_size", "person_prompt_only_ids", "looks", "autofix", "blur", "shift_video", "shift_audio", "preset"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
@@ -367,6 +368,10 @@ class MobileHandler(BaseHTTPRequestHandler):
         mode = body.get("mode", "t2v")
         if mode not in ("t2v", "fl", "ref"):
             return self.send_json({"ok": False, "error": "不支持的生成模式"}, 400)
+        preset = body.get("preset", "default")
+        if preset not in ("default", "remake") or (preset == "remake" and mode != "ref"):
+            return self.send_json({"ok": False, "error": "生成预设无效；Viggle Remake 只适用于参考视频模式"}, 400)
+        remake_preset = preset == "remake"
         expand_prompt = body.get("expand_prompt", True)
         if not isinstance(expand_prompt, bool):
             return self.send_json({"ok": False, "error": "自动扩写开关必须是布尔值"}, 400)
@@ -437,7 +442,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                       if isinstance(x, dict) and x.get("rel") == model_id), None)
         if not model or model.get("bad") or not model.get("path") or not Path(model["path"]).is_file():
             return self.send_json({"ok": False, "error": "所选主模型不存在或无法读取，请刷新模型列表"}, 400)
-        if not mobile_checkpoint_matches_mode(mode, model):
+        if not mobile_checkpoint_matches_mode(mode, model, remake=remake_preset):
             required = "ref2va_pruned_int8" if mode == "ref" else "fl2va_pruned_int8"
             mode_label = "参考视频" if mode == "ref" else ("首尾帧" if mode == "fl" else "文生视频")
             return self.send_json({"ok": False, "error": f"{mode_label}模式需要 {required} 系列主模型，请在模型列表中选择对应模型"}, 400)
@@ -682,16 +687,25 @@ class MobileHandler(BaseHTTPRequestHandler):
             if (image_size == "max" or prompt_only_ids) and not (tela_caps.get("caps") or {}).get("refsz"):
                 return self.send_json({"ok": False, "error": "当前 Tela 引擎版本不支持参考图片尺寸和仅提示选项"}, 400)
 
-            # Desktop request.refs ordering is Picture 1..n, Video 1..4, Audio 1..3.
+            # Desktop ordering is Picture, Video, Audio normally. Viggle Remake
+            # stably moves all videos ahead of pictures: the guide is its canvas.
+            person_refs = []
             for asset_id, path in zip(person_ids, person_paths):
                 suffix = ":max" if image_size == "max" else ""
-                if asset_id in prompt_only_ids:
+                # The desktop composer deliberately omits :prompt for Remake.
+                if asset_id in prompt_only_ids and not remake_preset:
                     suffix += ":prompt"
-                request_data["refs"].append(path + suffix)
-            request_data["refs"].append(video_path + video_suffixes.get(video_id, ""))
-            request_data["refs"].extend(
+                person_refs.append(path + suffix)
+            video_refs = [video_path + video_suffixes.get(video_id, "")]
+            video_refs.extend(
                 path + video_suffixes.get(asset_id, "")
                 for asset_id, path in zip(additional_video_ids, additional_video_paths))
+            if remake_preset:
+                request_data["refs"].extend(video_refs)
+                request_data["refs"].extend(person_refs)
+            else:
+                request_data["refs"].extend(person_refs)
+                request_data["refs"].extend(video_refs)
             request_data["refs"].extend(audio_paths)
             if len(audio_paths) > 1 and audio_mode == "forced":
                 audio_mode = "generate"
@@ -760,6 +774,12 @@ class MobileHandler(BaseHTTPRequestHandler):
                     return self.send_json({"ok": False, "error": "RefMod 不存在、重复，或强度 / 重复次数无效（重复次数为 1 到 4）"}, 400)
                 seen_refmods.add(name)
                 mobile_refmods.append({"name": name, "strength": round(float(strength), 3), "copies": copies})
+
+        if remake_preset:
+            if not (person_paths or mobile_refmods):
+                return self.send_json({"ok": False, "error": "Viggle Remake 至少需要一张人物参考图或一个 RefMod"}, 400)
+            if inpaint_spec is not None or latent_spec is not None:
+                return self.send_json({"ok": False, "error": "Viggle Remake 不能与局部重绘或 latent 二采同时使用"}, 400)
 
         if audio_window_spec is not None:
             caps = (status.get("tela") or {}).get("caps") or {}
@@ -986,6 +1006,19 @@ class MobileHandler(BaseHTTPRequestHandler):
         # rule only after that mode-specific frame calculation is complete.
         if request_data.get("window_frames") and request_data.get("frames", 0) > request_data["window_frames"]:
             request_data["cfg"] = 1
+        if remake_preset:
+            # Match desktop Viggle Remake: Euler, six-step KREMAKE sigma,
+            # CFG 1 and the two required Tela options.
+            request_data["sampler"] = "euler"
+            request_data["steps"] = 6
+            request_data["cfg"] = 1
+            options = [str(option) for option in request_data.get("options") or []
+                       if not str(option).startswith(("knots=", "remake=", "keyframe-until="))]
+            options.extend([
+                "knots=1.0,0.990476,0.965243,0.923077,0.8,0.631579,0.0",
+                "remake=on", "keyframe-until=0.9",
+            ])
+            request_data["options"] = options
 
         payload = {
             "tab": "ref" if mode == "ref" else ("fl" if mode == "fl" else "t2v"),
