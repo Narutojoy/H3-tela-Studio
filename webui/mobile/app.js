@@ -709,11 +709,34 @@
       return jobCapabilities.refmods && Number.isFinite(strength) && strength >= 0 && strength <= 1 &&
         Number.isInteger(copies) && copies >= 1 && copies <= 4;
     });
-    $("job-submit").disabled = !jobEngineReady || !$("job-model").value || !modelCompatible ||
-      (mode === "fl" && !$("job-first-frame").value) ||
-      (mode === "ref" && (!$("job-reference-video").value || !clipValid)) ||
-      !inpaintValid || !controlValid || !sigmaValid || featureConflict || controlWindowConflict || !latentValid || !pixelValid || !dialStrengthsValid || !audioWindowValid || !refmodSettingsValid || !videoWindowValid || !remakeAssetsValid;
-    if (mode === "ref" && !modelCompatible) {
+    // Keep the disabled state and the visible explanation derived from one
+    // authoritative list. This prevents stale status text from masking the
+    // actual reason the Run button is disabled.
+    const jobBlockers = [];
+    if (!jobEngineReady) jobBlockers.push("Tela 引擎尚未就绪");
+    if (!$("job-model").value) jobBlockers.push("尚未选择主模型");
+    if (!modelCompatible) jobBlockers.push(mode === "ref"
+      ? (remakeMode ? "Viggle Remake 需要 ref2va 或 Remake 主模型" : "参考视频模式需要 ref2va 主模型")
+      : "当前主模型与图生视频模式不兼容");
+    if (mode === "fl" && !$("job-first-frame").value) jobBlockers.push("请选择首帧图片");
+    if (mode === "ref" && !$("job-reference-video").value) jobBlockers.push("请选择参考视频");
+    if (mode === "ref" && !clipValid) jobBlockers.push("参考视频截取区间无效");
+    if (!inpaintValid) jobBlockers.push("局部重绘参数或所需素材无效");
+    if (!controlValid) jobBlockers.push("ControlNet 模型、素材或强度参数无效");
+    if (!sigmaValid) jobBlockers.push("SigmaShift 参数无效或当前内核不支持");
+    if (featureConflict) jobBlockers.push("局部重绘与 ControlNet 不能同时启用");
+    if (controlWindowConflict) jobBlockers.push("ControlNet 与当前长视频窗口长度冲突");
+    if (!latentValid) jobBlockers.push("Latent 二采：" + latentInvalidReason);
+    if (!pixelValid) jobBlockers.push("像素超分模型或参数无效");
+    if (!dialStrengthsValid) jobBlockers.push("Dial 数量、强度或内核支持条件不满足");
+    if (!audioWindowValid) jobBlockers.push("原片声音锁定区间与当前功能组合冲突");
+    if (!refmodSettingsValid) jobBlockers.push("RefMod 数量或参数无效");
+    if (!videoWindowValid) jobBlockers.push("长视频分窗口编号无效");
+    if (!remakeAssetsValid) jobBlockers.push("Viggle Remake 至少需要一张人物参考图或一个 RefMod");
+    $("job-submit").disabled = jobBlockers.length > 0;
+    if (jobBlockers.length) {
+      text($("job-status"), "暂不能运行：" + jobBlockers.join("；") + "。");
+    } else if (mode === "ref" && !modelCompatible) {
       text($("job-status"), remakeMode
         ? "Viggle Remake 需要 ref2va 或 Viggle Remake 系列主模型。"
         : "参考视频模式需要 ref2va 系列主模型，请先在主模型列表中选择对应模型。");
@@ -745,6 +768,8 @@
       text($("job-status"), "RefMod 最多选择 8 个；每个强度需在 0 到 1 之间，重复次数需在 1 到 4 之间。");
     } else if (mode === "ref" && !videoWindowValid) {
       text($("job-status"), "参考视频的窗口范围格式无效或超出本次任务范围；请启用分窗口并检查从 0 开始的窗口编号。");
+    } else {
+      text($("job-status"), "");
     }
   }
   async function loadJobOptions() {
