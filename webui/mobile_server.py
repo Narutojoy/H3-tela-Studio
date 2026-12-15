@@ -1628,7 +1628,7 @@ class MobileHandler(BaseHTTPRequestHandler):
         connection = http.client.HTTPConnection("127.0.0.1", upstream.port, timeout=20)
         try:
             payload = json.dumps({"path": matches[0]["path"]}, ensure_ascii=False).encode("utf-8")
-            connection.request("POST", "/api/inputs/delete", body=payload,
+            connection.request("POST", "/api/inputs/clear", body=json.dumps({"paths": [asset_id]}).encode("utf-8"),
                                headers={"Content-Type": "application/json",
                                         "Content-Length": str(len(payload))})
             response = connection.getresponse()
