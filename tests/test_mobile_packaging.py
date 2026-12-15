@@ -66,6 +66,18 @@ class MobilePackagingTests(unittest.TestCase):
         self.assertNotIn("以管理员身份", readme)
         self.assertNotIn("PEM 证书", readme)
 
+    def test_mobile_generation_ui_has_mode_cards_and_diagnostic_hints(self):
+        html = (ROOT / "webui" / "mobile" / "index.html").read_text(encoding="utf-8")
+        app = (ROOT / "webui" / "mobile" / "app.js").read_text(encoding="utf-8")
+        gateway = (ROOT / "webui" / "mobile_server.py").read_text(encoding="utf-8")
+        self.assertIn('data-mode="ref"', html)
+        self.assertIn('id="job-video-status"', html)
+        self.assertIn('id="job-latent-status"', html)
+        self.assertIn('asset_counts', gateway)
+        self.assertIn('video_missing', gateway)
+        self.assertIn('已找到 ', app)
+        self.assertIn('latent-upscaler', app)
+
     def test_mobile_allowlist_does_not_open_arbitrary_webui_files(self):
         self.assertFalse(build_update.allowed("webui/private.env"))
         self.assertFalse(build_update.allowed("webui/mobile/secret.log"))
