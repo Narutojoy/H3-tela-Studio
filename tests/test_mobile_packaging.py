@@ -116,7 +116,7 @@ class MobilePackagingTests(unittest.TestCase):
         self.assertIn('latent_upscalers', gateway)
         self.assertIn('dials', gateway)
         self.assertIn('loras_more', gateway)
-        self.assertIn('job-reference-video-count', html)
+        self.assertIn('job-reference-video-count', ux)
         self.assertNotIn('参考视频（必选）</label>', html)
         self.assertIn('参考视频素材（必选）', ux)
         self.assertIn('videoSelect.addEventListener("change",update)', ux)
