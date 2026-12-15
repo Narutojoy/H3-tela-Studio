@@ -95,6 +95,7 @@ def copy_tree(src: Path, dst: Path, skip=()):
 
 def copy_mobile_assets(webui_src: Path, webui_dest: Path):
     """把独立移动页面和启动脚本带入完整 Windows 发布目录。"""
+    webui_dest.mkdir(parents=True, exist_ok=True)
     launcher = webui_src / "start_mobile_studio.ps1"
     if not launcher.is_file():
         raise FileNotFoundError(f"缺少移动端启动脚本：{launcher}")
