@@ -195,8 +195,14 @@
       $("job-lora-strength").disabled = !loraSelect.value;
       const first = $("job-first-frame");
       const last = $("job-last-frame");
+      const person = $("job-person-image");
       first.replaceChildren();
       last.replaceChildren();
+      person.replaceChildren();
+      const personPlaceholder = document.createElement("option");
+      personPlaceholder.value = "";
+      personPlaceholder.textContent = "不指定人物图";
+      person.append(personPlaceholder);
       const firstPlaceholder = document.createElement("option");
       firstPlaceholder.value = "";
       firstPlaceholder.textContent = (data.images || []).length ? "请选择首帧图片" : "素材库中没有图片";
