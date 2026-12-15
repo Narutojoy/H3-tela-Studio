@@ -162,12 +162,19 @@
     $("page-error").textContent = "";
     setConnection("online", "已连接");
   }
-  async function api(path) {
-    const response = await fetch(path, {
-      method: "GET",
-      headers: { "Authorization": "Bearer " + token, "Accept": "application/json" },
+  async function api(path, payload) {
+    const isPost = payload !== undefined;
+    const headers = { "Authorization": "Bearer " + token, "Accept": "application/json" };
+    const options = {
+      method: isPost ? "POST" : "GET",
+      headers,
       cache: "no-store"
-    });
+    };
+    if (isPost) {
+      headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(payload);
+    }
+    const response = await fetch(path, options);
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
     return data;
