@@ -5,6 +5,17 @@ $webuiDir = $PSScriptRoot
 $programDir = Split-Path -Parent $webuiDir
 $python = Join-Path $programDir "python\python.exe"
 $gateway = Join-Path $webuiDir "mobile_server.py"
+$upstreamPort = 8770
+$settingsFile = Join-Path $webuiDir "data\settings.json"
+if (Test-Path -LiteralPath $settingsFile -PathType Leaf) {
+    try {
+        $settings = Get-Content -LiteralPath $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $configuredPort = [int]$settings.webui_port
+        if ($configuredPort -ge 1 -and $configuredPort -le 65535) { $upstreamPort = $configuredPort }
+    } catch {
+        Write-Host "无法读取 settings.json 的 webui_port，继续使用默认端口 8770。" -ForegroundColor Yellow
+    }
+}
 if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
     Write-Host "找不到小肥猴自带 Python：" -ForegroundColor Red
     Write-Host $python
@@ -16,11 +27,11 @@ if (-not (Test-Path -LiteralPath $gateway -PathType Leaf)) {
     exit 1
 }
 try {
-    $health = Invoke-WebRequest -Uri "http://127.0.0.1:8770/api/status" -UseBasicParsing -TimeoutSec 4
+    $health = Invoke-WebRequest -Uri ("http://127.0.0.1:{0}/api/status" -f $upstreamPort) -UseBasicParsing -TimeoutSec 4
     $status = $health.Content | ConvertFrom-Json
     if ($health.StatusCode -ne 200 -or -not $status.ok) { throw "后台状态接口未返回 ok" }
 } catch {
-    Write-Host "无法连接 http://127.0.0.1:8770/api/status。" -ForegroundColor Red
+    Write-Host ("无法连接 http://127.0.0.1:{0}/api/status。" -f $upstreamPort) -ForegroundColor Red
     Write-Host "请先正常启动小肥猴 H3-tela Studio，再运行本脚本。"
     Write-Host $_.Exception.Message
     exit 1
@@ -69,7 +80,7 @@ Write-Host ("http://{0}:8788/mobile/" -f $bindIp)
 Write-Host "在页面中输入上面的令牌。按 Ctrl+C 可停止移动端网关。"
 Write-Host "本脚本不会自动开放 Windows 防火墙；请只允许 WireGuard 接口访问 TCP 8788。"
 Write-Host ""
-& $python $gateway --host $bindIp --port 8788 --upstream-port 8770
+& $python $gateway --host $bindIp --port 8788 --upstream-port $upstreamPort
 $exitCode = $LASTEXITCODE
 Remove-Item Env:\MOBILE_STUDIO_TOKEN -ErrorAction SilentlyContinue
 Remove-Item Env:\MOBILE_STUDIO_HOST -ErrorAction SilentlyContinue
