@@ -115,6 +115,121 @@
     });
   }
 
+  let mediaItems = [];
+  let mediaFilter = "all";
+  let mediaSort = "newest";
+  let mediaSearch = "";
+
+  function renderMediaLibrary() {
+    const root = $("inputs");
+    if (!root) return;
+    const filtered = mediaItems.filter(item =>
+      (mediaFilter === "all" || item.kind === mediaFilter) &&
+      (!mediaSearch || String(item.name || "").toLowerCase().includes(mediaSearch))
+    );
+    filtered.sort((a,b) => {
+      if (mediaSort === "name") return String(a.name || "").localeCompare(String(b.name || ""), "zh-CN");
+      const delta = Number(a.created || 0) - Number(b.created || 0);
+      return mediaSort === "oldest" ? delta : -delta;
+    });
+    $("input-count").textContent = filtered.length + " / " + mediaItems.length + " 项";
+    root.replaceChildren();
+    if (!filtered.length) {
+      root.append(make("p","muted-text",mediaItems.length ? "没有符合筛选条件的素材" : "素材库暂无文件"));
+      return;
+    }
+    filtered.forEach(item => {
+      const card = make("article","media-library-card");
+      const kind = item.kind || "other";
+      const preview = make("div","media-library-preview");
+      if (kind === "image" || kind === "video") {
+        const img = document.createElement("img");
+        img.loading = "lazy";
+        img.alt = item.name || "素材预览";
+        img.src = "/m/api/assets/" + encodeURIComponent(item.asset_id) + "/poster";
+        img.addEventListener("click", () => openAssetImage(img.src, item.name));
+        preview.append(img);
+        if (kind === "video") preview.append(make("span","media-kind-overlay","▶ 视频"));
+      } else {
+        preview.append(make("span","media-kind-icon",kind === "audio" ? "♫" : "▧"));
+      }
+      const info = make("div","media-library-info");
+      info.append(make("strong","media-library-name",item.name || item.asset_id || "未命名素材"));
+      const meta = [];
+      meta.push(kind === "image" ? "图片" : kind === "video" ? "视频" : kind === "audio" ? "音频" : "其他");
+      if (Number(item.duration) > 0) meta.push(Number(item.duration).toFixed(1) + " 秒");
+      if (Number(item.size) > 0) meta.push((Number(item.size)/1024/1024).toFixed(1) + " MB");
+      if (Number(item.created) > 0) meta.push(new Date(Number(item.created)*1000).toLocaleDateString());
+      info.append(make("span","media-library-meta",meta.join(" · ")));
+      const remove = make("button","secondary media-library-delete","移入回收站");
+      remove.type = "button";
+      remove.addEventListener("click", async () => {
+        if (!window.confirm("将“" + (item.name || item.asset_id) + "”移入小肥猴回收站？可在电脑端恢复。")) return;
+        remove.disabled = true;
+        try {
+          const token = sessionStorage.getItem("h3tela-mobile-session-token") || "";
+          const response = await fetch("/m/api/assets/delete", {
+            method:"POST",
+            headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json"},
+            body:JSON.stringify({asset_id:item.asset_id}),
+            cache:"no-store"
+          });
+          const result = await response.json().catch(()=>({}));
+          if (!response.ok || !result.ok) throw new Error(result.error || "移入回收站失败");
+          mediaItems = mediaItems.filter(x => x.asset_id !== item.asset_id);
+          renderMediaLibrary();
+        } catch(error) {
+          window.alert(error.message || "操作失败");
+          remove.disabled = false;
+        }
+      });
+      card.append(preview,info,remove);
+      root.append(card);
+    });
+  }
+
+  function openAssetImage(src, name) {
+    let modal = $("asset-image-modal");
+    if (!modal) {
+      modal = make("div","asset-image-modal");
+      modal.id = "asset-image-modal";
+      modal.setAttribute("role","dialog");
+      modal.setAttribute("aria-modal","true");
+      const close = make("button","secondary","关闭");
+      close.type = "button";
+      const image = document.createElement("img");
+      image.id = "asset-image-modal-image";
+      const caption = make("p","asset-image-modal-caption");
+      caption.id = "asset-image-modal-caption";
+      close.addEventListener("click",()=>modal.hidden=true);
+      modal.addEventListener("click",event=>{if(event.target===modal)modal.hidden=true;});
+      modal.append(close,image,caption);
+      document.body.append(modal);
+    }
+    $("asset-image-modal-image").src = src;
+    $("asset-image-modal-caption").textContent = name || "图片预览";
+    modal.hidden = false;
+  }
+
+  function setupMediaLibrary() {
+    const search = $("asset-search"), sort = $("asset-sort"), root = $("inputs");
+    if (!root || root.dataset.libraryReady) return;
+    root.dataset.libraryReady = "1";
+    search.addEventListener("input",()=>{mediaSearch=search.value.trim().toLowerCase();renderMediaLibrary();});
+    sort.addEventListener("change",()=>{mediaSort=sort.value;renderMediaLibrary();});
+    document.querySelectorAll("[data-asset-filter]").forEach(button=>{
+      button.addEventListener("click",()=>{
+        mediaFilter=button.dataset.assetFilter;
+        document.querySelectorAll("[data-asset-filter]").forEach(node=>node.classList.toggle("active",node===button));
+        renderMediaLibrary();
+      });
+    });
+    window.addEventListener("mobile-assets-updated",event=>{
+      mediaItems=Array.isArray(event.detail)?event.detail:[];
+      renderMediaLibrary();
+    });
+  }
+
   function groupLibraryRows() {
     const models=$("models");if(!models||!models.children.length)return;
     if(models.dataset.grouped && Array.from(models.children).every(node=>node.classList.contains("library-category")))return;
@@ -128,7 +243,7 @@
     });
   }
 
-  function init(){splitLookGroups();setupLoraPicker();setupMoreSettings();collapseReferenceGroups();groupLibraryRows();}
+  function init(){splitLookGroups();setupLoraPicker();setupMoreSettings();collapseReferenceGroups();setupMediaLibrary();groupLibraryRows();}
   new MutationObserver(init).observe(document.documentElement,{childList:true,subtree:true});
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();
   setTimeout(init,250);setTimeout(init,1000);
