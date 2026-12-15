@@ -10,6 +10,19 @@ import make_release
 
 
 class MobilePackagingTests(unittest.TestCase):
+    def test_release_requires_bundled_python_runtime(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with self.assertRaisesRegex(FileNotFoundError, "python\\\\python.exe"):
+                make_release.require_bundled_python(root)
+            runtime = root / "python"
+            runtime.mkdir()
+            executable = runtime / "python.exe"
+            executable.write_bytes(b"test-runtime")
+            self.assertEqual(make_release.require_bundled_python(root), executable)
+
     def test_mobile_assets_are_in_signed_update_allowlist(self):
         self.assertTrue(build_update.allowed("webui/mobile/index.html"))
         self.assertTrue(build_update.allowed("webui/mobile/app.js"))
