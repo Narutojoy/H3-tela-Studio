@@ -96,6 +96,30 @@
             </div>
             <p class="muted-text">ControlNet 不能与局部重绘或超出单窗口长度的长视频分段同时使用。参考视频模式可自动提取边缘线稿。</p>
           </details>
+        <details class="advanced-options">
+          <summary>latent 二采放大</summary>
+          <label class="inline-check"><input id="job-latent-enabled" type="checkbox"> 启用 latent 二采（先小图采样，再放大 latent 继续采样）</label>
+          <div id="job-latent-controls" hidden>
+            <label for="job-latent-model">latent 放大模型</label>
+            <select id="job-latent-model"><option value="">读取模型列表中…</option></select>
+            <div class="job-grid">
+              <div><label for="job-latent-scale">放大倍数（1–4）</label><input id="job-latent-scale" type="number" min="1" max="4" step="0.05" value="1.5"></div>
+              <div><label for="job-latent-mode">二采方式</label><select id="job-latent-mode"><option value="split">分段续采（推荐）</option><option value="refine">整片重采</option><option value="up">只放大，不二采</option></select></div>
+            </div>
+            <div id="job-latent-split">
+              <div class="job-grid">
+                <div><label for="job-latent-s1">一采步数（小图）</label><input id="job-latent-s1" type="number" min="1" max="25" step="1" value="5"></div>
+                <div><label for="job-latent-s2">二采步数（大图）</label><input id="job-latent-s2" type="number" min="1" max="25" step="1" value="1"></div>
+              </div>
+              <p class="muted-text">例如 5+1：前 5 步在原分辨率采样，放大 latent 后再跑 1 步。总步数由这两项决定。</p>
+            </div>
+            <div id="job-latent-refine" hidden>
+              <label for="job-latent-denoise">重采强度（0.2–0.9）</label>
+              <input id="job-latent-denoise" type="number" min="0.2" max="0.9" step="0.05" value="0.55">
+            </div>
+          </div>
+          <p class="muted-text">需要 Tela 支持 latent-upscaler 的新内核及 models/latent_upscale_models 中的模型。长视频分窗口与 latent 二采尚未充分验证。</p>
+        </details>
         <label for="job-prompt">提示词</label>
         <textarea id="job-prompt" rows="5" maxlength="8000" placeholder="描述你希望生成的视频画面、动作和镜头。"></textarea>
         <label for="job-model">主模型</label>
