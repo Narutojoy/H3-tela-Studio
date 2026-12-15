@@ -426,8 +426,11 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "未授权，请先输入访问令牌"}, 401)
 
         if parsed.path == "/m/api/options":
-            config = self.upstream_json("config")
-            status = self.upstream_json("status")
+            try:
+                config = self.upstream_json("config")
+                status = self.upstream_json("status")
+            except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+                return self.send_json({"ok": False, "error": "无法读取小肥猴模型或引擎状态"}, 502)
             checkpoints = [
                 {"id": item.get("rel"), "name": item.get("name"),
                  "rel": item.get("rel"), "bad": bool(item.get("bad"))}
