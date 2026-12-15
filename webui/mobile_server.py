@@ -343,7 +343,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "audio_reference_ids", "audio_mode", "expand_prompt", "inpaint", "controlnet", "sampler", "cfg", "prompt_neg", "window_frames"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "audio_reference_ids", "audio_mode", "expand_prompt", "inpaint", "controlnet", "latent", "sampler", "cfg", "prompt_neg", "window_frames"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
@@ -359,12 +359,15 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "自动扩写只适用于参考视频模式"}, 400)
         inpaint_spec = body.get("inpaint")
         controlnet_spec = body.get("controlnet")
+        latent_spec = body.get("latent")
         if inpaint_spec is not None and mode != "ref":
             return self.send_json({"ok": False, "error": "移动端局部重绘目前只支持参考视频模式"}, 400)
         if inpaint_spec is not None and not isinstance(inpaint_spec, dict):
             return self.send_json({"ok": False, "error": "局部重绘参数格式无效"}, 400)
         if controlnet_spec is not None and not isinstance(controlnet_spec, dict):
             return self.send_json({"ok": False, "error": "ControlNet 参数格式无效"}, 400)
+        if latent_spec is not None and not isinstance(latent_spec, dict):
+            return self.send_json({"ok": False, "error": "latent 二采参数格式无效"}, 400)
         model_id = body.get("model_id")
         if not isinstance(model_id, str) or not model_id or len(model_id) > 240:
             return self.send_json({"ok": False, "error": "请选择主模型"}, 400)
@@ -683,6 +686,43 @@ class MobileHandler(BaseHTTPRequestHandler):
                 "start": round(float(cn_start), 3), "end": round(float(cn_end), 3),
                 "media": control_media,
             }}
+
+        if latent_spec is not None:
+            caps = (status.get("tela") or {}).get("caps") or {}
+            if not caps.get("lup"):
+                return self.send_json({"ok": False, "error": "当前 Tela 引擎不支持 latent 二采，需要支持 latent-upscaler 的 0.5.20 以上内核"}, 400)
+            if set(latent_spec) - {"model_id", "scale", "mode", "s1", "s2", "split", "denoise"}:
+                return self.send_json({"ok": False, "error": "latent 二采包含不支持的字段"}, 400)
+            latent_model_id = latent_spec.get("model_id")
+            latent_model = next((x for x in (config.get("latent_upscalers") or [])
+                                 if isinstance(x, dict) and x.get("file") == latent_model_id), None)
+            if not latent_model:
+                return self.send_json({"ok": False, "error": "所选 latent 放大模型不存在，请刷新模型列表"}, 400)
+            scale = latent_spec.get("scale", 1.5)
+            if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not math.isfinite(scale) or not 1 <= scale <= 4:
+                return self.send_json({"ok": False, "error": "latent 放大倍数必须在 1 到 4 之间"}, 400)
+            latent_mode = latent_spec.get("mode", "split")
+            if latent_mode not in ("split", "refine", "up"):
+                return self.send_json({"ok": False, "error": "latent 二采方式无效"}, 400)
+            lup = {"file": latent_model["file"], "scale": round(float(scale), 3), "mode": latent_mode}
+            if latent_mode == "split":
+                s1, s2 = latent_spec.get("s1", max(1, steps - 1)), latent_spec.get("s2", 1)
+                if (isinstance(s1, bool) or not isinstance(s1, int) or not 1 <= s1 <= 25
+                        or isinstance(s2, bool) or not isinstance(s2, int) or not 1 <= s2 <= 25):
+                    return self.send_json({"ok": False, "error": "latent 分段续采的一采和二采步数必须分别为 1 到 25"}, 400)
+                lup.update(s1=s1, s2=s2)
+                split = latent_spec.get("split")
+                if split is not None:
+                    if isinstance(split, bool) or not isinstance(split, (int, float)) or not math.isfinite(split) or not 0.01 <= split <= 0.99:
+                        return self.send_json({"ok": False, "error": "latent 分段位置必须在 0.01 到 0.99 之间"}, 400)
+                    lup["split"] = round(float(split), 3)
+            elif latent_mode == "refine":
+                denoise = latent_spec.get("denoise", 0.55)
+                if isinstance(denoise, bool) or not isinstance(denoise, (int, float)) or not math.isfinite(denoise) or not 0.2 <= denoise <= 0.9:
+                    return self.send_json({"ok": False, "error": "latent 重采强度必须在 0.2 到 0.9 之间"}, 400)
+                lup["denoise"] = round(float(denoise), 3)
+            mobile_extras = mobile_extras or {}
+            mobile_extras["lup"] = lup
 
         payload = {
             "tab": "ref" if mode == "ref" else ("fl" if mode == "fl" else "t2v"),
