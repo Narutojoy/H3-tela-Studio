@@ -7,6 +7,7 @@ the original H3-tela server on 127.0.0.1, and requires a bearer token.
 from __future__ import annotations
 
 import argparse
+import http.client
 import hmac
 import http.cookies
 import re
@@ -18,7 +19,7 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, unquote, urlsplit
 
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "mobile"
@@ -29,6 +30,42 @@ STATIC_FILES = {
     "/mobile/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/mobile/style.css": ("style.css", "text/css; charset=utf-8"),
 }
+MAX_UPLOAD_BYTES = 256 * 1024 * 1024
+UPLOAD_EXTENSIONS = {
+    ".png", ".jpg", ".jpeg", ".webp", ".bmp",
+    ".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v",
+    ".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac",
+}
+
+
+def valid_upload_signature(ext, head):
+    if ext == ".png":
+        return head.startswith(b"\x89PNG\r\n\x1a\n")
+    if ext in {".jpg", ".jpeg"}:
+        return head.startswith(b"\xff\xd8\xff")
+    if ext == ".webp":
+        return len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP"
+    if ext == ".bmp":
+        return head.startswith(b"BM")
+    if ext in {".mp4", ".mov", ".m4v", ".m4a"}:
+        return len(head) >= 12 and head[4:8] == b"ftyp"
+    if ext in {".webm", ".mkv"}:
+        return head.startswith(b"\x1a\x45\xdf\xa3")
+    if ext == ".avi":
+        return len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"AVI "
+    if ext == ".wav":
+        return len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WAVE"
+    if ext == ".mp3":
+        return head.startswith(b"ID3") or (len(head) >= 2 and head[0] == 0xff and head[1] & 0xe0 == 0xe0)
+    if ext == ".flac":
+        return head.startswith(b"fLaC")
+    if ext == ".ogg":
+        return head.startswith(b"OggS")
+    if ext == ".aac":
+        return len(head) >= 2 and head[0] == 0xff and head[1] & 0xf6 == 0xf0
+    return False
+
+
 UPSTREAM_PATHS = {
     "status": "/api/status",
     "config": "/api/config",
@@ -190,7 +227,8 @@ class MobileHandler(BaseHTTPRequestHandler):
                 ],
             },
             "inputs": [
-                {k: item.get(k) for k in ("name", "kind", "created")}
+                {**{k: item.get(k) for k in ("name", "kind", "created")},
+                 "asset_id": Path(str(item.get("path") or "")).name}
                 for item in (inputs.get("items") or []) if isinstance(item, dict)
             ],
             "history": [
@@ -202,6 +240,80 @@ class MobileHandler(BaseHTTPRequestHandler):
                 for item in (history.get("items") or []) if isinstance(item, dict)
             ],
         }
+
+    def do_POST(self):
+        parsed = urlsplit(self.path)
+        if parsed.query or parsed.fragment or parsed.path != "/m/api/upload":
+            return self.send_json({"ok": False, "error": "not found"}, 404)
+        supplied = self.headers.get("Authorization", "")
+        expected = "Bearer " + self.server.mobile_token
+        if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
+            return self.send_json({"ok": False, "error": "未授权"}, 401)
+        if self.headers.get("Transfer-Encoding"):
+            return self.send_json({"ok": False, "error": "不支持分块传输，请使用带长度的文件上传"}, 411)
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            length = 0
+        if length <= 0:
+            return self.send_json({"ok": False, "error": "文件为空或缺少 Content-Length"}, 400)
+        if length > MAX_UPLOAD_BYTES:
+            return self.send_json({"ok": False, "error": "单个文件不能超过 256 MB"}, 413)
+
+        raw_name = self.headers.get("X-Filename", "")
+        try:
+            name = unquote(raw_name, errors="strict").replace("\\", "/").split("/")[-1]
+        except (UnicodeError, ValueError):
+            name = ""
+        name = "".join(ch for ch in name if ch >= " " and ch not in "\r\n\x7f").strip()
+        if not name or len(name) > 180:
+            return self.send_json({"ok": False, "error": "文件名无效"}, 400)
+        ext = Path(name).suffix.lower()
+        if ext not in UPLOAD_EXTENSIONS:
+            return self.send_json({"ok": False, "error": "暂不支持该文件类型"}, 415)
+
+        first = self.rfile.read(min(32, length))
+        if not valid_upload_signature(ext, first):
+            return self.send_json({"ok": False, "error": "文件内容与扩展名不匹配或文件格式不受支持"}, 415)
+
+        upstream = urlsplit(self.server.upstream)
+        if upstream.hostname != "127.0.0.1" or not upstream.port:
+            return self.send_json({"ok": False, "error": "上游地址配置不安全"}, 500)
+        connection = http.client.HTTPConnection("127.0.0.1", upstream.port, timeout=180)
+        try:
+            connection.putrequest("POST", "/api/upload")
+            connection.putheader("Content-Type", "application/octet-stream")
+            connection.putheader("Content-Length", str(length))
+            connection.putheader("X-Filename", quote(name, safe=""))
+            connection.endheaders()
+            connection.send(first)
+            remaining = length - len(first)
+            while remaining:
+                chunk = self.rfile.read(min(1024 * 1024, remaining))
+                if not chunk:
+                    raise ConnectionError("上传数据提前结束")
+                connection.send(chunk)
+                remaining -= len(chunk)
+            response = connection.getresponse()
+            raw = response.read(2 * 1024 * 1024 + 1)
+            if len(raw) > 2 * 1024 * 1024:
+                return self.send_json({"ok": False, "error": "上游响应过大"}, 502)
+            payload = json.loads(raw.decode("utf-8"))
+            if response.status >= 400 or not isinstance(payload, dict) or not payload.get("ok"):
+                message = payload.get("error", "小肥猴后台拒绝了上传") if isinstance(payload, dict) else "小肥猴后台响应异常"
+                return self.send_json({"ok": False, "error": str(message)[:240]}, 502)
+            return self.send_json({
+                "ok": True,
+                "asset_id": Path(str(payload.get("path") or "")).name,
+                "name": payload.get("name") or name,
+                "kind": payload.get("kind") or "other",
+                "created": payload.get("created"),
+                "dup": bool(payload.get("dup")),
+            })
+        except (OSError, http.client.HTTPException, ValueError, json.JSONDecodeError, ConnectionError):
+            return self.send_json({"ok": False, "error": "上传失败，请检查小肥猴后台和网络连接"}, 502)
+        finally:
+            connection.close()
 
     def do_GET(self):
         parsed = urlsplit(self.path)
