@@ -370,9 +370,26 @@
         <p id="upload-status" class="muted-text" role="status">支持图片、视频和音频文件。</p>
       </section>
 
-      <section class="panel">
-        <div class="section-heading compact"><h2>最近素材</h2><span id="input-count" class="muted-text"></span></div>
-        <div id="inputs" class="simple-list"><p class="muted-text">尚未读取</p></div>
+      <section class="panel asset-library-panel">
+        <div class="section-heading compact"><h2>素材库</h2><span id="input-count" class="muted-text"></span></div>
+        <div class="asset-library-toolbar">
+          <input id="asset-search" type="search" placeholder="搜索素材名称" aria-label="搜索素材名称">
+          <div class="asset-library-filters" role="group" aria-label="素材类型">
+            <button type="button" class="active" data-asset-filter="all">全部</button>
+            <button type="button" data-asset-filter="image">图片</button>
+            <button type="button" data-asset-filter="video">视频</button>
+            <button type="button" data-asset-filter="audio">音频</button>
+          </div>
+          <label class="asset-sort-label">排序
+            <select id="asset-sort">
+              <option value="newest">最近添加</option>
+              <option value="oldest">最早添加</option>
+              <option value="name">名称 A–Z</option>
+            </select>
+          </label>
+        </div>
+        <div id="inputs" class="asset-library-grid"><p class="muted-text">尚未读取</p></div>
+        <p class="muted-text asset-library-note">删除会将素材移入小肥猴回收站，可在电脑端恢复，不会直接永久删除。</p>
       </section>
       </section>
 
