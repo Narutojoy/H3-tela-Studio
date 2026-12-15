@@ -441,7 +441,6 @@
       ? "新版 Tela 已支持 SigmaShift。留空分别使用默认偏移 12 / 3。"
       : "当前 Tela 引擎未报告 SigmaShift 能力，暂不可设置。";
     $("job-autofix").disabled = mode !== "ref" || !jobCapabilities.faceTools || inpaintMode !== "";
-    renderPromptTemplates();
     $("job-face-blur").disabled = mode !== "ref" || !jobCapabilities.faceTools || inpaintMode !== "";
     $("job-inpaint-mode").disabled = mode !== "ref" || !jobCapabilities.inpaint || remakeMode;
     $("job-inpaint-controls").hidden = mode !== "ref" || inpaintMode === "";
@@ -1108,6 +1107,7 @@
         ? (usable.length ? "引擎已就绪。可选择 T2V 或使用素材库图片做首尾帧图生视频。" : "模型库中没有可用的主模型。")
         : "Tela 当前状态：" + (data.tela_state || "未知") + "。请先在电脑端启动并等待引擎就绪。");
       restoreJobPreferences();
+      renderPromptTemplates();
       updateJobButton();
       saveJobPreferences();
     } catch (error) {
@@ -1577,10 +1577,11 @@
     updateJobButton();
   });
   $("job-refmods-list").addEventListener("input", updateJobButton);
-  $("job-mode").addEventListener("change", updateJobButton);
+  $("job-mode").addEventListener("change", () => { renderPromptTemplates(); updateJobButton(); });
   document.querySelectorAll(".mode-card").forEach(card => {
     card.addEventListener("click", () => {
       $("job-mode").value = card.dataset.mode;
+      renderPromptTemplates();
       updateJobButton();
     });
   });
