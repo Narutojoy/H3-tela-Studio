@@ -419,12 +419,63 @@
     return data;
   }
   window.mobileStudioApi = api;
+  function snapOutputDimension(value) {
+    const number = Number(value);
+    return Math.max(64, Math.min(4096, Math.round((Number.isFinite(number) ? number : 736) / 32) * 32));
+  }
+  function selectedOutputAspect() {
+    const mode = $("job-mode").value, ratio = $("job-ratio").value;
+    if (ratio === "custom") return null;
+    if (ratio === "auto") {
+      const source = mode === "ref" ? $("job-reference-video").selectedOptions[0]
+        : mode === "fl" ? $("job-first-frame").selectedOptions[0] : null;
+      const width = Number(source && source.dataset.width), height = Number(source && source.dataset.height);
+      if (width > 0 && height > 0) return width / height;
+      return 16 / 9;
+    }
+    const parts = ratio.split(":").map(Number);
+    return parts.length === 2 && parts[0] > 0 && parts[1] > 0 ? parts[0] / parts[1] : 16 / 9;
+  }
+  function currentMobileOutputSize() {
+    if ($("job-ratio").value === "custom") {
+      const width = Math.max(256, Math.min(4096, snapOutputDimension($("job-width").value)));
+      const height = Math.max(256, Math.min(4096, snapOutputDimension($("job-height").value)));
+      return width + "x" + height;
+    }
+    const aspect = selectedOutputAspect(), side = Number($("job-side").value) || 736;
+    const width = aspect >= 1 ? snapOutputDimension(side * aspect) : side;
+    const height = aspect >= 1 ? side : snapOutputDimension(side / aspect);
+    return width + "x" + height;
+  }
+  function mobileFramesForSeconds(seconds) {
+    const target = Number(seconds) * 24;
+    for (let k = 1; k <= 85; k++) {
+      const frames = 17 * k + 5;
+      if (frames >= target - 0.5) return frames;
+    }
+    return 1450;
+  }
+  function updateOutputControls() {
+    const mode = $("job-mode").value;
+    if (!$("job-ratio").dataset.userSelected) $("job-ratio").value = mode === "t2v" ? "16:9" : "auto";
+    const custom = $("job-ratio").value === "custom";
+    $("job-side-wrap").hidden = custom;
+    $("job-custom-size").hidden = !custom;
+    $("job-seconds-wrap").hidden = mode === "ref" && !!$("job-reference-video").value;
+    const seconds = Math.max(1, Math.min(60, Number($("job-seconds").value) || 6));
+    const frames = mobileFramesForSeconds(seconds);
+    $("job-seconds-value").textContent = seconds + " 秒 · H3 " + frames + " 帧，完成后裁回 " + seconds + " 秒";
+    const size = currentMobileOutputSize();
+    $("job-size").value = size;
+    text($("job-size-preview"), "实际输出：" + size.replace("x", " × "));
+  }
   function updateJobButton() {
     const buildName = $("job-refmod-new-name").value.trim();
     const buildImages = $("job-refmod-build-images").querySelectorAll('input[data-asset-group="refmod-build"]:checked');
     $("job-refmod-build").disabled = !jobCapabilities.refmods ||
       !/^[A-Za-z0-9_-]{1,48}$/.test(buildName) || buildImages.length < 1 || buildImages.length > 8;
     const mode = $("job-mode").value;
+    updateOutputControls();
     document.querySelectorAll(".mode-card").forEach(card => {
       const active = card.dataset.mode === mode;
       card.classList.toggle("active", active);
@@ -443,7 +494,6 @@
     $("job-steps").disabled = remakeMode;
     $("job-frame-assets").hidden = mode !== "fl";
     $("job-ref-assets").hidden = mode !== "ref";
-    $("job-seconds-wrap").hidden = mode === "ref";
     const inpaintMode = mode === "ref" ? $("job-inpaint-mode").value : "";
     if (mode !== "ref" || !jobCapabilities.faceTools || inpaintMode !== "") {
       $("job-autofix").checked = false;
@@ -1010,6 +1060,8 @@
         for (const target of [first, last]) {
           const option = document.createElement("option");
           option.value = item.id;
+          option.dataset.width = item.width == null ? "" : String(item.width);
+          option.dataset.height = item.height == null ? "" : String(item.height);
           option.textContent = item.name;
           target.append(option);
         }
@@ -1024,6 +1076,8 @@
         const option = document.createElement("option");
         option.value = item.id;
         option.dataset.duration = item.duration == null ? "" : String(item.duration);
+        option.dataset.width = item.width == null ? "" : String(item.width);
+        option.dataset.height = item.height == null ? "" : String(item.height);
         option.textContent = item.name + (item.duration ? " · " + Number(item.duration).toFixed(1) + " 秒" : "");
         videoSelect.append(option);
       });
@@ -1168,8 +1222,24 @@
       $("job-mode").dispatchEvent(new Event("change"));
       $("job-prompt").value = saved.prompt;
       $("job-model").value = saved.model_id;
-      $("job-size").value = saved.size || "640x1152";
+      const oldSize = /^(\d{3,4})x(\d{3,4})$/i.exec(saved.size || "");
+      if (oldSize) {
+        const oldWidth = Number(oldSize[1]), oldHeight = Number(oldSize[2]), oldRatio = oldWidth / oldHeight;
+        const knownRatios = ["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"];
+        const closest = knownRatios.map(value => ({ value, delta: Math.abs(oldRatio - value.split(":").map(Number).reduce((x, y) => x / y)) }))
+          .sort((x, y) => x.delta - y.delta)[0];
+        if (closest && closest.delta < 0.015) {
+          $("job-ratio").value = closest.value;
+          if (Array.from($("job-side").options).some(option => option.value === String(Math.min(oldWidth, oldHeight)))) $("job-side").value = String(Math.min(oldWidth, oldHeight));
+        } else {
+          $("job-ratio").value = "custom";
+          $("job-width").value = String(oldWidth);
+          $("job-height").value = String(oldHeight);
+        }
+        $("job-ratio").dataset.userSelected = "1";
+      }
       $("job-seconds").value = saved.seconds || 6;
+      updateOutputControls();
       $("job-steps").value = saved.steps || 6;
       $("job-seed").value = saved.seed == null ? -1 : saved.seed;
       const wanted = new Map((saved.loras || []).map(item => [item.id, item.strength]));
@@ -1616,6 +1686,11 @@
   });
   $("job-refmods-list").addEventListener("input", updateJobButton);
   $("job-mode").addEventListener("change", () => { renderPromptTemplates(); updateJobButton(); });
+  $("job-ratio").addEventListener("change", () => { $("job-ratio").dataset.userSelected = "1"; updateJobButton(); });
+  ["job-side", "job-width", "job-height"].forEach(id => {
+    $(id).addEventListener("input", updateJobButton);
+    $(id).addEventListener("change", updateJobButton);
+  });
   document.querySelectorAll(".mode-card").forEach(card => {
     card.addEventListener("click", () => {
       $("job-mode").value = card.dataset.mode;
