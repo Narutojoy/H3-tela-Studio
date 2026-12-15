@@ -216,7 +216,7 @@
     });
     const upscale = catalog.upscalers || {};
     const upscaleItems = [
-      ["像素超分 · RelayVSR ×2", upscale.relayvsr_x2],
+      ["像素超分 · RelayVSR ×2", upscale["relayvsr-x2"]],
       ["像素超分 · RelayVSR ×4", upscale["relayvsr-x4"]],
       ["像素超分 · SeedVR2 3B", upscale.seedvr2],
       ["像素超分 · SeedVR2 7B", upscale["seedvr2-7b"]],
