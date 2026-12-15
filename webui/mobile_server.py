@@ -556,6 +556,26 @@ class MobileHandler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 return self.send_json({"ok": False, "error": str(exc)}, 400)
 
+            looks = body.get("looks", [])
+            if not isinstance(looks, list) or len(looks) not in (0, len(person_ids)) or len(looks) > 12:
+                return self.send_json({"ok": False, "error": "人物外观和场景说明必须与已选人物图片一一对应"}, 400)
+            validated_looks = []
+            for index, item in enumerate(looks):
+                if item is None:
+                    validated_looks.append(None)
+                    continue
+                if not isinstance(item, dict) or set(item) - {"other", "envOther", "scene"}:
+                    return self.send_json({"ok": False, "error": "人物外观说明包含不支持的字段"}, 400)
+                other = item.get("other", "")
+                env_other = item.get("envOther", "")
+                scene = item.get("scene", False)
+                if (not isinstance(other, str) or len(other) > 80
+                        or not isinstance(env_other, str) or len(env_other) > 80
+                        or not isinstance(scene, bool)
+                        or (scene and index == 0)):
+                    return self.send_json({"ok": False, "error": "人物外观说明无效；第一张图片不能设为场景图"}, 400)
+                validated_looks.append({"other": other.strip(), "envOther": env_other.strip(), "scene": scene})
+
             additional_video_ids = body.get("additional_video_ids", [])
             if not isinstance(additional_video_ids, list) or len(additional_video_ids) > 3:
                 return self.send_json({"ok": False, "error": "附加参考视频最多选择 3 段"}, 400)
@@ -700,7 +720,7 @@ class MobileHandler(BaseHTTPRequestHandler):
 
         if mode == "ref" and (body.get("first_frame_id") or body.get("last_frame_id")):
             return self.send_json({"ok": False, "error": "参考视频模式不能携带首尾帧素材"}, 400)
-        if mode != "ref" and (body.get("reference_video_id") or body.get("clip_start") is not None or body.get("clip_end") is not None or body.get("person_image_id") or body.get("person_image_ids") or body.get("additional_video_ids") or body.get("audio_reference_ids") or body.get("audio_mode") is not None or "video_options" in body or body.get("reference_image_size") is not None or body.get("person_prompt_only_ids") is not None or body.get("looks") is not None or audio_window_spec is not None or "expand_prompt" in body or "autofix" in body or "blur" in body):
+        if mode != "ref" and (body.get("reference_video_id") or body.get("clip_start") is not None or body.get("clip_end") is not None or body.get("person_image_id") or body.get("person_image_ids") or body.get("additional_video_ids") or body.get("audio_reference_ids") or body.get("audio_mode") is not None or "video_options" in body or body.get("reference_image_size") is not None or body.get("person_prompt_only_ids") is not None or body.get("looks") is not None or audio_window_spec is not None or "expand_prompt" in body or "looks" in body or "autofix" in body or "blur" in body):
             return self.send_json({"ok": False, "error": "该模式不能携带参考视频参数"}, 400)
 
         mobile_refmods = []
@@ -966,6 +986,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             "refmods": mobile_refmods,
             "autofix": bool(autofix),
             "blur": blur,
+            "looks": validated_looks or None,
         }
         upstream = urlsplit(self.server.upstream)
         if upstream.hostname != "127.0.0.1" or not upstream.port:
