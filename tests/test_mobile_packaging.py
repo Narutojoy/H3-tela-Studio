@@ -43,7 +43,7 @@ class MobilePackagingTests(unittest.TestCase):
             self.assertTrue((destination / "mobile" / "style.css").is_file())
             self.assertTrue((destination / "mobile" / "manifest.webmanifest").is_file())
             self.assertTrue((destination / "mobile" / "sw.js").is_file())
-            self.assertIn("h3tela-mobile-static-v2", (destination / "mobile" / "sw.js").read_text(encoding="utf-8"))
+            self.assertIn("h3tela-mobile-static-v3", (destination / "mobile" / "sw.js").read_text(encoding="utf-8"))
             self.assertTrue((destination / "mobile" / "icon.svg").is_file())
             self.assertFalse((destination / "start_mobile_studio.ps1").exists())
 
@@ -86,6 +86,19 @@ class MobilePackagingTests(unittest.TestCase):
         self.assertIn('data-tab-panel="tasks"', html)
         self.assertEqual(html.count('data-tab="'), 5)
         self.assertIn('class="mobile-tabbar"', html)
+        self.assertIn('id="theme-toggle"', html)
+        self.assertIn('id="job-reference-video-grid"', html)
+        self.assertIn('id="job-person-images"', html)
+        self.assertIn('id="job-template"', html)
+        self.assertIn('id="job-prompt-preview"', html)
+        self.assertIn('id="prompt-preview-modal"', html)
+        self.assertIn('prefers-color-scheme', (ROOT / "webui" / "mobile" / "style.css").read_text(encoding="utf-8"))
+        self.assertIn('LOOK_GROUPS', app)
+        self.assertIn('currentLookForRow', app)
+        self.assertIn('/m/api/prompt-preview', app)
+        self.assertIn('/api/expand', gateway)
+        self.assertIn('/m/api/assets/', gateway)
+        self.assertIn('stream_asset_poster', gateway)
 
     def test_mobile_allowlist_does_not_open_arbitrary_webui_files(self):
         self.assertFalse(build_update.allowed("webui/private.env"))
