@@ -632,8 +632,8 @@ class MobileHandler(BaseHTTPRequestHandler):
                         or not any(isinstance(item, dict) and item.get("name") == name for item in available_refmods)
                         or isinstance(strength, bool) or not isinstance(strength, (int, float))
                         or not math.isfinite(strength) or not 0 <= strength <= 1
-                        or isinstance(copies, bool) or not isinstance(copies, int) or not 1 <= copies <= 10):
-                    return self.send_json({"ok": False, "error": "RefMod 不存在、重复，或强度 / 重复次数无效"}, 400)
+                        or isinstance(copies, bool) or not isinstance(copies, int) or not 1 <= copies <= 4):
+                    return self.send_json({"ok": False, "error": "RefMod 不存在、重复，或强度 / 重复次数无效（重复次数为 1 到 4）"}, 400)
                 seen_refmods.add(name)
                 mobile_refmods.append({"name": name, "strength": round(float(strength), 3), "copies": copies})
 
