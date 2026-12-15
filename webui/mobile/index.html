@@ -154,7 +154,7 @@
         </details>
         <details class="advanced-options">
           <summary>像素超分（RelayVSR / SeedVR2）</summary>
-          <label class="inline-check"><input id="job-upscale-enabled" type="checkbox"> 启用像素超分（生成完成后放大画面）</label>
+          <label class="inline-check"><input id="job-upscale-enabled" type="checkbox"> 启用像素超分（单独使用时生成后放大；同时启用 latent 时，会在二采完成后自动超分）</label>
           <div id="job-upscale-controls" hidden>
             <label for="job-upscale-model">超分模型</label>
             <select id="job-upscale-model"><option value="">读取模型列表中…</option></select>
