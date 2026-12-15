@@ -66,6 +66,16 @@ if ($confirm -cne "YES") {
     Write-Host "已取消。"
     exit 0
 }
+$tlsCert = (Read-Host "TLS 证书 PEM 路径（没有证书请直接回车，使用 HTTP）").Trim().Trim('"')
+$tlsKey = ""
+if ($tlsCert) {
+    $tlsKey = (Read-Host "TLS 私钥 PEM 路径").Trim().Trim('"')
+    if (-not $tlsKey -or -not (Test-Path -LiteralPath $tlsCert -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $tlsKey -PathType Leaf)) {
+        Write-Host "TLS 证书和私钥必须同时存在，已停止。" -ForegroundColor Red
+        exit 1
+    }
+}
 $bytes = New-Object byte[] 32
 $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
 try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
@@ -75,12 +85,20 @@ $env:MOBILE_STUDIO_HOST = $bindIp
 Write-Host ""
 Write-Host "访问令牌（只显示这一次，请勿截图或转发）：" -ForegroundColor Yellow
 Write-Host $token
+$scheme = if ($tlsCert) { "https" } else { "http" }
 Write-Host "手机连接 WireGuard 后访问：" -ForegroundColor Green
-Write-Host ("http://{0}:8788/mobile/" -f $bindIp)
+Write-Host ("{0}://{1}:8788/mobile/" -f $scheme, $bindIp)
+if ($tlsCert) {
+    Write-Host "TLS 已启用。手机必须信任该证书，且证书 SAN 必须包含上述 WireGuard IP。" -ForegroundColor Yellow
+}
 Write-Host "在页面中输入上面的令牌。按 Ctrl+C 可停止移动端网关。"
 Write-Host "本脚本不会自动开放 Windows 防火墙；请只允许 WireGuard 接口访问 TCP 8788。"
 Write-Host ""
-& $python $gateway --host $bindIp --port 8788 --upstream-port $upstreamPort
+$gatewayArgs = @("--host", $bindIp, "--port", "8788", "--upstream-port", [string]$upstreamPort)
+if ($tlsCert) {
+    $gatewayArgs += @("--tls-cert", $tlsCert, "--tls-key", $tlsKey)
+}
+& $python $gateway @gatewayArgs
 $exitCode = $LASTEXITCODE
 Remove-Item Env:\MOBILE_STUDIO_TOKEN -ErrorAction SilentlyContinue
 Remove-Item Env:\MOBILE_STUDIO_HOST -ErrorAction SilentlyContinue
