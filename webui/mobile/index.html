@@ -94,7 +94,7 @@
           <p class="muted-text">每段附加视频可单独设置读入尺寸；启用长视频分窗口时，还可限定它参与的窗口（从 0 开始，例如 0、0-2、0,2）。</p>
           <label>音频参考（可选，最多 3 段，对应 Audio 1–3）</label>
           <div id="job-audio-references" class="asset-check-list"><p class="muted-text">读取素材库中…</p></div>
-          <details class="advanced-options">
+          <details id="job-refmod-settings" class="advanced-options">
             <summary>RefMod 人物 / 物体特征（可选）</summary>
             <p class="muted-text">选择电脑端已制作的 RefMod，可重复使用已编码的人物、物体或风格特征。</p>
             <div id="job-refmods-list" class="asset-check-list"><p class="muted-text">读取 RefMod 列表中…</p></div>
@@ -225,7 +225,19 @@
           </div>
           <p class="muted-text">像素超分在视频生成完成后由 Tela 执行；需要模型及对应 VAE 都已安装。移动端暂不支持 latent 二采后自动串联像素超分。</p>
         </details>
-        <details class="advanced-options">
+        <details id="job-longvideo-settings" class="advanced-options">
+          <summary>长视频分窗口</summary>
+          <label for="job-window-frames">分窗口长度</label>
+          <select id="job-window-frames">
+            <option value="">关闭</option>
+            <option value="141">141 帧 · 标准</option>
+            <option value="243">243 帧 · 中</option>
+            <option value="362">362 帧 · 大</option>
+            <option value="481">481 帧 · 特大</option>
+          </select>
+          <p class="muted-text">分窗口重叠固定为 39 帧；窗口长度超过设定值时，Tela 会按分窗口规则处理 CFG。参考视频与附加视频的窗口范围也在生成素材区设置。</p>
+        </details>
+        <details id="job-dial-settings" class="advanced-options">
           <summary>Dial 风格引导</summary>
           <p class="muted-text">选择一个或多个 Dial，把提示词理解方向往特定风格推。强度可正可负；锁定后，其他 Dial 会避开这个方向。</p>
           <div id="job-dials-list" class="asset-check-list"><p class="muted-text">读取 Dial 模型中…</p></div>
@@ -284,15 +296,7 @@
           <p id="job-sigma-hint" class="muted-text">需要新版 Tela。留空分别使用默认偏移 12 / 3；音频偏移会影响声音相对画面的定型节奏。</p>
           <label for="job-negative">负面提示词（可选）</label>
           <textarea id="job-negative" rows="2" maxlength="4000" placeholder="不希望出现的内容"></textarea>
-          <label for="job-window-frames">长视频分窗口</label>
-          <select id="job-window-frames">
-            <option value="">关闭</option>
-            <option value="141">141 帧 · 标准</option>
-            <option value="243">243 帧 · 中</option>
-            <option value="362">362 帧 · 大</option>
-            <option value="481">481 帧 · 特大</option>
-          </select>
-          <p class="muted-text">分窗口重叠固定为 39 帧；窗口长度超过设定值时，Tela 会按分窗口规则处理 CFG。</p>
+
         </details>
         </section>
         <section class="form-group output-group">
