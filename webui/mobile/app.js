@@ -1215,7 +1215,10 @@
       }
     }
   }
-  window.addEventListener("mobile-overview-refresh", () => void refresh());
+  window.addEventListener("mobile-overview-refresh", async () => {
+    await refresh();
+    await loadJobOptions();
+  });
   function startPolling() {
     if (timer) clearInterval(timer);
     timer = setInterval(refresh, 6000);
