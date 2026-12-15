@@ -34,19 +34,15 @@
 
 ## 手机端 Mobile Studio（实验版）
 
-完整发布包内包含独立手机网页。先正常启动「小肥猴H3-tela Studio.exe」，再在程序目录的 `webui` 文件夹中运行：
-
-```powershell
-以管理员身份打开 PowerShell，然后运行：
+完整发布包内包含独立手机网页。先正常启动「小肥猴H3-tela Studio.exe」，再以管理员身份打开 PowerShell，在程序目录的 `webui` 文件夹中运行：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\\start_mobile_studio.ps1"
 ```
-```
 
-启动脚本会列出本机 IPv4 地址。如果 WireGuard 运行在 ASUS 路由器上，选择这台电脑的 LAN 地址；如果 WireGuard 运行在电脑上，则选择 WireGuard 虚拟网卡地址。随后输入 WireGuard 手机端的来源 IP/CIDR，脚本会临时创建仅允许该来源访问 TCP 8788 的 Windows 防火墙规则。手机连接 WireGuard 后，打开脚本显示的地址并输入一次性访问令牌。
+启动脚本会列出本机 IPv4 地址。如果 WireGuard 运行在 ASUS 路由器上，选择这台电脑的 LAN 地址；如果 WireGuard 运行在电脑上，则选择 WireGuard 虚拟网卡地址。随后输入手机 WireGuard peer 的来源 IP/CIDR（单个手机地址建议使用 `/32`）。脚本会临时创建仅允许该来源访问 TCP 8788 的 Windows 防火墙规则，退出时自动删除。手机连接 WireGuard 后，打开脚本显示的地址并输入一次性访问令牌。
 
-**安全要求：**不要把 8788 端口暴露到公网或普通局域网；如 Windows 防火墙拦截，只允许 WireGuard 接口访问 TCP 8788。默认可通过 WireGuard 隧道内的 HTTP 使用；也可在启动脚本中提供 PEM 证书和私钥启用 HTTPS。PWA 安装仅在手机信任证书、浏览器确认连接安全后可用，Service Worker 只缓存网页静态外壳，不缓存 API 或生成视频。关闭启动脚本窗口会停止移动端网关，不会停止桌面端小肥猴。
+**安全要求：**不要把 8788 端口暴露到公网或普通局域网。默认可通过 WireGuard 隧道内的 HTTP 使用；也可在启动脚本中提供 PEM 证书和私钥启用 HTTPS。PWA 安装仅在手机信任证书、浏览器确认连接安全后可用，Service Worker 只缓存网页静态外壳，不缓存 API 或生成视频。关闭启动脚本窗口会停止移动端网关，不会停止桌面端小肥猴。
 
 移动端支持任务提交、素材上传、历史预览、取消任务，以及部分 H3 高级选项。此功能仍属实验版，正式使用前请先备份，不要把它当作桌面端全部功能的替代品。
 
