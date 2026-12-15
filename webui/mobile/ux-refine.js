@@ -75,15 +75,18 @@
       button.addEventListener("click",()=>{keys.forEach(k=>panes[k].hidden=k!==key);Array.from(nav.children).forEach((b,j)=>{b.classList.toggle("active",j===i);b.setAttribute("aria-pressed",j===i?"true":"false");});});
       nav.append(button);content.append(pane);panes[key]=pane;
     });
-    const sample=params.querySelector('details.advanced-options:has(#job-sampler)');
+    const sampler=$("job-sampler"),sample=sampler&&sampler.closest("details.advanced-options");
     if(sample){const title=sample.querySelector("summary");if(title)title.textContent="采样参数";panes.sampling.append(sample);}
     const stepsLabel=params.querySelector('label[for="job-steps"]'),stepsInput=$("job-steps");
     if(stepsLabel&&stepsInput){const wrap=make("div","settings-field");wrap.append(stepsLabel,stepsInput);panes.sampling.append(wrap);}
-    const longLabel=sample&&sample.querySelector('label[for="job-window-frames"]'),longSelect=$("job-window-frames");
-    if(longLabel&&longSelect){const help=longSelect.nextElementSibling,wrap=make("div","settings-field");wrap.append(longLabel,longSelect);if(help&&help.classList.contains("muted-text"))wrap.append(help);panes.longvideo.append(wrap);}
+    const longVideo=$("job-longvideo-settings");
+    if(longVideo)panes.longvideo.append(longVideo);
     const control=Array.from(group.querySelectorAll("details")).find(d=>/ControlNet/.test((d.querySelector("summary")||{}).textContent||""));
     if(control)panes.controlnet.append(control);
     Array.from(group.querySelectorAll("details")).filter(d=>/latent 二采放大|像素超分/.test((d.querySelector("summary")||{}).textContent||"")).forEach(d=>panes.upscale.append(d));
+    const modelSelect=$("job-model"),refmod=$("job-refmod-settings"),dial=$("job-dial-settings");
+    if(modelSelect&&refmod){modelSelect.insertAdjacentElement("afterend",refmod);}
+    if(refmod&&dial){refmod.insertAdjacentElement("afterend",dial);}
     const heading=group.querySelector(".group-heading");if(heading)heading.remove();
     group.prepend(nav,content);group.append(make("p","muted-text","参数分组与小肥猴桌面端保持一致，具体可用项由当前 Tela 内核能力决定。"));
   }
@@ -293,7 +296,13 @@
   }
 
   function init(){splitLookGroups();setupLoraPicker();setupMoreSettings();collapseReferenceGroups();setupMediaLibrary();}
-  new MutationObserver(init).observe(document.documentElement,{childList:true,subtree:true});
-  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();
-  setTimeout(init,250);setTimeout(init,1000);
+  function watchDynamicLookRows(){
+    const target=$("job-person-images");
+    if(!target||target.dataset.lookObserver)return;
+    target.dataset.lookObserver="1";
+    new MutationObserver(splitLookGroups).observe(target,{childList:true,subtree:true});
+    splitLookGroups();
+  }
+  function boot(){init();watchDynamicLookRows();}
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot,{once:true});else boot();
 })();
