@@ -4,7 +4,7 @@
   let token = sessionStorage.getItem(tokenKey) || "";
   let timer = null;
   let jobEngineReady = false;
-  let jobCapabilities = { inpaint: false, controlnet: false };
+  let jobCapabilities = { inpaint: false, controlnet: false, latent: false };
 
   function text(el, value) { el.textContent = value == null || value === "" ? "—" : String(value); }
   function metricLine(obj) {
@@ -150,6 +150,12 @@
     $("job-mask-invert").disabled = inpaintMode !== "mask";
     const controlEnabled = $("job-controlnet-enabled").checked;
     $("job-controlnet-controls").hidden = !controlEnabled;
+    const latentEnabled = $("job-latent-enabled").checked;
+    $("job-latent-enabled").disabled = !jobCapabilities.latent;
+    $("job-latent-controls").hidden = !latentEnabled;
+    const latentMode = $("job-latent-mode").value;
+    $("job-latent-split").hidden = latentMode !== "split";
+    $("job-latent-refine").hidden = latentMode !== "refine";
     $("job-controlnet-source").querySelector('option[value="edges"]').disabled = mode !== "ref";
     if (mode !== "ref" && $("job-controlnet-source").value === "edges") $("job-controlnet-source").value = "asset";
     $("job-controlnet-media-wrap").hidden = !controlEnabled || $("job-controlnet-source").value === "edges";
@@ -186,10 +192,19 @@
       ? 17 * Math.max(1, Math.ceil((targetSeconds * 24 - 5) / 17)) + 5 : 0;
     const controlWindowConflict = controlEnabled && windowFrames > 0 && targetFrames > windowFrames;
     const featureConflict = mode === "ref" && controlEnabled && inpaintMode !== "";
+    const latentScale = Number($("job-latent-scale").value);
+    const latentS1 = Number($("job-latent-s1").value);
+    const latentS2 = Number($("job-latent-s2").value);
+    const latentDenoise = Number($("job-latent-denoise").value);
+    const latentValid = !latentEnabled || (jobCapabilities.latent && !!$("job-latent-model").value &&
+      Number.isFinite(latentScale) && latentScale >= 1 && latentScale <= 4 &&
+      (latentMode !== "split" || (Number.isInteger(latentS1) && latentS1 >= 1 && latentS1 <= 25 &&
+                                  Number.isInteger(latentS2) && latentS2 >= 1 && latentS2 <= 25)) &&
+      (latentMode !== "refine" || (Number.isFinite(latentDenoise) && latentDenoise >= 0.2 && latentDenoise <= 0.9)));
     $("job-submit").disabled = !jobEngineReady || !$("job-model").value || !modelCompatible ||
       (mode === "fl" && !$("job-first-frame").value) ||
       (mode === "ref" && (!$("job-reference-video").value || !clipValid)) ||
-      !inpaintValid || !controlValid || featureConflict || controlWindowConflict;
+      !inpaintValid || !controlValid || featureConflict || controlWindowConflict || !latentValid;
     if (mode === "ref" && !modelCompatible) {
       text($("job-status"), "参考视频模式需要 ref2va 系列主模型，请先在主模型列表中选择对应模型。");
     } else if (mode === "ref" && inpaintMode !== "" && !jobCapabilities.inpaint) {
@@ -204,6 +219,8 @@
       text($("job-status"), "请选择 ControlNet 模型和控制素材，并检查采样起止进度。");
     } else if (controlWindowConflict) {
       text($("job-status"), "ControlNet 不能与超出单窗口长度的长视频分段同时使用。");
+    } else if (latentEnabled && !latentValid) {
+      text($("job-status"), "请选择 latent 放大模型，并检查放大倍数、分段步数或重采强度。");
     }
   }
   async function loadJobOptions() {
@@ -214,7 +231,8 @@
       jobEngineReady = data.tela_state === "ready";
       jobCapabilities = {
         inpaint: !!data.supports_inpaint,
-        controlnet: !!data.supports_controlnet && (data.controlnets || []).length > 0
+        controlnet: !!data.supports_controlnet && (data.controlnets || []).length > 0,
+        latent: !!data.supports_latent_upscale && (data.latent_upscalers || []).length > 0
       };
       select.replaceChildren();
       const usable = (data.checkpoints || []).filter(item => !item.bad);
@@ -248,6 +266,7 @@
       const maskSelect = $("job-mask-asset");
       const controlMediaSelect = $("job-controlnet-media");
       const controlModelSelect = $("job-controlnet-model");
+      const latentModelSelect = $("job-latent-model");
       first.replaceChildren();
       last.replaceChildren();
       personList.replaceChildren();
@@ -256,6 +275,7 @@
       maskSelect.replaceChildren();
       controlMediaSelect.replaceChildren();
       controlModelSelect.replaceChildren();
+      latentModelSelect.replaceChildren();
       function fillAssetChecks(container, items, group, limit, disabled, emptyLabel) {
         if (!items.length) {
           const empty = document.createElement("p");
@@ -306,7 +326,9 @@
       fillSelect(maskSelect, maskAssets, "请选择图片或遮罩视频", item => item.name + (item.duration ? " · 视频 " + Number(item.duration).toFixed(1) + " 秒" : " · 图片"));
       fillSelect(controlMediaSelect, data.control_assets || [], "请选择控制图片或视频", item => item.name + (item.kind === "video" ? " · 视频" : " · 图片"));
       fillSelect(controlModelSelect, data.controlnets || [], (data.controlnets || []).length ? "请选择 ControlNet 模型" : "没有可用的 ControlNet 模型", item => item.name + (item.mb ? " · " + item.mb + " MB" : ""));
+      fillSelect(latentModelSelect, data.latent_upscalers || [], (data.latent_upscalers || []).length ? "请选择 latent 放大模型" : "没有可用的 latent 放大模型", item => item.name + (item.mb ? " · " + item.mb + " MB" : ""));
       $("job-controlnet-enabled").disabled = !jobCapabilities.controlnet;
+      $("job-latent-enabled").disabled = !jobCapabilities.latent;
       $("job-inpaint-mode").disabled = !jobCapabilities.inpaint;
       const firstPlaceholder = document.createElement("option");
       firstPlaceholder.value = "";
@@ -460,6 +482,19 @@
         if (inpaintMode === "mask") payload.inpaint.mask_id = $("job-mask-asset").value;
       }
     }
+    if ($("job-latent-enabled").checked) {
+      payload.latent = {
+        model_id: $("job-latent-model").value,
+        scale: Number($("job-latent-scale").value),
+        mode: $("job-latent-mode").value
+      };
+      if (payload.latent.mode === "split") {
+        payload.latent.s1 = Number($("job-latent-s1").value);
+        payload.latent.s2 = Number($("job-latent-s2").value);
+      } else if (payload.latent.mode === "refine") {
+        payload.latent.denoise = Number($("job-latent-denoise").value);
+      }
+    }
     if ($("job-controlnet-enabled").checked) {
       payload.controlnet = {
         model_id: $("job-controlnet-model").value,
@@ -500,6 +535,8 @@
    "job-mask-feather", "job-mask-invert", "job-facefix", "job-controlnet-enabled",
    "job-controlnet-model", "job-controlnet-source", "job-controlnet-media",
    "job-controlnet-strength", "job-controlnet-start", "job-controlnet-end",
+   "job-latent-enabled", "job-latent-model", "job-latent-scale", "job-latent-mode",
+   "job-latent-s1", "job-latent-s2", "job-latent-denoise",
    "job-seconds", "job-window-frames"].forEach(id => {
     $(id).addEventListener("change", updateJobButton);
     $(id).addEventListener("input", updateJobButton);
