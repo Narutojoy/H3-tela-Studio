@@ -636,7 +636,7 @@ class MobileHandler(BaseHTTPRequestHandler):
         if not isinstance(model_id, str) or not model_id or len(model_id) > 240:
             return self.send_json({"ok": False, "error": "请选择主模型"}, 400)
         seconds = body.get("seconds")
-        max_seconds = 15 if mode == "ref" else 60
+        max_seconds = 60
         if (isinstance(seconds, bool) or not isinstance(seconds, (int, float))
                 or not math.isfinite(seconds) or not 1 <= seconds <= max_seconds):
             return self.send_json({"ok": False, "error": f"时长必须在 1 到 {max_seconds} 秒之间"}, 400)
@@ -778,8 +778,8 @@ class MobileHandler(BaseHTTPRequestHandler):
                     or isinstance(clip_start, bool) or not isinstance(clip_start, (int, float))
                     or isinstance(clip_end, bool) or not isinstance(clip_end, (int, float))
                     or not math.isfinite(clip_start) or not math.isfinite(clip_end)
-                    or clip_start < 0 or clip_end <= clip_start or clip_end - clip_start < 1 or clip_end - clip_start > 15):
-                return self.send_json({"ok": False, "error": "请选择参考视频，并设置有效的截取区间（1 到 15 秒）"}, 400)
+                    or clip_start < 0 or clip_end <= clip_start or clip_end - clip_start < 1 or clip_end - clip_start > 60):
+                return self.send_json({"ok": False, "error": "请选择参考视频，并设置有效的截取区间（1 到 60 秒）"}, 400)
             try:
                 inputs = self.upstream_json("inputs")
             except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
