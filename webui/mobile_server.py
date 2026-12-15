@@ -343,7 +343,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "audio_reference_ids", "audio_mode", "expand_prompt", "inpaint", "controlnet", "latent", "sampler", "cfg", "prompt_neg", "window_frames"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "audio_reference_ids", "audio_mode", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "sampler", "cfg", "prompt_neg", "window_frames"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
@@ -360,6 +360,7 @@ class MobileHandler(BaseHTTPRequestHandler):
         inpaint_spec = body.get("inpaint")
         controlnet_spec = body.get("controlnet")
         latent_spec = body.get("latent")
+        ups_spec = body.get("ups")
         if inpaint_spec is not None and mode != "ref":
             return self.send_json({"ok": False, "error": "移动端局部重绘目前只支持参考视频模式"}, 400)
         if inpaint_spec is not None and not isinstance(inpaint_spec, dict):
@@ -368,6 +369,8 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "ControlNet 参数格式无效"}, 400)
         if latent_spec is not None and not isinstance(latent_spec, dict):
             return self.send_json({"ok": False, "error": "latent 二采参数格式无效"}, 400)
+        if ups_spec is not None and not isinstance(ups_spec, dict):
+            return self.send_json({"ok": False, "error": "像素超分参数格式无效"}, 400)
         model_id = body.get("model_id")
         if not isinstance(model_id, str) or not model_id or len(model_id) > 240:
             return self.send_json({"ok": False, "error": "请选择主模型"}, 400)
@@ -723,6 +726,46 @@ class MobileHandler(BaseHTTPRequestHandler):
                 lup["denoise"] = round(float(denoise), 3)
             mobile_extras = mobile_extras or {}
             mobile_extras["lup"] = lup
+
+        if ups_spec is not None:
+            caps = (status.get("tela") or {}).get("caps") or {}
+            if not caps.get("ups"):
+                return self.send_json({"ok": False, "error": "当前 Tela 引擎不支持像素超分，需要支持 --upscaler 的 0.5.19 以上内核"}, 400)
+            if latent_spec is not None:
+                return self.send_json({"ok": False, "error": "移动端暂不支持 latent 二采和像素超分串联，请分两次处理"}, 400)
+            if set(ups_spec) - {"name", "detail", "interval", "cfix", "tile"}:
+                return self.send_json({"ok": False, "error": "像素超分包含不支持的字段"}, 400)
+            upscale_name = ups_spec.get("name")
+            allowed_upscalers = {"relayvsr", "relayvsr-x2", "relayvsr-x4",
+                                 "seedvr2", "seedvr2-7b", "seedvr2-7b-sharp"}
+            if not isinstance(upscale_name, str) or upscale_name not in allowed_upscalers:
+                return self.send_json({"ok": False, "error": "像素超分模型类型无效"}, 400)
+            available = config.get("upscalers") or {}
+            available_key = "relayvsr-x2" if upscale_name in ("relayvsr", "relayvsr-x2") else upscale_name
+            if not available.get(available_key):
+                return self.send_json({"ok": False, "error": "模型目录里没有该超分模型或对应 VAE，请先在电脑端检查模型文件"}, 400)
+            ups = {"name": upscale_name}
+            if upscale_name.startswith("relayvsr"):
+                detail = ups_spec.get("detail", 1.0)
+                interval = ups_spec.get("interval")
+                if (isinstance(detail, bool) or not isinstance(detail, (int, float))
+                        or not math.isfinite(detail) or not 0 <= detail <= 1):
+                    return self.send_json({"ok": False, "error": "RelayVSR 细节强度必须在 0 到 1 之间"}, 400)
+                ups["detail"] = round(float(detail), 3)
+                if interval not in (None, ""):
+                    if isinstance(interval, bool) or not isinstance(interval, int) or not 1 <= interval <= 120:
+                        return self.send_json({"ok": False, "error": "RelayVSR 关键帧间隔必须在 1 到 120 之间"}, 400)
+                    ups["interval"] = interval
+            else:
+                cfix = ups_spec.get("cfix", "lab")
+                tile = ups_spec.get("tile", 0)
+                if cfix not in ("lab", "wavelet", "adain", "off"):
+                    return self.send_json({"ok": False, "error": "SeedVR2 颜色校正选项无效"}, 400)
+                if isinstance(tile, bool) or not isinstance(tile, int) or tile not in (0, 512, 768, 1024):
+                    return self.send_json({"ok": False, "error": "SeedVR2 分块解码尺寸无效"}, 400)
+                ups.update(cfix=cfix, tile=tile)
+            mobile_extras = mobile_extras or {}
+            mobile_extras["ups"] = ups
 
         payload = {
             "tab": "ref" if mode == "ref" else ("fl" if mode == "fl" else "t2v"),
