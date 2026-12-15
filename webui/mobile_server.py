@@ -643,7 +643,7 @@ class MobileHandler(BaseHTTPRequestHandler):
 
         if mode == "ref" and (body.get("first_frame_id") or body.get("last_frame_id")):
             return self.send_json({"ok": False, "error": "参考视频模式不能携带首尾帧素材"}, 400)
-        if mode != "ref" and (body.get("reference_video_id") or body.get("clip_start") is not None or body.get("clip_end") is not None or body.get("person_image_id") or body.get("person_image_ids") or body.get("additional_video_ids") or body.get("audio_reference_ids") or body.get("audio_mode") is not None or audio_window_spec is not None or "expand_prompt" in body):
+        if mode != "ref" and (body.get("reference_video_id") or body.get("clip_start") is not None or body.get("clip_end") is not None or body.get("person_image_id") or body.get("person_image_ids") or body.get("additional_video_ids") or body.get("audio_reference_ids") or body.get("audio_mode") is not None or "video_options" in body or audio_window_spec is not None or "expand_prompt" in body):
             return self.send_json({"ok": False, "error": "该模式不能携带参考视频参数"}, 400)
 
         mobile_refmods = []
