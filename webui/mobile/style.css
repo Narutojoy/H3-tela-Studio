@@ -381,3 +381,15 @@ textarea:focus, select:focus {
 .person-look-meta .asset-prompt-only {
   padding: 7px 0 0;
 }
+
+.history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.history-action {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 0.82rem;
+}
