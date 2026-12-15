@@ -12,6 +12,15 @@ import mobile_server
 
 
 class MobileGatewayTests(unittest.TestCase):
+    def test_gateway_is_http_only_and_leaves_tls_to_reverse_proxy(self):
+        source = (ROOT / "webui" / "mobile_server.py").read_text(encoding="utf-8")
+        self.assertNotIn("import ssl", source)
+        self.assertNotIn("--tls-cert", source)
+        self.assertNotIn("--tls-key", source)
+        self.assertNotIn("MOBILE_STUDIO_TLS_CERT", source)
+        self.assertNotIn("MOBILE_STUDIO_TLS_KEY", source)
+        self.assertIn("反向代理终止 TLS", source)
+
     def test_pwa_manifest_and_service_worker_are_static_only(self):
         manifest_path = ROOT / "webui" / "mobile" / "manifest.webmanifest"
         worker_path = ROOT / "webui" / "mobile" / "sw.js"
