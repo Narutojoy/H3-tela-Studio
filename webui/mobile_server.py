@@ -368,8 +368,6 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "人脸模糊等级无效"}, 400)
         if (autofix or blur is not None) and mode != "ref":
             return self.send_json({"ok": False, "error": "自动修脸和人脸模糊只适用于参考视频模式"}, 400)
-        if (autofix or blur is not None) and not (status.get("tela") or {}).get("new"):
-            return self.send_json({"ok": False, "error": "当前 Tela 引擎版本不支持自动修脸或人脸模糊"}, 400)
         if (autofix or blur is not None) and inpaint_spec is not None:
             return self.send_json({"ok": False, "error": "自动修脸和人脸模糊不能与局部重绘同时使用"}, 400)
         latent_spec = body.get("latent")
@@ -432,6 +430,8 @@ class MobileHandler(BaseHTTPRequestHandler):
         tela = status.get("tela") or {}
         if tela.get("state") != "ready":
             return self.send_json({"ok": False, "error": "Tela 引擎尚未就绪，暂不能提交生成任务"}, 409)
+        if (autofix or blur is not None) and not tela.get("new"):
+            return self.send_json({"ok": False, "error": "当前 Tela 引擎版本不支持自动修脸或人脸模糊"}, 400)
 
         # H3 requires frame counts in the 17k+5 sequence. Match the desktop UI's
         # 24 fps rounding and trim the finished clip back to the requested seconds.
