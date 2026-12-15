@@ -55,6 +55,9 @@ class MobilePackagingTests(unittest.TestCase):
         self.assertNotIn("remoteaddress", launcher)
         self.assertNotIn("windowsprincipal", launcher)
         self.assertNotIn("administrator", launcher)
+        self.assertNotIn("tls-cert", launcher)
+        self.assertNotIn("tls-key", launcher)
+        self.assertNotIn("https://", launcher)
 
     def test_mobile_allowlist_does_not_open_arbitrary_webui_files(self):
         self.assertFalse(build_update.allowed("webui/private.env"))
