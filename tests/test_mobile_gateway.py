@@ -92,6 +92,11 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertFalse(mobile_server.mobile_checkpoint_matches_mode("ref", fl_model))
         self.assertFalse(mobile_server.mobile_checkpoint_matches_mode("fl", ref_model))
         self.assertFalse(mobile_server.mobile_checkpoint_matches_mode("t2v", ref_model))
+        # Prefer the actual server-side checkpoint filename when the UI label is generic.
+        self.assertTrue(mobile_server.mobile_checkpoint_matches_mode(
+            "ref", {"name": "主模型", "rel": "H3/ref2va_pruned_int8.safetensors"}))
+        self.assertTrue(mobile_server.mobile_checkpoint_matches_mode(
+            "t2v", {"name": "主模型", "path": r"E:\\models\\fl2va_pruned_int8.safetensors"}))
 
     def test_mobile_job_rejects_client_supplied_paths(self):
         body = json.dumps({"prompt": "test", "model_id": "H3/model.safetensors",
