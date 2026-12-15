@@ -44,6 +44,15 @@ class MobilePackagingTests(unittest.TestCase):
             self.assertTrue((destination / "mobile" / "sw.js").is_file())
             self.assertTrue((destination / "mobile" / "icon.svg").is_file())
 
+    def test_packaged_readme_describes_lan_http_only_setup(self):
+        readme = make_release.README
+        self.assertIn("局域网 IPv4", readme)
+        self.assertIn("只提供 HTTP", readme)
+        self.assertIn("反向代理终止 TLS", readme)
+        self.assertNotIn("WireGuard", readme)
+        self.assertNotIn("以管理员身份", readme)
+        self.assertNotIn("TLS 证书和私钥", readme)
+
     def test_launcher_is_network_product_agnostic(self):
         launcher = (ROOT / "webui" / "start_mobile_studio.ps1").read_text(encoding="utf-8").lower()
         self.assertIn("get-nettcpconnection -localport 8788 -state listen", launcher)
