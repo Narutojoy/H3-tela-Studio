@@ -47,13 +47,25 @@
     const tela = data.tela || {};
     const gpu = data.gpu || {};
     const current = data.current || {};
+    const system = data.system || {};
     text($("tela-state"), tela.state || "未知");
     text($("tela-detail"), tela.error || (tela.checkpoint ? "模型：" + tela.checkpoint : "引擎状态"));
     text($("gpu-name"), gpu.name || gpu.gpu || gpu.model || "显卡状态");
     text($("gpu-detail"), metricLine(gpu));
+    text($("system-name"), system.name || system.hostname || "系统内存");
+    text($("system-detail"), metricLine(system));
     text($("job-stage"), current.stage || (current.id ? current.status : "空闲"));
     text($("job-detail"), current.id ? [current.prompt, current.elapsed ? current.elapsed + " 秒" : ""].filter(Boolean).join(" · ") : "没有正在执行的任务");
-    text($("queue-count"), (data.queue || []).length);
+    const queued = Array.isArray(data.queue) ? data.queue : [];
+    text($("queue-count"), queued.length);
+    text($("queue-count-label"), queued.length + " 项等待中");
+    const queueList = $("queue");
+    queueList.replaceChildren();
+    queued.slice(0, 12).forEach((item, index) => {
+      const detail = [item.stage, item.size, item.frames ? item.frames + " 帧" : "", item.elapsed ? item.elapsed + " 秒" : ""].filter(Boolean).join(" · ");
+      addRow(queueList, item.prompt || ("任务 " + (index + 1)), detail, item.status || "排队");
+    });
+    if (!queued.length) addRow(queueList, "当前没有排队任务", "", "");
 
     const models = $("models");
     models.replaceChildren();
@@ -61,7 +73,8 @@
     const loras = (data.models && data.models.loras) || [];
     text($("model-count"), cps.length + " 个主模型 · " + loras.length + " 个 LoRA");
     cps.slice(0, 8).forEach(m => addRow(models, m.name, [m.rel, m.gb ? m.gb + " GB" : ""].filter(Boolean).join(" · "), m.bad ? "异常" : "主模型"));
-    if (!cps.length) addRow(models, "没有扫描到主模型", "检查小肥猴模型目录", "");
+    loras.slice(0, 8).forEach(m => addRow(models, m.name, m.file || "", "LoRA"));
+    if (!cps.length && !loras.length) addRow(models, "没有扫描到模型", "检查小肥猴模型目录", "");
 
     const inputs = $("inputs");
     inputs.replaceChildren();
