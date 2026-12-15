@@ -344,7 +344,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "audio_reference_ids", "audio_mode", "audio_window", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "dials", "refmods", "sampler", "cfg", "prompt_neg", "window_frames"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "video_options", "audio_reference_ids", "audio_mode", "audio_window", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "dials", "refmods", "sampler", "cfg", "prompt_neg", "window_frames"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
@@ -556,6 +556,43 @@ class MobileHandler(BaseHTTPRequestHandler):
             if video_path in additional_video_paths:
                 return self.send_json({"ok": False, "error": "主参考视频不能重复作为附加参考视频"}, 400)
 
+            video_options = body.get("video_options", [])
+            if not isinstance(video_options, list) or len(video_options) > 4:
+                return self.send_json({"ok": False, "error": "每个参考视频的独立参数列表无效"}, 400)
+            valid_video_ids = {video_id, *additional_video_ids}
+            video_suffixes = {}
+            seen_video_options = set()
+            window_count = math.ceil(frames / window_frames) if window_frames else 0
+            for option in video_options:
+                if not isinstance(option, dict) or set(option) - {"asset_id", "size", "windows"}:
+                    return self.send_json({"ok": False, "error": "参考视频独立参数包含不支持的字段"}, 400)
+                asset_id = option.get("asset_id")
+                ref_size = option.get("size", "")
+                windows = option.get("windows", "")
+                if (not isinstance(asset_id, str) or asset_id not in valid_video_ids
+                        or asset_id in seen_video_options
+                        or ref_size not in ("", "0.5mp", "0.23mp")
+                        or not isinstance(windows, str) or len(windows) > 80):
+                    return self.send_json({"ok": False, "error": "参考视频参数无效或素材不属于本次任务"}, 400)
+                suffix = ":" + ref_size if ref_size else ""
+                if windows.strip():
+                    if not window_frames or not re.fullmatch(r"\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*", windows.strip()):
+                        return self.send_json({"ok": False, "error": "窗口范围格式无效，需先启用分窗口；示例：0、0-2、0,2"}, 400)
+                    selected_windows = set()
+                    try:
+                        for part in windows.split(","):
+                            bounds = [int(x) for x in part.split("-", 1)]
+                            lo, hi = bounds[0], bounds[-1]
+                            if hi < lo or hi >= window_count:
+                                raise ValueError
+                            selected_windows.update(range(lo, hi + 1))
+                    except ValueError:
+                        return self.send_json({"ok": False, "error": f"窗口范围超出本次任务的有效范围（0 到 {max(0, window_count - 1)}）"}, 400)
+                    suffix += ":w" + windows.strip()
+                if suffix:
+                    video_suffixes[asset_id] = suffix
+                seen_video_options.add(asset_id)
+
             audio_ids = body.get("audio_reference_ids", [])
             audio_max = 3 if tela_caps.get("multi_audio") else 1
             try:
@@ -566,8 +603,10 @@ class MobileHandler(BaseHTTPRequestHandler):
 
             # Desktop request.refs ordering is Picture 1..n, Video 1..4, Audio 1..3.
             request_data["refs"].extend(person_paths)
-            request_data["refs"].append(video_path)
-            request_data["refs"].extend(additional_video_paths)
+            request_data["refs"].append(video_path + video_suffixes.get(video_id, ""))
+            request_data["refs"].extend(
+                path + video_suffixes.get(asset_id, "")
+                for asset_id, path in zip(additional_video_ids, additional_video_paths))
             request_data["refs"].extend(audio_paths)
             if len(audio_paths) > 1 and audio_mode == "forced":
                 audio_mode = "generate"
