@@ -1627,8 +1627,8 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "上游地址配置不安全"}, 500)
         connection = http.client.HTTPConnection("127.0.0.1", upstream.port, timeout=20)
         try:
-            payload = json.dumps({"path": matches[0]["path"]}, ensure_ascii=False).encode("utf-8")
-            connection.request("POST", "/api/inputs/clear", body=json.dumps({"paths": [asset_id]}).encode("utf-8"),
+            payload = json.dumps({"paths": [asset_id]}, ensure_ascii=False).encode("utf-8")
+            connection.request("POST", "/api/inputs/clear", body=payload,
                                headers={"Content-Type": "application/json",
                                         "Content-Length": str(len(payload))})
             response = connection.getresponse()
