@@ -79,6 +79,7 @@ UPSTREAM_PATHS = {
     "config": "/api/config",
     "inputs": "/api/inputs",
     "history": "/api/history",
+    "trash": "/api/inputs/trash",
     "refmods": "/api/refmods",
 }
 
@@ -280,6 +281,93 @@ class MobileHandler(BaseHTTPRequestHandler):
             except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
                 pass
 
+    def stream_asset_media(self, asset_id):
+        """Stream one exact indexed input, forwarding HTTP byte ranges for browser media controls."""
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,180}", asset_id):
+            return self.send_json({"ok": False, "error": "素材编号无效"}, 400)
+        inputs = self.upstream_json("inputs")
+        matches = [item for item in (inputs.get("items") or [])
+                   if isinstance(item, dict) and item.get("kind") in ("video", "audio")
+                   and ntpath.basename(str(item.get("path") or "")) == asset_id
+                   and item.get("path") and Path(item["path"]).is_file()]
+        if len(matches) != 1:
+            return self.send_json({"ok": False, "error": "素材不存在或编号不唯一"}, 404)
+        path = str(matches[0]["path"])
+        request = urllib.request.Request(self.server.upstream + "/file?" + urlencode({"path": path}),
+                                         headers={"Accept": "video/*,audio/*,application/octet-stream"})
+        byte_range = self.headers.get("Range")
+        if byte_range and re.fullmatch(r"bytes=\\d*-\\d*", byte_range):
+            request.add_header("Range", byte_range)
+        try:
+            response = urllib.request.urlopen(request, timeout=25)
+        except urllib.error.HTTPError as exc:
+            return self.send_json({"ok": False, "error": "素材文件不可读取"}, 404 if exc.code == 404 else 502)
+        except (OSError, urllib.error.URLError, TimeoutError):
+            return self.send_json({"ok": False, "error": "素材预览暂时不可用"}, 502)
+        with response:
+            code = response.getcode()
+            self.send_response(code)
+            self.send_header("Content-Type", response.headers.get("Content-Type", "application/octet-stream"))
+            for header in ("Content-Length", "Content-Range", "Accept-Ranges"):
+                value = response.headers.get(header)
+                if value:
+                    self.send_header(header, value)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            try:
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
+                pass
+
+    def mobile_trash_action(self, action):
+        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+            return self.send_json({"ok": False, "error": "请求必须使用 application/json"}, 415)
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+            if length <= 0 or length > 4096:
+                return self.send_json({"ok": False, "error": "请求体大小无效"}, 400)
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (ValueError, UnicodeError, json.JSONDecodeError):
+            return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
+        asset_id = body.get("asset_id") if isinstance(body, dict) else None
+        if not isinstance(asset_id, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,180}", asset_id):
+            return self.send_json({"ok": False, "error": "素材编号无效"}, 400)
+        try:
+            trash = self.upstream_json("trash")
+        except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+            return self.send_json({"ok": False, "error": "无法读取回收站"}, 502)
+        matches = [item for item in (trash.get("items") or []) if isinstance(item, dict)
+                   and ntpath.basename(str(item.get("path") or "")) == asset_id
+                   and item.get("path") and Path(item["path"]).is_file()]
+        if len(matches) != 1:
+            return self.send_json({"ok": False, "error": "回收站素材不存在或编号不唯一"}, 404)
+        upstream = urlsplit(self.server.upstream)
+        endpoint = "/api/inputs/restore" if action == "restore" else "/api/inputs/purge"
+        connection = http.client.HTTPConnection("127.0.0.1", upstream.port, timeout=20)
+        try:
+            payload = json.dumps({"paths": [asset_id]}).encode("utf-8")
+            connection.request("POST", endpoint, body=payload,
+                               headers={"Content-Type": "application/json", "Content-Length": str(len(payload))})
+            response = connection.getresponse()
+            raw = response.read(64 * 1024 + 1)
+            if len(raw) > 64 * 1024:
+                return self.send_json({"ok": False, "error": "小肥猴响应过大"}, 502)
+            result = json.loads(raw.decode("utf-8"))
+            expected = "restored" if action == "restore" else "deleted"
+            if response.status >= 400 or not isinstance(result, dict) or int(result.get(expected, 0)) != 1:
+                return self.send_json({"ok": False, "error": "恢复素材失败" if action == "restore" else "永久删除失败"}, 502)
+            return self.send_json({"ok": True, expected: 1})
+        except (OSError, http.client.HTTPException, ValueError, json.JSONDecodeError):
+            return self.send_json({"ok": False, "error": "回收站操作失败，请检查小肥猴后台"}, 502)
+        finally:
+            connection.close()
+
     def stream_asset_poster(self, asset_id):
         """Serve only the cached poster belonging to one exact indexed image/video asset."""
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,180}", asset_id):
@@ -356,6 +444,12 @@ class MobileHandler(BaseHTTPRequestHandler):
         checkpoints = config.get("checkpoints") or []
         loras = (config.get("loras") or []) + (config.get("loras_more") or [])
 
+        try:
+            refmod_data = self.upstream_json("refmods")
+        except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+            refmod_data = {"refmods": []}
+        model_refmods = [{"name": item.get("name"), "kb": item.get("kb")} for item in (refmod_data.get("refmods") or []) if isinstance(item, dict) and item.get("name")]
+
         return {
             "ok": True,
             "tela": {k: tela.get(k) for k in
@@ -377,8 +471,17 @@ class MobileHandler(BaseHTTPRequestHandler):
                 ],
                 "loras": [
                     {k: item.get(k) for k in ("name", "file", "mb")}
-                    for item in loras if isinstance(item, dict)
+                    for item in (config.get("loras") or []) if isinstance(item, dict)
                 ],
+                "loras_more": [
+                    {k: item.get(k) for k in ("name", "file", "mb")}
+                    for item in (config.get("loras_more") or []) if isinstance(item, dict)
+                ],
+                "controlnets": [{k: item.get(k) for k in ("name", "file", "mb")} for item in (config.get("controlnets") or []) if isinstance(item, dict)],
+                "latent_upscalers": [{k: item.get(k) for k in ("name", "file", "mb")} for item in (config.get("latent_upscalers") or []) if isinstance(item, dict)],
+                "dials": [{k: item.get(k) for k in ("name", "file", "mb")} for item in (config.get("dials") or []) if isinstance(item, dict)],
+                "upscalers": config.get("upscalers") or {},
+                "refmods": model_refmods,
             },
             "inputs": [
                 {**{k: item.get(k) for k in ("name", "kind", "created")},
@@ -1401,7 +1504,7 @@ class MobileHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urlsplit(self.path)
-        if parsed.query or parsed.fragment or parsed.path not in ("/m/api/upload", "/m/api/jobs", "/m/api/jobs/cancel", "/m/api/refmods/build", "/m/api/history/star", "/m/api/history/delete", "/m/api/prompt-preview", "/m/api/assets/delete"):
+        if parsed.query or parsed.fragment or parsed.path not in ("/m/api/upload", "/m/api/jobs", "/m/api/jobs/cancel", "/m/api/refmods/build", "/m/api/history/star", "/m/api/history/delete", "/m/api/prompt-preview", "/m/api/assets/delete", "/m/api/trash/restore", "/m/api/trash/purge"):
             return self.send_json({"ok": False, "error": "not found"}, 404)
         supplied = self.headers.get("Authorization", "")
         expected = "Bearer " + self.server.mobile_token
@@ -1423,6 +1526,10 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.mobile_history_action("delete")
         if parsed.path == "/m/api/assets/delete":
             return self.mobile_asset_delete()
+        if parsed.path == "/m/api/trash/restore":
+            return self.mobile_trash_action("restore")
+        if parsed.path == "/m/api/trash/purge":
+            return self.mobile_trash_action("purge")
         if self.headers.get("Transfer-Encoding"):
             return self.send_json({"ok": False, "error": "不支持分块传输，请使用带长度的文件上传"}, 411)
         try:
@@ -1775,6 +1882,26 @@ class MobileHandler(BaseHTTPRequestHandler):
         if parsed.path == "/m/api/logout":
             cookie = "MOBILE_STUDIO_SESSION=; HttpOnly; SameSite=Strict; Path=/m/api/; Max-Age=0"
             return self.send_json({"ok": True}, extra_headers=(("Set-Cookie", cookie),))
+        match = re.fullmatch(r"/m/api/assets/([A-Za-z0-9_.-]{1,180})/media", parsed.path)
+        if match:
+            try:
+                return self.stream_asset_media(match.group(1))
+            except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+                return self.send_json({"ok": False, "error": "素材预览暂时不可用"}, 502)
+        if parsed.path == "/m/api/trash":
+            try:
+                data = self.upstream_json("trash")
+                items = []
+                for item in data.get("items") or []:
+                    if not isinstance(item, dict) or not item.get("path"):
+                        continue
+                    asset_id = ntpath.basename(str(item["path"]))
+                    if re.fullmatch(r"[A-Za-z0-9_.-]{1,180}", asset_id):
+                        items.append({"asset_id": asset_id, "name": item.get("name") or asset_id,
+                                      "kind": item.get("kind") or "other", "trashed": item.get("trashed")})
+                return self.send_json({"ok": True, "items": items})
+            except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+                return self.send_json({"ok": False, "error": "无法读取回收站"}, 502)
         match = re.fullmatch(r"/m/api/assets/([A-Za-z0-9_.-]{1,180})/poster", parsed.path)
         if match:
             try:
