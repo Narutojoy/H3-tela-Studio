@@ -700,7 +700,7 @@
           wrapper.className = group === "extra-video" ? "asset-option video-asset-option" :
             group === "person" ? "asset-option person-asset-option" : "asset-check";
           const label = hasMeta ? document.createElement("label") : wrapper;
-          if (hasMeta) label.className = "asset-check";
+          if (hasMeta) label.className = group === "person" ? "asset-check person-asset-label" : "asset-check";
           const input = document.createElement("input");
           input.type = "checkbox";
           input.value = item.id;
@@ -714,31 +714,52 @@
             preview.alt = "";
             preview.src = "/m/api/assets/" + encodeURIComponent(item.id) + "/poster";
             if (group === "person") {
-              preview.title = "单击选择，再次单击取消；双击放大预览";
+              preview.title = "单击选择或取消；双击打开大图";
               let previewClickTimer = null;
+              let lastTouchAt = 0;
+              let suppressClickUntil = 0;
               const toggleSelection = () => {
                 input.checked = !input.checked;
                 input.dispatchEvent(new Event("change", { bubbles: true }));
               };
+              const openPreview = () => {
+                window.dispatchEvent(new CustomEvent("mobile-open-asset-image", {
+                  detail: {
+                    src: "/m/api/assets/" + encodeURIComponent(item.id) + "/media",
+                    name: item.name
+                  }
+                }));
+              };
+              const cancelPendingSelection = () => {
+                if (previewClickTimer) clearTimeout(previewClickTimer);
+                previewClickTimer = null;
+              };
               preview.addEventListener("click", event => {
                 event.preventDefault();
-                if (event.detail >= 2) {
-                  if (previewClickTimer) clearTimeout(previewClickTimer);
-                  previewClickTimer = null;
-                  window.dispatchEvent(new CustomEvent("mobile-open-asset-image", {
-                    detail: {
-                      src: "/m/api/assets/" + encodeURIComponent(item.id) + "/media",
-                      name: item.name
-                    }
-                  }));
-                  return;
-                }
-                if (previewClickTimer) clearTimeout(previewClickTimer);
+                if (Date.now() < suppressClickUntil) return;
+                cancelPendingSelection();
                 previewClickTimer = setTimeout(() => {
                   previewClickTimer = null;
                   toggleSelection();
-                }, 260);
+                }, 280);
               });
+              preview.addEventListener("dblclick", event => {
+                event.preventDefault();
+                cancelPendingSelection();
+                openPreview();
+              });
+              preview.addEventListener("touchend", event => {
+                const now = Date.now();
+                if (lastTouchAt && now - lastTouchAt < 350) {
+                  event.preventDefault();
+                  cancelPendingSelection();
+                  suppressClickUntil = now + 500;
+                  lastTouchAt = 0;
+                  openPreview();
+                } else {
+                  lastTouchAt = now;
+                }
+              }, { passive: false });
               input.addEventListener("change", () => wrapper.classList.toggle("selected", input.checked));
               wrapper.classList.toggle("selected", input.checked);
             }
