@@ -32,6 +32,20 @@
 
 设置 → 软件更新 → 检查更新。只换程序文件，`models`、素材、成片、设置不动；装到一半出错会自动回滚。没有网络时可以「从本地更新包安装」（Releases 里的 `H3-tela-Studio-<版本>-update.zip`）。
 
+## 手机端 Mobile Studio（实验版）
+
+完整发布包内包含独立手机网页。先正常启动「小肥猴H3-tela Studio.exe」，再在程序目录的 `webui` 文件夹中运行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\\start_mobile_studio.ps1"
+```
+
+启动脚本会列出本机 IPv4 地址，请选择电脑 WireGuard 隧道接口的地址，并输入 `YES` 确认。脚本会生成一次性访问令牌，手机连接同一 WireGuard 网络后，在浏览器打开脚本显示的 `http://<WireGuard-IP>:8788/mobile/` 地址并输入令牌。
+
+**安全要求：**不要把 8788 端口暴露到公网或普通局域网；如 Windows 防火墙拦截，只允许 WireGuard 接口访问 TCP 8788。当前移动网页通过 WireGuard 隧道内的 HTTP 工作，尚未提供 HTTPS/PWA 安装。关闭启动脚本窗口会停止移动端网关，不会停止桌面端小肥猴。
+
+移动端支持任务提交、素材上传、历史预览、取消任务，以及部分 H3 高级选项。此功能仍属实验版，正式使用前请先备份，不要把它当作桌面端全部功能的替代品。
+
 ## AI 控制（MCP）
 
 支持 MCP 的 AI（Claude Desktop、Claude Code、Cursor、Codex 等）可以直接控制这个软件：改生成参数、放素材、读分镜 md、提交生成、等出片、看历史、改设置、清缓存。AI 改的参数界面上马上能看到，你在界面上改的 AI 也读得到。
