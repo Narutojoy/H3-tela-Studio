@@ -38,11 +38,10 @@ README = """小肥猴 H3-tela Studio
 2. 双击「小肥猴H3-tela Studio.exe」。关掉窗口，后台和 tela 会一起停。
 
 手机端 Mobile Studio（实验版）
-先正常启动桌面程序，再打开 PowerShell，在 webui 文件夹中运行：
-  powershell -NoProfile -ExecutionPolicy Bypass -File ".\\start_mobile_studio.ps1"
-按提示选择手机能够访问的电脑局域网 IPv4 地址。脚本会启动独立 HTTP 网关（TCP 8788），生成一次性显示的访问令牌；在手机浏览器打开显示的地址并输入令牌即可。无需管理员权限，脚本不会修改 Windows 防火墙或任何网络配置。
-本服务只提供 HTTP。如需 HTTPS，请使用已有反向代理终止 TLS，并将 /mobile/ 和 /m/api/ 转发到本服务；证书由反向代理管理。普通 HTTP 下浏览器可能不启用 PWA 安装和离线缓存。
-不要把 8788 端口暴露到不可信网络。访问令牌不要放入 URL、截图或聊天记录。PWA 只缓存网页静态外壳，不缓存 API、历史视频或生成结果。关闭启动脚本只会停止移动网关，不会停止桌面程序。详细说明见项目源码仓库的 docs/MOBILE_STUDIO_MVP.md。
+手机网关随桌面程序自动启动和退出。点击桌面顶部的「手机控制」图标，用手机相机扫描二维码即可打开手机网页并自动登录，不需要单独运行脚本或手动输入令牌。
+二维码在本机生成，不会向第三方二维码服务发送令牌。二维码本身包含一次性登录令牌，请勿公开分享。每次启动桌面程序都会生成新令牌。
+本服务只提供 HTTP。如需 HTTPS，请使用已有反向代理终止 TLS；证书由反向代理管理。普通 HTTP 下浏览器可能不启用 PWA 安装和离线缓存。
+不要把手机服务端口暴露到不可信网络。PWA 只缓存网页静态外壳，不缓存 API、历史视频或生成结果。远程网络接入由用户现有网络自行负责，软件不配置或检测 WireGuard。详细说明见项目源码仓库的 docs/MOBILE_STUDIO_MVP.md。
 
 更新
 设置 → 软件更新 → 检查更新。只更新程序文件，models、素材、成片和设置都不会动。
@@ -104,16 +103,12 @@ def require_bundled_python(root: Path):
 
 
 def copy_mobile_assets(webui_src: Path, webui_dest: Path):
-    """把移动网关、独立页面和启动脚本带入完整 Windows 发布目录。"""
+    """把移动网关和独立页面带入完整 Windows 发布目录。"""
     webui_dest.mkdir(parents=True, exist_ok=True)
     gateway = webui_src / "mobile_server.py"
     if not gateway.is_file():
         raise FileNotFoundError(f"缺少移动端网关：{gateway}")
     shutil.copy2(gateway, webui_dest / gateway.name)
-    launcher = webui_src / "start_mobile_studio.ps1"
-    if not launcher.is_file():
-        raise FileNotFoundError(f"缺少移动端启动脚本：{launcher}")
-    shutil.copy2(launcher, webui_dest / launcher.name)
     mobile = webui_src / "mobile"
     if not mobile.is_dir():
         raise FileNotFoundError(f"缺少移动端页面目录：{mobile}")
