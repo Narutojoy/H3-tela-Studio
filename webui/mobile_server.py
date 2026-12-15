@@ -671,8 +671,9 @@ class MobileHandler(BaseHTTPRequestHandler):
             mode_label = "参考视频" if mode == "ref" else ("首尾帧" if mode == "fl" else "文生视频")
             return self.send_json({"ok": False, "error": f"{mode_label}模式需要 {required} 系列主模型，请在模型列表中选择对应模型"}, 400)
         tela = status.get("tela") or {}
-        if tela.get("state") != "ready":
-            return self.send_json({"ok": False, "error": "Tela 引擎尚未就绪，暂不能提交生成任务"}, 409)
+        # Match the desktop queue: a job may be accepted while Tela is stopped.
+        # The desktop worker starts Tela and loads the selected profile when it
+        # begins processing the queued job.
         if remake_preset and not tela.get("new"):
             return self.send_json({"ok": False, "error": "Viggle Remake 需要新版 Tela 引擎（0.5 及以上）"}, 400)
         if (autofix or blur is not None) and not tela.get("new"):
