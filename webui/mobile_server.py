@@ -14,7 +14,6 @@ import http.cookies
 import re
 import ipaddress
 import json
-import ssl
 import math
 import ntpath
 import os
@@ -1554,13 +1553,11 @@ class MobileHandler(BaseHTTPRequestHandler):
                                    "sizes": sorted(MOBILE_SIZES)})
         if parsed.path == "/m/api/health":
             cookie = ("MOBILE_STUDIO_SESSION=" + self.server.mobile_token +
-                      "; HttpOnly; SameSite=Strict; Path=/m/api/; Max-Age=28800" +
-                      ("; Secure" if getattr(self.server, "use_tls", False) else ""))
+                      "; HttpOnly; SameSite=Strict; Path=/m/api/; Max-Age=28800")
             return self.send_json({"ok": True, "gateway": "online"},
                                   extra_headers=(("Set-Cookie", cookie),))
         if parsed.path == "/m/api/logout":
-            cookie = ("MOBILE_STUDIO_SESSION=; HttpOnly; SameSite=Strict; Path=/m/api/; Max-Age=0" +
-                      ("; Secure" if getattr(self.server, "use_tls", False) else ""))
+            cookie = "MOBILE_STUDIO_SESSION=; HttpOnly; SameSite=Strict; Path=/m/api/; Max-Age=0"
             return self.send_json({"ok": True}, extra_headers=(("Set-Cookie", cookie),))
         match = re.fullmatch(r"/m/api/history/([A-Za-z0-9_-]{1,80})/video", parsed.path)
         if match:
@@ -1579,13 +1576,9 @@ class MobileHandler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description="H3-tela Studio mobile gateway")
     parser.add_argument("--host", default=os.environ.get("MOBILE_STUDIO_HOST", "127.0.0.1"),
-                        help="绑定的单一 IP；远程使用时填写电脑的 WireGuard IP，不要使用 0.0.0.0")
+                        help="绑定电脑上客户端可访问的明确 IPv4 地址；不要使用 0.0.0.0")
     parser.add_argument("--port", type=int, default=int(os.environ.get("MOBILE_STUDIO_PORT", "8788")))
     parser.add_argument("--upstream-port", type=int, default=int(os.environ.get("TELA_STUDIO_PORT", "8770")))
-    parser.add_argument("--tls-cert", default=os.environ.get("MOBILE_STUDIO_TLS_CERT", ""),
-                        help="可选 TLS 证书 PEM 文件；与 --tls-key 同时提供")
-    parser.add_argument("--tls-key", default=os.environ.get("MOBILE_STUDIO_TLS_KEY", ""),
-                        help="可选 TLS 私钥 PEM 文件；与 --tls-cert 同时提供")
     args = parser.parse_args()
 
     token = os.environ.get("MOBILE_STUDIO_TOKEN", "")
@@ -1598,37 +1591,17 @@ def main():
         print("--host 必须是明确的 IPv4/IPv6 地址，不能是主机名。", file=sys.stderr)
         return 2
     if address.version != 4 or address.is_unspecified or address.is_multicast:
-        print("--host 必须是明确的 IPv4 单播地址；请绑定电脑的 WireGuard IPv4 地址。", file=sys.stderr)
+        print("--host 必须是明确的 IPv4 单播地址；请绑定电脑上客户端可访问的地址。", file=sys.stderr)
         return 2
     if not (1 <= args.port <= 65535 and 1 <= args.upstream_port <= 65535):
         print("端口必须在 1–65535 之间。", file=sys.stderr)
         return 2
-    if bool(args.tls_cert) != bool(args.tls_key):
-        print("--tls-cert 和 --tls-key 必须同时提供。", file=sys.stderr)
-        return 2
-    use_tls = bool(args.tls_cert and args.tls_key)
-    if use_tls and (not Path(args.tls_cert).is_file() or not Path(args.tls_key).is_file()):
-        print("TLS 证书或私钥文件不存在。", file=sys.stderr)
-        return 2
-
     server = ThreadingHTTPServer((str(address), args.port), MobileHandler)
     server.mobile_token = token
     server.upstream = f"http://127.0.0.1:{args.upstream_port}"
-    server.use_tls = use_tls
-    if use_tls:
-        try:
-            tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
-            tls_context.load_cert_chain(certfile=args.tls_cert, keyfile=args.tls_key)
-            server.socket = tls_context.wrap_socket(server.socket, server_side=True)
-        except (OSError, ssl.SSLError) as exc:
-            server.server_close()
-            print(f"无法加载 TLS 证书或私钥：{exc}", file=sys.stderr)
-            return 2
-    scheme = "https" if use_tls else "http"
-    print(f"Mobile Studio 网关：{scheme}://{args.host}:{args.port}/mobile/")
+    print(f"Mobile Studio 网关（HTTP）：http://{args.host}:{args.port}/mobile/")
     print("提供状态、模型、素材、历史、受限生成任务、上传和任务取消；不开放删除或设置修改。")
-    print("请确保该 IP 是 WireGuard 接口地址，并在 Windows 防火墙中只允许 WireGuard 网络访问。")
+    print("如需 HTTPS，请在网关前使用现有反向代理终止 TLS；本服务本身只提供 HTTP。")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
