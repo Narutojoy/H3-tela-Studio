@@ -149,6 +149,9 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertEqual(captured["payload"], {"paths": [asset_id]})
 
     def test_mobile_trash_restore_uses_verified_item_and_desktop_restore_api(self):
+        from unittest.mock import patch
+        import tempfile
+
         body = json.dumps({"asset_id": "restore.png"}).encode()
         captured = {}
 
