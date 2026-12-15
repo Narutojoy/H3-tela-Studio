@@ -740,7 +740,16 @@
       text($("job-status"), "历史记录操作失败：" + (error.message || String(error)));
     }
   }
+  let refreshInFlight = false;
+  let refreshPending = false;
   async function refresh() {
+    // Coalesce timer/manual refreshes: never let an older overview response
+    // race a newer one and repaint the dashboard with stale task state.
+    if (refreshInFlight) {
+      refreshPending = true;
+      return;
+    }
+    refreshInFlight = true;
     try {
       const data = await api("/m/api/overview");
       render(data);
@@ -749,6 +758,12 @@
     } catch (error) {
       $("page-error").textContent = error.message || String(error);
       setConnection("offline", "连接中断");
+    } finally {
+      refreshInFlight = false;
+      if (refreshPending) {
+        refreshPending = false;
+        void refresh();
+      }
     }
   }
   function startPolling() {
