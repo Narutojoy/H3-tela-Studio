@@ -136,6 +136,32 @@ class MobileGatewayTests(unittest.TestCase):
             inputs["items"].append({"kind": "image", "path": handle.name})
             self.assertIsNone(mobile_server.resolve_image_asset(inputs, asset_id))
 
+    def test_mobile_audio_asset_id_resolves_only_unique_audio(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".wav") as handle:
+            inputs = {"items": [
+                {"kind": "audio", "path": handle.name},
+                {"kind": "video", "path": handle.name},
+            ]}
+            asset_id = Path(handle.name).name
+            self.assertEqual(mobile_server.resolve_audio_asset(inputs, asset_id), handle.name)
+            self.assertIsNone(mobile_server.resolve_audio_asset(inputs, "../" + asset_id))
+            inputs["items"].append({"kind": "audio", "path": handle.name})
+            self.assertIsNone(mobile_server.resolve_audio_asset(inputs, asset_id))
+
+    def test_mobile_resolve_asset_ids_enforces_limits_and_uniqueness(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".png") as first, tempfile.NamedTemporaryFile(suffix=".png") as second:
+            inputs = {"items": [{"kind": "image", "path": first.name},
+                                {"kind": "image", "path": second.name}]}
+            ids = [Path(first.name).name, Path(second.name).name]
+            self.assertEqual(mobile_server.resolve_asset_ids(inputs, ids, mobile_server.resolve_image_asset, 2, "人物图"),
+                             [first.name, second.name])
+            with self.assertRaises(ValueError):
+                mobile_server.resolve_asset_ids(inputs, ids + ids, mobile_server.resolve_image_asset, 4, "人物图")
+            with self.assertRaises(ValueError):
+                mobile_server.resolve_asset_ids(inputs, ids, mobile_server.resolve_image_asset, 1, "人物图")
+
     def test_mobile_reference_video_asset_id_resolves_only_unique_video(self):
         import tempfile
         with tempfile.NamedTemporaryFile(suffix=".mp4") as handle:
