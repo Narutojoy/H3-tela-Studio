@@ -7,7 +7,7 @@
   let historyLimit = 8;
   let historyFilter = "all";
   let jobEngineReady = false;
-  let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false, dial: false, audioWindow: false, refmods: false, referenceImageOptions: false, faceTools: false, sigmaShift: false };
+  let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false, dial: false, audioWindow: false, refmods: false, referenceImageOptions: false, faceTools: false, sigmaShift: false, remake: false };
 
   function text(el, value) { el.textContent = value == null || value === "" ? "—" : String(value); }
   function metricLine(obj) {
@@ -395,8 +395,10 @@
         refmods: !!data.supports_refmods,
         referenceImageOptions: !!data.supports_reference_image_options,
         faceTools: !!data.supports_reference_face_tools,
-        sigmaShift: !!data.supports_sigma_shift
+        sigmaShift: !!data.supports_sigma_shift,
+        remake: !!data.supports_remake
       };
+      $("job-ref-preset").disabled = !jobCapabilities.remake;
       select.replaceChildren();
       const usable = (data.checkpoints || []).filter(item => !item.bad);
       usable.forEach(item => {
