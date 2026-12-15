@@ -182,17 +182,13 @@
       }
       const loraSelect = $("job-lora");
       loraSelect.replaceChildren();
-      const noLora = document.createElement("option");
-      noLora.value = "";
-      noLora.textContent = "不使用 LoRA";
-      loraSelect.append(noLora);
       (data.loras || []).forEach(item => {
         const option = document.createElement("option");
         option.value = item.id;
         option.textContent = item.name + (item.mb ? " · " + item.mb + " MB" : "");
         loraSelect.append(option);
       });
-      $("job-lora-strength").disabled = !loraSelect.value;
+      $("job-lora-strength").disabled = loraSelect.selectedOptions.length === 0;
       const first = $("job-first-frame");
       const last = $("job-last-frame");
       const person = $("job-person-image");
@@ -315,9 +311,12 @@
       steps: Number($("job-steps").value),
       seed: $("job-seed").value.trim() === "" ? -1 : Number($("job-seed").value)
     };
-    if ($("job-lora").value) {
-      payload.lora_id = $("job-lora").value;
-      payload.lora_strength = Number($("job-lora-strength").value);
+    const selectedLoras = Array.from($("job-lora").selectedOptions).map(option => option.value);
+    if (selectedLoras.length) {
+      payload.loras = selectedLoras.map(id => ({
+        id,
+        strength: Number($("job-lora-strength").value)
+      }));
     }
     if (payload.mode === "fl") {
       payload.first_frame_id = $("job-first-frame").value;
@@ -368,7 +367,7 @@
   $("job-clip-start").addEventListener("input", updateJobButton);
   $("job-clip-end").addEventListener("input", updateJobButton);
   $("job-lora").addEventListener("change", () => {
-    $("job-lora-strength").disabled = !$("job-lora").value;
+    $("job-lora-strength").disabled = $("job-lora").selectedOptions.length === 0;
   });
   function uploadFile(file) {
     return new Promise((resolve, reject) => {
