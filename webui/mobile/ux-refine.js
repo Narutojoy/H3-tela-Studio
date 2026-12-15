@@ -205,6 +205,11 @@
     });
   }
 
+  document.addEventListener("mobile-open-asset-image", event => {
+    const detail = event.detail || {};
+    if (detail.src) openAssetImage(detail.src, detail.name);
+  });
+
   function openAssetImage(src, name) {
     let modal = $("asset-image-modal");
     if (!modal) {
