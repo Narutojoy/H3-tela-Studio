@@ -108,8 +108,19 @@ if ($tlsCert) {
 }
 $exitCode = 1
 try {
+    # Remove a stale rule left by an interrupted previous run, then create a
+    # temporary allow rule scoped to this local IP, interface, port and VPN source.
+    Get-NetFirewallRule -DisplayName $firewallRuleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+    New-NetFirewallRule -DisplayName $firewallRuleName -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8788 -LocalAddress $bindIp -RemoteAddress $remoteSpec -InterfaceAlias $localMatch.InterfaceAlias -Profile Any -ErrorAction Stop | Out-Null
+    $firewallRuleCreated = $true
+    Write-Host "已创建临时防火墙规则：仅允许上述远端来源通过所选本机接口访问 TCP 8788。"
+    Write-Host "网关退出后会自动删除该规则；若进程被强制终止，下一次启动会先清理旧规则。"
     & $python $gateway @gatewayArgs
     $exitCode = $LASTEXITCODE
+} catch {
+    Write-Host "移动网关启动失败：" -ForegroundColor Red
+    Write-Host $_.Exception.Message
+    $exitCode = 1
 } finally {
     if ($firewallRuleCreated) {
         Get-NetFirewallRule -DisplayName $firewallRuleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
@@ -137,17 +148,7 @@ if ($confirm -cne "YES") {
     Write-Host "已取消。"
     exit 0
 }
-try {
-    # Remove a stale rule left by an interrupted previous run, then create a
-    # temporary allow rule scoped to this local IP, interface, port and VPN source.
-    Get-NetFirewallRule -DisplayName $firewallRuleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
-    New-NetFirewallRule -DisplayName $firewallRuleName -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8788 -LocalAddress $bindIp -RemoteAddress $remoteSpec -InterfaceAlias $localMatch.InterfaceAlias -Profile Any -ErrorAction Stop | Out-Null
-    $firewallRuleCreated = $true
-} catch {
-    Write-Host "无法创建受限 Windows 防火墙规则，移动网关不会启动。" -ForegroundColor Red
-    Write-Host $_.Exception.Message
-    exit 1
-}
+# Firewall rule creation is delayed until all TLS inputs have been validated.
 $tlsCert = (Read-Host "TLS 证书 PEM 路径（没有证书请直接回车，使用 HTTP）").Trim().Trim('"')
 $tlsKey = ""
 if ($tlsCert) {
