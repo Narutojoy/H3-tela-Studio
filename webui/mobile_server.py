@@ -3,7 +3,7 @@
 The gateway binds to one explicit IP address, keeps the original H3-tela
 server on 127.0.0.1, and requires a bearer token. It exposes allowlisted
 status reads, history-ID video playback, bounded uploads, and constrained
-text-to-video job submission.
+T2V, I2V, and reference-video job submission.
 """
 from __future__ import annotations
 
@@ -77,6 +77,17 @@ UPSTREAM_PATHS = {
     "history": "/api/history",
 }
 
+
+def mobile_checkpoint_matches_mode(mode, model):
+    """Mirror the desktop tab's checkpoint-family restrictions."""
+    if not isinstance(model, dict):
+        return False
+    name = str(model.get("name") or model.get("rel") or "")
+    if mode in ("t2v", "fl"):
+        return bool(re.search(r"fl2va_pruned_int8", name, re.I))
+    if mode == "ref":
+        return bool(re.search(r"ref2va_pruned_int8", name, re.I))
+    return False
 
 def mobile_job_is_active(status, job_id):
     current = status.get("current") or {}
@@ -333,8 +344,10 @@ class MobileHandler(BaseHTTPRequestHandler):
                       if isinstance(x, dict) and x.get("rel") == model_id), None)
         if not model or model.get("bad") or not model.get("path") or not Path(model["path"]).is_file():
             return self.send_json({"ok": False, "error": "所选主模型不存在或无法读取，请刷新模型列表"}, 400)
-        if mode == "ref" and not re.search(r"ref2va", str(model.get("name") or model_id), re.I):
-            return self.send_json({"ok": False, "error": "参考视频模式需要 ref2va 系列主模型，请在模型列表中选择对应模型"}, 400)
+        if not mobile_checkpoint_matches_mode(mode, model):
+            required = "ref2va_pruned_int8" if mode == "ref" else "fl2va_pruned_int8"
+            mode_label = "参考视频" if mode == "ref" else ("首尾帧" if mode == "fl" else "文生视频")
+            return self.send_json({"ok": False, "error": f"{mode_label}模式需要 {required} 系列主模型，请在模型列表中选择对应模型"}, 400)
         tela = status.get("tela") or {}
         if tela.get("state") != "ready":
             return self.send_json({"ok": False, "error": "Tela 引擎尚未就绪，暂不能提交生成任务"}, 409)
@@ -760,7 +773,7 @@ def main():
     server.mobile_token = token
     server.upstream = f"http://127.0.0.1:{args.upstream_port}"
     print(f"Mobile Studio 只读网关：http://{args.host}:{args.port}/mobile/")
-    print("仅提供状态、模型、素材和历史只读数据；没有生成、删除或设置接口。")
+    print("提供状态、模型、素材、历史、受限生成任务、上传和任务取消；不开放删除或设置修改。")
     print("请确保该 IP 是 WireGuard 接口地址，并在 Windows 防火墙中只允许 WireGuard 网络访问。")
     try:
         server.serve_forever()
