@@ -200,6 +200,9 @@ class MobileGatewayTests(unittest.TestCase):
                     {"id": "h3/motion.safetensors", "strength": 0.8},
                     {"id": "h3/style.safetensors", "strength": 1.1},
                 ],
+                "sampler": "euler", "cfg": 1.5,
+                "prompt_neg": "blurry, distorted",
+                "window_frames": 141,
             }).encode()
             payloads = {
                 "config": {"checkpoints": [{
@@ -257,6 +260,11 @@ class MobileGatewayTests(unittest.TestCase):
                 {"file": "h3/motion.safetensors", "strength": 0.8},
                 {"file": "h3/style.safetensors", "strength": 1.1},
             ])
+            self.assertEqual(payload["request"]["sampler"], "euler")
+            self.assertEqual(payload["request"]["cfg"], 1.5)
+            self.assertEqual(payload["request"]["prompt_neg"], "blurry, distorted")
+            self.assertEqual(payload["request"]["window_frames"], 141)
+            self.assertEqual(payload["request"]["window_overlap"], 39)
             self.assertEqual(payload["trim"]["path"], video.name)
             self.assertEqual(payload["trim"]["start"], 2.0)
             self.assertEqual(payload["trim"]["end"], 6.508)
