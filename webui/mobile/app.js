@@ -341,7 +341,9 @@
       const last = $("job-last-frame");
       const personList = $("job-person-images");
       $("job-reference-image-size").disabled = !jobCapabilities.referenceImageOptions;
-      $("job-reference-image-size").parentElement.hidden = !jobCapabilities.referenceImageOptions;
+      $("job-reference-image-size").hidden = !jobCapabilities.referenceImageOptions;
+      $("job-reference-image-size").previousElementSibling.hidden = !jobCapabilities.referenceImageOptions;
+      $("job-reference-image-size").nextElementSibling.hidden = !jobCapabilities.referenceImageOptions;
       const extraVideoList = $("job-extra-videos");
       const audioList = $("job-audio-references");
       const maskSelect = $("job-mask-asset");
@@ -850,7 +852,14 @@
     updateJobButton();
   });
   $("job-extra-videos").addEventListener("input", updateJobButton);
-  $("job-person-images").addEventListener("change", updateJobButton);
+  $("job-person-images").addEventListener("change", event => {
+    const input = event.target;
+    if (input instanceof HTMLInputElement && input.dataset.assetGroup === "person") {
+      const promptOnly = input.closest(".person-asset-option")?.querySelector("[data-person-prompt-only]");
+      if (promptOnly) promptOnly.disabled = !jobCapabilities.referenceImageOptions || !input.checked;
+    }
+    updateJobButton();
+  });
   $("job-reference-image-size").addEventListener("change", updateJobButton);
   $("job-reference-video-size").addEventListener("change", updateJobButton);
   $("job-reference-video-windows").addEventListener("input", updateJobButton);
