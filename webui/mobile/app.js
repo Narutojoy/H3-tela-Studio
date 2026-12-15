@@ -410,6 +410,31 @@
             caption.textContent = "仅提示，不作为画面参考";
             meta.append(promptOnly, caption);
             wrapper.append(meta);
+            const lookDetails = document.createElement("details");
+            lookDetails.className = "person-look-meta";
+            const summary = document.createElement("summary");
+            summary.textContent = "外观 / 环境补充（可选）";
+            lookDetails.append(summary);
+            const lookInput = document.createElement("textarea");
+            lookInput.maxLength = 80;
+            lookInput.rows = 2;
+            lookInput.placeholder = "人物外观补充，例如银白色长发、红白制服";
+            lookInput.dataset.personLookField = "other";
+            const envInput = document.createElement("textarea");
+            envInput.maxLength = 80;
+            envInput.rows = 2;
+            envInput.placeholder = "环境补充，例如黄昏的林间小屋、暖色窗光";
+            envInput.dataset.personLookField = "envOther";
+            const sceneLabel = document.createElement("label");
+            sceneLabel.className = "asset-prompt-only";
+            const sceneInput = document.createElement("input");
+            sceneInput.type = "checkbox";
+            sceneInput.dataset.personScene = item.id;
+            const sceneCaption = document.createElement("span");
+            sceneCaption.textContent = "将这张图作为场景参考";
+            sceneLabel.append(sceneInput, sceneCaption);
+            lookDetails.append(lookInput, envInput, sceneLabel);
+            wrapper.append(lookDetails);
           }
           if (group === "extra-video") {
             const meta = document.createElement("div");
@@ -691,6 +716,13 @@
         payload.person_prompt_only_ids = Array.from($("job-person-images").querySelectorAll("input[data-person-prompt-only]:checked"))
           .map(input => input.dataset.personPromptOnly);
       }
+      payload.looks = selectedPersonInputs.map(input => {
+        const row = input.closest(".person-asset-option");
+        const other = row.querySelector('[data-person-look-field="other"]').value.trim();
+        const envOther = row.querySelector('[data-person-look-field="envOther"]').value.trim();
+        const scene = row.querySelector("[data-person-scene]").checked;
+        return other || envOther || scene ? { other, envOther, scene } : null;
+      });
       const selectedExtraVideoInputs = Array.from($("job-extra-videos").querySelectorAll('input[data-asset-group="extra-video"]:checked'));
       payload.additional_video_ids = selectedExtraVideoInputs.map(input => input.value);
       const videoOptions = [];
@@ -861,14 +893,26 @@
     updateJobButton();
   });
   $("job-extra-videos").addEventListener("input", updateJobButton);
+  function syncPersonLookControls() {
+    const selected = Array.from($("job-person-images").querySelectorAll('input[data-asset-group="person"]:checked'));
+    const firstId = selected[0]?.value || "";
+    $("job-person-images").querySelectorAll(".person-asset-option").forEach(row => {
+      const selectedInput = row.querySelector('input[data-asset-group="person"]');
+      const promptOnly = row.querySelector("[data-person-prompt-only]");
+      const scene = row.querySelector("[data-person-scene]");
+      if (promptOnly) promptOnly.disabled = !jobCapabilities.referenceImageOptions || !selectedInput.checked;
+      if (scene) {
+        scene.disabled = !selectedInput.checked || selectedInput.value === firstId;
+        if (scene.disabled) scene.checked = false;
+      }
+    });
+  }
   $("job-person-images").addEventListener("change", event => {
     const input = event.target;
-    if (input instanceof HTMLInputElement && input.dataset.assetGroup === "person") {
-      const promptOnly = input.closest(".person-asset-option")?.querySelector("[data-person-prompt-only]");
-      if (promptOnly) promptOnly.disabled = !jobCapabilities.referenceImageOptions || !input.checked;
-    }
+    if (input instanceof HTMLInputElement && input.dataset.assetGroup === "person") syncPersonLookControls();
     updateJobButton();
   });
+  $("job-person-images").addEventListener("input", updateJobButton);
   $("job-reference-image-size").addEventListener("change", updateJobButton);
   $("job-reference-video-size").addEventListener("change", updateJobButton);
   $("job-reference-video-windows").addEventListener("input", updateJobButton);
