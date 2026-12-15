@@ -180,8 +180,8 @@ def main():
     except ValueError:
         print("--host 必须是明确的 IPv4/IPv6 地址，不能是主机名。", file=sys.stderr)
         return 2
-    if address.is_unspecified or address.is_multicast:
-        print("--host 不允许使用 0.0.0.0、:: 或组播地址；请绑定电脑的 WireGuard IP。", file=sys.stderr)
+    if address.version != 4 or address.is_unspecified or address.is_multicast:
+        print("--host 必须是明确的 IPv4 单播地址；请绑定电脑的 WireGuard IPv4 地址。", file=sys.stderr)
         return 2
     if not (1 <= args.port <= 65535 and 1 <= args.upstream_port <= 65535):
         print("端口必须在 1–65535 之间。", file=sys.stderr)
