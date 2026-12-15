@@ -1,3 +1,4 @@
+import io
 import json
 import sys
 import types
@@ -74,6 +75,30 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertIn("640x1152", mobile_server.MOBILE_SIZES)
         self.assertIn("1152x640", mobile_server.MOBILE_SIZES)
         self.assertNotIn("4096x4096", mobile_server.MOBILE_SIZES)
+
+    def test_mobile_job_rejects_client_supplied_paths(self):
+        body = json.dumps({"prompt": "test", "model_id": "H3/model.safetensors",
+                           "seconds": 5, "size": "640x1152", "checkpoint": "C:\\secret\\model.safetensors"}).encode()
+        handler = types.SimpleNamespace(
+            headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+            rfile=io.BytesIO(body),
+            send_json=lambda value, status=200, extra_headers=(): (status, value),
+        )
+        status, result = mobile_server.MobileHandler.submit_text_video(handler)
+        self.assertEqual(status, 400)
+        self.assertIn("不支持的字段", result["error"])
+
+    def test_mobile_job_rejects_non_string_resolution(self):
+        body = json.dumps({"prompt": "test", "model_id": "H3/model.safetensors",
+                           "seconds": 5, "size": ["640x1152"]}).encode()
+        handler = types.SimpleNamespace(
+            headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+            rfile=io.BytesIO(body),
+            send_json=lambda value, status=200, extra_headers=(): (status, value),
+        )
+        status, result = mobile_server.MobileHandler.submit_text_video(handler)
+        self.assertEqual(status, 400)
+        self.assertIn("分辨率", result["error"])
 
     def test_upload_signature_checks_extension_and_content(self):
         self.assertTrue(mobile_server.valid_upload_signature(".png", b"\x89PNG\r\n\x1a\nrest"))
