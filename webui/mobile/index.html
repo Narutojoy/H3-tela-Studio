@@ -305,8 +305,15 @@
       </section>
 
       <section class="panel">
-        <div class="section-heading compact"><h2>最近历史</h2><span id="history-count" class="muted-text"></span></div>
+        <div class="section-heading compact"><h2>历史记录</h2><span id="history-count" class="muted-text"></span></div>
+        <label for="history-filter">筛选历史</label>
+        <select id="history-filter">
+          <option value="all">全部记录</option>
+          <option value="star">只看收藏</option>
+          <option value="fail">失败 / 未完成</option>
+        </select>
         <div id="history" class="simple-list"><p class="muted-text">尚未读取</p></div>
+        <button id="history-more" class="secondary history-more" type="button" hidden>再显示 8 条</button>
       </section>
 
       <div class="footer-actions">
