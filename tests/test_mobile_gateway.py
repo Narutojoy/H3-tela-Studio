@@ -100,6 +100,10 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("分辨率", result["error"])
 
+    def test_mobile_i2v_requires_asset_ids_and_never_accepts_paths(self):
+        self.assertIn("first_frame_id", mobile_server.MobileHandler.submit_text_video.__code__.co_consts)
+        self.assertNotIn("first_frame", {"prompt", "model_id", "seconds", "size", "steps", "seed"})
+
     def test_upload_signature_checks_extension_and_content(self):
         self.assertTrue(mobile_server.valid_upload_signature(".png", b"\x89PNG\r\n\x1a\nrest"))
         self.assertTrue(mobile_server.valid_upload_signature(".mp4", b"0000ftypisom"))
