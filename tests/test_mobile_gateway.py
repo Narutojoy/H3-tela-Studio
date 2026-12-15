@@ -197,6 +197,90 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertTrue(mobile_server.mobile_checkpoint_matches_mode(
             "t2v", {"name": "主模型", "path": r"E:\\models\\fl2va_pruned_int8.safetensors"}))
 
+    def test_mobile_checkpoint_allows_viggle_remake_family_only_for_remake_preset(self):
+        model = {"name": "viggle_remake_h3.safetensors"}
+        self.assertFalse(mobile_server.mobile_checkpoint_matches_mode("ref", model))
+        self.assertTrue(mobile_server.mobile_checkpoint_matches_mode("ref", model, remake=True))
+
+    def test_mobile_remake_preset_uses_desktop_sigma_and_video_first_refs(self):
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as folder:
+            names = ["model.safetensors", "person.png", "main.mp4", "extra.mp4", "voice.wav"]
+            paths = {}
+            for name in names:
+                path = Path(folder) / name
+                path.write_bytes(b"test")
+                paths[name] = str(path)
+            body = json.dumps({
+                "mode": "ref", "preset": "remake", "prompt": "replace the person",
+                "model_id": "H3/ref2va_pruned_int8.safetensors",
+                "seconds": 4, "size": "640x1152", "steps": 12, "seed": 7,
+                "reference_video_id": "main.mp4", "clip_start": 0, "clip_end": 4,
+                "person_image_ids": ["person.png"], "reference_image_size": "max",
+                "person_prompt_only_ids": ["person.png"],
+                "additional_video_ids": ["extra.mp4"],
+                "audio_reference_ids": ["voice.wav"], "audio_mode": "forced",
+                "sampler": "piflow", "cfg": 2.5, "expand_prompt": False,
+            }).encode()
+            payloads = {
+                "config": {"checkpoints": [{
+                    "rel": "H3/ref2va_pruned_int8.safetensors",
+                    "name": "ref2va_pruned_int8.safetensors",
+                    "bad": False, "path": paths["model.safetensors"],
+                }], "loras": [], "loras_more": []},
+                "status": {"tela": {"state": "ready", "new": True, "multi_audio": True,
+                                    "caps": {"refsz": True}}},
+                "inputs": {"items": [
+                    {"kind": "image", "path": paths["person.png"]},
+                    {"kind": "video", "path": paths["main.mp4"], "meta": {"duration": 8}},
+                    {"kind": "video", "path": paths["extra.mp4"], "meta": {"duration": 8}},
+                    {"kind": "audio", "path": paths["voice.wav"]},
+                ]},
+            }
+            captured = {}
+
+            class FakeResponse:
+                status = 200
+                def read(self, _limit):
+                    return b'{"ok":true,"id":"0123456789abcdef0123456789abcdef"}'
+
+            class FakeConnection:
+                def __init__(self, host, port, timeout=15):
+                    self.host, self.port, self.timeout = host, port, timeout
+                def request(self, method, path, body, headers):
+                    captured["payload"] = json.loads(body.decode("utf-8"))
+                def getresponse(self):
+                    return FakeResponse()
+                def close(self):
+                    pass
+
+            handler = types.SimpleNamespace(
+                headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+                rfile=io.BytesIO(body),
+                server=types.SimpleNamespace(upstream="http://127.0.0.1:8770"),
+                upstream_json=lambda key: payloads[key],
+                send_json=lambda value, status=200, extra_headers=(): (status, value),
+            )
+            with patch.object(mobile_server.http.client, "HTTPConnection", FakeConnection):
+                status, result = mobile_server.MobileHandler.submit_text_video(handler)
+
+            self.assertEqual(status, 200)
+            self.assertTrue(result["ok"])
+            request = captured["payload"]["request"]
+            self.assertEqual(request["refs"], [
+                paths["main.mp4"], paths["extra.mp4"], paths["person.png"] + ":max",
+                paths["voice.wav"],
+            ])
+            self.assertEqual(request["sampler"], "euler")
+            self.assertEqual(request["steps"], 6)
+            self.assertEqual(request["cfg"], 1)
+            self.assertIn("knots=1.0,0.990476,0.965243,0.923077,0.8,0.631579,0.0", request["options"])
+            self.assertIn("remake=on", request["options"])
+            self.assertIn("keyframe-until=0.9", request["options"])
+            self.assertEqual(request["audio"], "forced")
+
     def test_mobile_job_rejects_client_supplied_paths(self):
         body = json.dumps({"prompt": "test", "model_id": "H3/model.safetensors",
                            "seconds": 5, "size": "640x1152", "checkpoint": "C:\\secret\\model.safetensors"}).encode()
