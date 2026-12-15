@@ -696,6 +696,7 @@ class MobileGatewayTests(unittest.TestCase):
                 ],
                 "sampler": "euler", "cfg": 1.5,
                 "prompt_neg": "blurry, distorted",
+                "shift_video": 8.5, "shift_audio": 2.5,
                 "window_frames": 141,
             }).encode()
             payloads = {
@@ -707,7 +708,7 @@ class MobileGatewayTests(unittest.TestCase):
                     {"file": "h3/motion.safetensors", "name": "motion"},
                     {"file": "h3/style.safetensors", "name": "style"},
                 ], "loras_more": []},
-                "status": {"tela": {"state": "ready"}},
+                "status": {"tela": {"state": "ready", "new": True}},
                 "inputs": {"items": [{
                     "kind": "video", "path": video.name,
                     "meta": {"duration": 12.0},
@@ -756,6 +757,7 @@ class MobileGatewayTests(unittest.TestCase):
                 {"file": "h3/style.safetensors", "strength": 1.1},
             ])
             self.assertEqual(payload["request"]["sampler"], "euler")
+            self.assertEqual(payload["request"]["options"], ["shift=8.5/2.5"])
             self.assertEqual(payload["request"]["cfg"], 1.5)
             self.assertEqual(payload["request"]["prompt_neg"], "blurry, distorted")
             self.assertEqual(payload["request"]["window_frames"], 141)
