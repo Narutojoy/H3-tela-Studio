@@ -781,6 +781,8 @@ class MobileGatewayTests(unittest.TestCase):
                 "seconds": 4, "size": "640x1152", "steps": 6, "seed": 42,
                 "reference_video_id": "main.mp4", "clip_start": 1.0, "clip_end": 5.0,
                 "person_image_ids": ["person-a.png", "person-b.png"],
+                "reference_image_size": "max",
+                "person_prompt_only_ids": ["person-b.png"],
                 "additional_video_ids": ["extra-a.mp4", "extra-b.mp4"],
                 "audio_reference_ids": ["voice-a.wav", "voice-b.wav"],
                 "audio_mode": "forced",
@@ -797,7 +799,7 @@ class MobileGatewayTests(unittest.TestCase):
                     "name": "ref2va_pruned_int8.safetensors",
                     "bad": False, "path": paths["model.safetensors"],
                 }], "loras": [], "loras_more": []},
-                "status": {"tela": {"state": "ready", "new": True, "multi_audio": True}},
+                "status": {"tela": {"state": "ready", "new": True, "multi_audio": True, "caps": {"refsz": True}}},
                 "inputs": {"items": [
                     {"kind": "image", "path": paths["person-a.png"]},
                     {"kind": "image", "path": paths["person-b.png"]},
@@ -838,7 +840,7 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertEqual(status, 200)
             request = captured["payload"]["request"]
             self.assertEqual(request["refs"], [
-                paths["person-a.png"], paths["person-b.png"],
+                paths["person-a.png"] + ":max", paths["person-b.png"] + ":max:prompt",
                 paths["main.mp4"] + ":0.5mp:w0",
                 paths["extra-a.mp4"] + ":0.23mp:w0",
                 paths["extra-b.mp4"],
