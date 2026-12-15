@@ -713,7 +713,6 @@
     // authoritative list. This prevents stale status text from masking the
     // actual reason the Run button is disabled.
     const jobBlockers = [];
-    if (!jobEngineReady) jobBlockers.push("Tela 引擎尚未就绪");
     if (!$("job-model").value) jobBlockers.push("尚未选择主模型");
     if (!modelCompatible) jobBlockers.push(mode === "ref"
       ? (remakeMode ? "Viggle Remake 需要 ref2va 或 Remake 主模型" : "参考视频模式需要 ref2va 主模型")
@@ -768,6 +767,8 @@
       text($("job-status"), "RefMod 最多选择 8 个；每个强度需在 0 到 1 之间，重复次数需在 1 到 4 之间。");
     } else if (mode === "ref" && !videoWindowValid) {
       text($("job-status"), "参考视频的窗口范围格式无效或超出本次任务范围；请启用分窗口并检查从 0 开始的窗口编号。");
+    } else if (!jobEngineReady) {
+      text($("job-status"), "Tela 尚未启动。提交任务后，小肥猴桌面端会自动启动 Tela 并加载所选模型。");
     } else {
       text($("job-status"), "");
     }
@@ -1293,7 +1294,7 @@
       }
       text($("job-status"), data.tela_state === "ready"
         ? (usable.length ? "引擎已就绪。可选择 T2V 或使用素材库图片做首尾帧图生视频。" : "模型库中没有可用的主模型。")
-        : "Tela 当前状态：" + (data.tela_state || "未知") + "。请先在电脑端启动并等待引擎就绪。");
+        : "Tela 当前状态：" + (data.tela_state || "未知") + "。提交任务后，小肥猴桌面端会自动启动 Tela 并加载模型。");
       restoreJobPreferences();
       renderPromptTemplates();
       updateJobButton();
