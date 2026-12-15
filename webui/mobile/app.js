@@ -4,7 +4,7 @@
   let token = sessionStorage.getItem(tokenKey) || "";
   let timer = null;
   let jobEngineReady = false;
-  let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false, dial: false, audioWindow: false, refmods: false, referenceImageOptions: false, faceTools: false };
+  let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false, dial: false, audioWindow: false, refmods: false, referenceImageOptions: false, faceTools: false, sigmaShift: false };
 
   function text(el, value) { el.textContent = value == null || value === "" ? "—" : String(value); }
   function metricLine(obj) {
@@ -152,6 +152,11 @@
       $("job-autofix").checked = false;
       $("job-face-blur").value = "";
     }
+    $("job-shift-video").disabled = !jobCapabilities.sigmaShift;
+    $("job-shift-audio").disabled = !jobCapabilities.sigmaShift;
+    $("job-sigma-hint").textContent = jobCapabilities.sigmaShift
+      ? "新版 Tela 已支持 SigmaShift。留空分别使用默认偏移 12 / 3。"
+      : "当前 Tela 引擎未报告 SigmaShift 能力，暂不可设置。";
     $("job-autofix").disabled = mode !== "ref" || !jobCapabilities.faceTools || inpaintMode !== "";
     $("job-face-blur").disabled = mode !== "ref" || !jobCapabilities.faceTools || inpaintMode !== "";
     $("job-inpaint-mode").disabled = mode !== "ref" || !jobCapabilities.inpaint;
@@ -318,7 +323,8 @@
         audioWindow: !!data.supports_audio_window,
         refmods: !!data.supports_refmods,
         referenceImageOptions: !!data.supports_reference_image_options,
-        faceTools: !!data.supports_reference_face_tools
+        faceTools: !!data.supports_reference_face_tools,
+        sigmaShift: !!data.supports_sigma_shift
       };
       select.replaceChildren();
       const usable = (data.checkpoints || []).filter(item => !item.bad);
@@ -700,6 +706,12 @@
       }));
     }
     if ($("job-sampler").value) payload.sampler = $("job-sampler").value;
+    const shiftVideoText = $("job-shift-video").value.trim();
+    const shiftAudioText = $("job-shift-audio").value.trim();
+    if (shiftVideoText !== "" || shiftAudioText !== "") {
+      payload.shift_video = shiftVideoText === "" ? null : Number(shiftVideoText);
+      payload.shift_audio = shiftAudioText === "" ? null : Number(shiftAudioText);
+    }
     if ($("job-cfg").value.trim() !== "") payload.cfg = Number($("job-cfg").value);
     if ($("job-negative").value.trim()) payload.prompt_neg = $("job-negative").value.trim();
     if ($("job-window-frames").value) payload.window_frames = Number($("job-window-frames").value);
@@ -964,7 +976,7 @@
    "job-upscale-interval", "job-upscale-cfix", "job-upscale-tile",
    "job-audio-mode", "job-audio-window-enabled", "job-audio-window-start",
    "job-audio-window-end", "job-seconds", "job-window-frames",
-   "job-autofix", "job-face-blur"].forEach(id => {
+   "job-autofix", "job-face-blur", "job-shift-video", "job-shift-audio"].forEach(id => {
     $(id).addEventListener("change", updateJobButton);
     $(id).addEventListener("input", updateJobButton);
   });
