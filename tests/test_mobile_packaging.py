@@ -44,16 +44,17 @@ class MobilePackagingTests(unittest.TestCase):
             self.assertTrue((destination / "mobile" / "sw.js").is_file())
             self.assertTrue((destination / "mobile" / "icon.svg").is_file())
 
-    def test_launcher_firewall_is_scoped_to_wireguard_source(self):
-        launcher = (ROOT / "webui" / "start_mobile_studio.ps1").read_text(encoding="utf-8")
-        self.assertIn("New-NetFirewallRule", launcher)
-        self.assertIn("Get-NetTCPConnection -LocalPort 8788 -State Listen", launcher)
-        self.assertIn("-LocalAddress $bindIp", launcher)
-        self.assertIn("-RemoteAddress $remoteSpec", launcher)
-        self.assertIn("-InterfaceAlias $localMatch.InterfaceAlias", launcher)
-        self.assertIn("Remove-NetFirewallRule", launcher)
-        self.assertEqual(launcher.count('$remoteSpec = (Read-Host'), 1)
-        self.assertEqual(launcher.count("exit $exitCode"), 1)
+    def test_launcher_is_network_product_agnostic(self):
+        launcher = (ROOT / "webui" / "start_mobile_studio.ps1").read_text(encoding="utf-8").lower()
+        self.assertIn("get-nettcpconnection -localport 8788 -state listen", launcher)
+        self.assertIn("read-host \"请输入本机 ipv4 地址\"", launcher)
+        self.assertIn("new-netfirewallrule", launcher) is False
+        self.assertNotIn("remove-netfirewallrule", launcher)
+        self.assertNotIn("wireguard", launcher)
+        self.assertNotIn("wg easy", launcher)
+        self.assertNotIn("remoteaddress", launcher)
+        self.assertNotIn("windowsprincipal", launcher)
+        self.assertNotIn("administrator", launcher)
 
     def test_mobile_allowlist_does_not_open_arbitrary_webui_files(self):
         self.assertFalse(build_update.allowed("webui/private.env"))
