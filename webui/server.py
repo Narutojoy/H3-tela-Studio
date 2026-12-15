@@ -9,6 +9,8 @@ import mimetypes
 import os
 import re
 import shutil
+import socket
+import secrets
 import struct
 import subprocess
 import sys
@@ -2891,6 +2893,8 @@ class Handler(BaseHTTPRequestHandler):
             if p:
                 return self.send_file(p, download=q.get("dl", ["0"])[0] == "1")
             return self.send_json({"ok": False, "error": "not found"}, 404)
+        if path == "/api/mobile/access":
+            return self.send_json(dict(MOBILE_ACCESS))
         if path == "/api/config":
             return self.send_json({"ok": True, "models_dir": str(models_dir()), **scan_models()})
         if path == "/api/settings":
@@ -3473,6 +3477,53 @@ class Handler(BaseHTTPRequestHandler):
 
 UPDATER = updater.Updater()
 
+# ---------------------------------------------------------------- 手机控制服务：随桌面端同进程启动，桌面退出时自动停止
+MOBILE_ACCESS = {"ok": False, "enabled": False, "url": "", "token": "", "error": ""}
+MOBILE_HTTPD = None
+
+
+def start_mobile_gateway(upstream_port):
+    """在本机 LAN IPv4 上启动受令牌保护的独立移动端网关。"""
+    global MOBILE_HTTPD
+    try:
+        import mobile_server
+        candidates = []
+        for item in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET, socket.SOCK_STREAM):
+            address = item[4][0]
+            try:
+                ip = ipaddress.ip_address(address)
+                if ip.version == 4 and ip.is_private and not ip.is_loopback and not ip.is_link_local:
+                    candidates.append(address)
+            except ValueError:
+                continue
+        candidates = list(dict.fromkeys(candidates))
+        if not candidates:
+            raise RuntimeError("没有检测到可供手机访问的局域网 IPv4 地址")
+        bind_ip = candidates[0]
+        token = secrets.token_urlsafe(32)
+        httpd = ThreadingHTTPServer((bind_ip, 8788), mobile_server.MobileHandler)
+        httpd.mobile_token = token
+        httpd.upstream = f"http://127.0.0.1:{upstream_port}"
+        threading.Thread(target=httpd.serve_forever, name="MobileStudio", daemon=True).start()
+        MOBILE_HTTPD = httpd
+        MOBILE_ACCESS.update(ok=True, enabled=True, url=f"http://{bind_ip}:8788/mobile/",
+                             token=token, error="")
+        print(f"手机控制已启动：http://{bind_ip}:8788/mobile/")
+    except Exception as exc:
+        MOBILE_ACCESS.update(ok=True, enabled=False, url="", token="", error=str(exc))
+        print(f"手机控制暂不可用：{exc}")
+
+
+def stop_mobile_gateway():
+    global MOBILE_HTTPD
+    if MOBILE_HTTPD is not None:
+        try:
+            MOBILE_HTTPD.shutdown()
+            MOBILE_HTTPD.server_close()
+        except Exception:
+            pass
+        MOBILE_HTTPD = None
+
 
 def main():
     port = int(SETTINGS["webui_port"])
@@ -3485,6 +3536,7 @@ def main():
         return
     shown = re.sub(r"^(\d+\.\d+)\.0$", r"\1", app_version())                 # 对外只写两段：1.1.0 → 1.1
     print(f"小肥猴 H3-tela Studio v{shown}：http://127.0.0.1:{port}    （关掉这个窗口会同时停止 tela）")
+    start_mobile_gateway(port)
     print(f"模型目录：{models_dir()}" + ("" if (models_dir() / "diffusion_models").is_dir() else "    （里面还没有 diffusion_models，先把模型包解压进去）"))
     updater.cleanup()
     # 启动后悄悄查一次有没有新版本，查不到不打扰
@@ -3500,6 +3552,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        stop_mobile_gateway()
         TELA.stop()
 
 
