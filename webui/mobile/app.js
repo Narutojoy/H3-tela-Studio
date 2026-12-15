@@ -143,7 +143,13 @@
         remove.textContent = "移除记录";
         remove.setAttribute("aria-label", "只移除历史记录，不删除视频文件");
         remove.addEventListener("click", () => mobileHistoryAction(item.id, "delete"));
-        actions.append(star, remove);
+        const reuse = document.createElement("button");
+        reuse.type = "button";
+        reuse.className = "secondary history-action";
+        reuse.textContent = "复用参数";
+        reuse.setAttribute("aria-label", "恢复这条历史任务的基础生成参数");
+        reuse.addEventListener("click", () => reuseHistoryParameters(item.id));
+        actions.append(star, remove, reuse);
         row.append(actions);
       }
       history.append(row);
@@ -657,6 +663,36 @@
       jobEngineReady = false;
       button.disabled = true;
       text($("job-status"), "读取模型列表失败：" + (error.message || String(error)));
+    }
+  }
+  async function reuseHistoryParameters(id) {
+    try {
+      const result = await api("/m/api/history/" + encodeURIComponent(id) + "/reuse");
+      const saved = result.reuse || {};
+      if (!saved.model_id || !saved.prompt) throw new Error("历史记录缺少可恢复的基础参数");
+      $("job-mode").value = saved.mode || "t2v";
+      $("job-mode").dispatchEvent(new Event("change"));
+      $("job-prompt").value = saved.prompt;
+      $("job-model").value = saved.model_id;
+      $("job-size").value = saved.size || "640x1152";
+      $("job-seconds").value = saved.seconds || 6;
+      $("job-steps").value = saved.steps || 6;
+      $("job-seed").value = saved.seed == null ? -1 : saved.seed;
+      const wanted = new Map((saved.loras || []).map(item => [item.id, item.strength]));
+      Array.from($("job-lora").options).forEach(option => { option.selected = wanted.has(option.value); });
+      if (wanted.size) {
+        const strengths = Array.from(wanted.values());
+        $("job-lora-strength").value = strengths[0];
+        if (strengths.some(value => Math.abs(value - strengths[0]) > 0.001)) {
+          (saved.warnings || (saved.warnings = [])).push("原 LoRA 强度不一致，手机端统一按第一个 LoRA 的强度恢复。");
+        }
+      }
+      $("job-lora").dispatchEvent(new Event("change"));
+      const warnings = Array.isArray(saved.warnings) ? saved.warnings : [];
+      text($("job-status"), "已恢复基础参数。" + (warnings.length ? " 注意：" + warnings.join("；") : ""));
+      $("job-prompt").scrollIntoView({ behavior: "smooth", block: "center" });
+    } catch (error) {
+      text($("job-status"), "复用失败：" + (error.message || String(error)));
     }
   }
   async function mobileHistoryAction(id, action, starValue) {
