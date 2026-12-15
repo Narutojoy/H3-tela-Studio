@@ -19,6 +19,7 @@
       <h1>Mobile Studio</h1>
     </div>
     <div class="topbar-actions">
+      <button id="theme-toggle" class="secondary theme-toggle" type="button" aria-label="切换外观">外观：跟随系统</button>
       <button id="install-app" class="secondary" type="button" hidden>安装到手机</button>
       <span id="connection" class="pill muted">未连接</span>
     </div>
@@ -51,10 +52,12 @@
         </div>
         <select id="job-mode" class="visually-hidden" aria-hidden="true" tabindex="-1"><option value="t2v">文本转视频（T2V）</option><option value="fl">首尾帧图生视频（I2V）</option><option value="ref">参考视频生成（动作/镜头参考）</option></select>
         <div id="job-frame-assets" hidden>
-          <label for="job-first-frame">首帧图片（必选）</label>
-          <select id="job-first-frame"><option value="">读取素材库中…</option></select>
-          <label for="job-last-frame">尾帧图片（可选）</label>
-          <select id="job-last-frame"><option value="">不指定尾帧</option></select>
+          <label>首帧图片（必选）</label>
+          <div id="job-first-frame-grid" class="media-card-grid"></div>
+          <select id="job-first-frame" class="visually-hidden"><option value="">读取素材库中…</option></select>
+          <label>尾帧图片（可选）</label>
+          <div id="job-last-frame-grid" class="media-card-grid"></div>
+          <select id="job-last-frame" class="visually-hidden"><option value="">不指定尾帧</option></select>
         </div>
         <div id="job-ref-assets" hidden>
           <label for="job-ref-preset">参考视频预设</label>
@@ -62,7 +65,8 @@
           <p class="muted-text">Remake 会自动将参考视频排在人物图之前，并使用桌面端同款 Sigma 和参数。需要主参考视频，以及至少一张人物图或一个 RefMod。</p>
           <label for="job-reference-video">参考视频（必选）</label>
           <div class="asset-picker-heading"><span>参考视频素材</span><button id="job-assets-refresh" type="button" class="text-button">刷新素材</button></div>
-          <select id="job-reference-video"><option value="">正在读取素材库…</option></select>
+          <div id="job-reference-video-grid" class="media-card-grid video-card-grid"><p class="muted-text">正在读取视频素材…</p></div>
+          <select id="job-reference-video" class="visually-hidden"><option value="">正在读取素材库…</option></select>
           <p id="job-video-status" class="field-status" role="status">正在读取视频素材列表…</p>
           <div class="job-grid">
             <div><label for="job-clip-start">截取开始（秒）</label><input id="job-clip-start" type="number" min="0" step="0.1" value="0"></div>
@@ -236,6 +240,18 @@
           <div class="group-heading"><span class="group-kicker">03 / PROMPT & MODEL</span><h3>提示词与模型</h3><p>描述画面内容，选择 H3 主模型及 LoRA。</p></div>
         <label for="job-prompt">提示词</label>
         <textarea id="job-prompt" rows="5" maxlength="8000" placeholder="描述你希望生成的视频画面、动作和镜头。"></textarea>
+        <div class="prompt-toolbox">
+          <div class="prompt-tool-row">
+            <label for="job-template">小肥猴提示词模板</label>
+            <select id="job-template"><option value="">选择一个内置模板…</option></select>
+            <button id="job-template-apply" type="button" class="secondary" disabled>套用模板</button>
+            <button id="job-template-save" type="button" class="secondary">保存为我的模板</button>
+          </div>
+          <div class="prompt-tool-row prompt-actions">
+            <button id="job-prompt-preview" type="button" class="secondary">预览最终提示词</button>
+            <span id="job-prompt-hint" class="muted-text">参考生视频可预览自动扩写后的六段式提示词。</span>
+          </div>
+        </div>
         <label for="job-model">主模型</label>
         <select id="job-model"><option value="">读取模型列表中…</option></select>
         <label for="job-lora">LoRA（可多选，最多 8 个）</label>
@@ -364,6 +380,14 @@
         <span id="updated" class="muted-text">尚未更新</span>
         <button id="disconnect" class="secondary">断开连接</button>
       </div>
+      <section id="prompt-preview-modal" class="prompt-preview-modal" hidden aria-modal="true" role="dialog" aria-labelledby="prompt-preview-title">
+        <div class="prompt-preview-sheet">
+          <div class="prompt-preview-head"><div><p class="eyebrow">PROMPT INSPECTOR</p><h2 id="prompt-preview-title">最终提示词预览</h2></div><button id="prompt-preview-close" class="secondary" type="button">关闭</button></div>
+          <p id="prompt-preview-note" class="muted-text"></p>
+          <pre id="prompt-preview-text" class="prompt-preview-text"></pre>
+          <div class="prompt-preview-actions"><button id="prompt-preview-copy" class="secondary" type="button">复制提示词</button></div>
+        </div>
+      </section>
       <nav class="mobile-tabbar" aria-label="主导航">
         <button type="button" data-tab="create" class="active" aria-current="page"><span class="tab-icon">✦</span><span>创作</span></button>
         <button type="button" data-tab="enhance" aria-current="false"><span class="tab-icon">✧</span><span>增强</span></button>
