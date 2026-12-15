@@ -478,7 +478,9 @@
     $("job-clip-end").max = String(duration);
     const note = length > 60
       ? "所选片段超过 H3 单次 60 秒上限，请拖动时间轴缩短到 60 秒以内。"
-      : "拖动时间轴两端可精确选择片段，也可以直接修改开始和结束时间。";
+      : duration > 60
+        ? "该视频超过 60 秒，H3 单次最多处理 60 秒；请拖动时间轴选择其中一段。"
+        : "拖动时间轴两端可精确选择片段，也可以直接修改开始和结束时间。";
     $("job-video-trim-note").textContent = note;
     $("job-video-trim-note").classList.toggle("error", length > 60);
     $("job-video-trim-all").disabled = duration > 60;
@@ -1806,7 +1808,9 @@
     let mode = handle ? handle.dataset.trimHandle : "end";
     if (!handle) {
       const time = timeAt(event.clientX);
-      mode = Math.abs(time - start) <= Math.abs(time - end) ? "start" : "end";
+      mode = time >= start && time <= end
+        ? "move"
+        : Math.abs(time - start) <= Math.abs(time - end) ? "start" : "end";
     }
     const initialTime = timeAt(event.clientX);
     const initialStart = start, initialEnd = end;
