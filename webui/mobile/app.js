@@ -4,6 +4,7 @@
   let token = sessionStorage.getItem(tokenKey) || "";
   let timer = null;
   let jobEngineReady = false;
+  let jobCapabilities = { inpaint: false, controlnet: false };
 
   function text(el, value) { el.textContent = value == null || value === "" ? "—" : String(value); }
   function metricLine(obj) {
@@ -142,6 +143,15 @@
     $("job-frame-assets").hidden = mode !== "fl";
     $("job-ref-assets").hidden = mode !== "ref";
     $("job-seconds-wrap").hidden = mode === "ref";
+    const inpaintMode = $("job-inpaint-mode").value;
+    $("job-inpaint-controls").hidden = inpaintMode === "";
+    $("job-mask-asset").disabled = inpaintMode !== "mask";
+    $("job-mask-invert").disabled = inpaintMode !== "mask";
+    const controlEnabled = $("job-controlnet-enabled").checked;
+    $("job-controlnet-controls").hidden = !controlEnabled;
+    $("job-controlnet-source").querySelector('option[value="edges"]').disabled = mode !== "ref";
+    if (mode !== "ref" && $("job-controlnet-source").value === "edges") $("job-controlnet-source").value = "asset";
+    $("job-controlnet-media-wrap").hidden = !controlEnabled || $("job-controlnet-source").value === "edges";
     const start = Number($("job-clip-start").value);
     const end = Number($("job-clip-end").value);
     const selectedVideo = ($("job-reference-video").selectedOptions[0] || {}).dataset.duration;
@@ -152,11 +162,29 @@
     const clipValid = Number.isFinite(start) && Number.isFinite(end) &&
       start >= 0 && end - start >= 1 && end - start <= 15 &&
       (videoDuration === null || end <= videoDuration);
+    const maskValid = inpaintMode !== "mask" || !!$("job-mask-asset").value;
+    const inpaintValid = inpaintMode === "" || (jobCapabilities.inpaint && maskValid);
+    const controlSource = $("job-controlnet-source").value;
+    const controlValid = !controlEnabled || (jobCapabilities.controlnet && !!$("job-controlnet-model").value &&
+      (controlSource === "edges" || !!$("job-controlnet-media").value) &&
+      Number($("job-controlnet-end").value) > Number($("job-controlnet-start").value));
+    const featureConflict = controlEnabled && inpaintMode !== "";
     $("job-submit").disabled = !jobEngineReady || !$("job-model").value || !modelCompatible ||
       (mode === "fl" && !$("job-first-frame").value) ||
-      (mode === "ref" && (!$("job-reference-video").value || !clipValid));
+      (mode === "ref" && (!$("job-reference-video").value || !clipValid)) ||
+      (mode === "ref" && (!inpaintValid || !controlValid || featureConflict));
     if (mode === "ref" && !modelCompatible) {
       text($("job-status"), "参考视频模式需要 ref2va 系列主模型，请先在主模型列表中选择对应模型。");
+    } else if (mode === "ref" && inpaintMode !== "" && !jobCapabilities.inpaint) {
+      text($("job-status"), "当前 Tela 引擎版本不支持局部重绘。");
+    } else if (mode === "ref" && !maskValid) {
+      text($("job-status"), "使用遮罩模式时，请先选择遮罩图片或视频。");
+    } else if (mode === "ref" && controlEnabled && !jobCapabilities.controlnet) {
+      text($("job-status"), "当前 Tela 引擎版本不支持 ControlNet，或未找到 ControlNet 模型。");
+    } else if (mode === "ref" && featureConflict) {
+      text($("job-status"), "局部重绘与 ControlNet 不能同时启用。");
+    } else if (mode === "ref" && controlEnabled && !controlValid) {
+      text($("job-status"), "请选择 ControlNet 模型和控制素材，并检查采样起止进度。");
     }
   }
   async function loadJobOptions() {
@@ -165,6 +193,10 @@
     try {
       const data = await api("/m/api/options");
       jobEngineReady = data.tela_state === "ready";
+      jobCapabilities = {
+        inpaint: !!data.supports_inpaint,
+        controlnet: !!data.supports_controlnet && (data.controlnets || []).length > 0
+      };
       select.replaceChildren();
       const usable = (data.checkpoints || []).filter(item => !item.bad);
       usable.forEach(item => {
@@ -194,11 +226,17 @@
       const personList = $("job-person-images");
       const extraVideoList = $("job-extra-videos");
       const audioList = $("job-audio-references");
+      const maskSelect = $("job-mask-asset");
+      const controlMediaSelect = $("job-controlnet-media");
+      const controlModelSelect = $("job-controlnet-model");
       first.replaceChildren();
       last.replaceChildren();
       personList.replaceChildren();
       extraVideoList.replaceChildren();
       audioList.replaceChildren();
+      maskSelect.replaceChildren();
+      controlMediaSelect.replaceChildren();
+      controlModelSelect.replaceChildren();
       function fillAssetChecks(container, items, group, limit, disabled, emptyLabel) {
         if (!items.length) {
           const empty = document.createElement("p");
@@ -233,6 +271,24 @@
         data.supports_additional_videos ? false : "当前 Tela 引擎版本不支持附加参考视频", "素材库中没有视频");
       fillAssetChecks(audioList, data.audios || [], "audio", data.supports_multi_audio ? 3 : 1,
         false, "素材库中没有音频");
+      function fillSelect(selectElement, items, placeholderText, labelOf) {
+        const placeholder = document.createElement("option");
+        placeholder.value = "";
+        placeholder.textContent = placeholderText;
+        selectElement.append(placeholder);
+        items.forEach(item => {
+          const option = document.createElement("option");
+          option.value = item.id;
+          option.textContent = labelOf(item);
+          selectElement.append(option);
+        });
+      }
+      const maskAssets = [...(data.images || []), ...(data.videos || [])];
+      fillSelect(maskSelect, maskAssets, "请选择图片或遮罩视频", item => item.name + (item.duration ? " · 视频 " + Number(item.duration).toFixed(1) + " 秒" : " · 图片"));
+      fillSelect(controlMediaSelect, data.control_assets || [], "请选择控制图片或视频", item => item.name + (item.kind === "video" ? " · 视频" : " · 图片"));
+      fillSelect(controlModelSelect, data.controlnets || [], (data.controlnets || []).length ? "请选择 ControlNet 模型" : "没有可用的 ControlNet 模型", item => item.name + (item.mb ? " · " + item.mb + " MB" : ""));
+      $("job-controlnet-enabled").disabled = !jobCapabilities.controlnet;
+      $("job-inpaint-mode").disabled = !jobCapabilities.inpaint;
       const firstPlaceholder = document.createElement("option");
       firstPlaceholder.value = "";
       firstPlaceholder.textContent = (data.images || []).length ? "请选择首帧图片" : "素材库中没有图片";
@@ -242,7 +298,7 @@
       lastPlaceholder.textContent = "不指定尾帧";
       last.append(lastPlaceholder);
       (data.images || []).forEach(item => {
-        for (const target of [first, last, $("job-person-image")]) {
+        for (const target of [first, last]) {
           const option = document.createElement("option");
           option.value = item.id;
           option.textContent = item.name;
@@ -372,6 +428,28 @@
       }
       payload.audio_mode = $("job-audio-mode").value;
       payload.expand_prompt = $("job-expand-prompt").checked;
+      const inpaintMode = $("job-inpaint-mode").value;
+      if (inpaintMode) {
+        payload.inpaint = {
+          mode: inpaintMode,
+          denoise: Number($("job-inpaint-denoise").value),
+          grow: Number($("job-mask-grow").value),
+          feather: Number($("job-mask-feather").value),
+          invert: $("job-mask-invert").checked,
+          facefix: $("job-facefix").checked
+        };
+        if (inpaintMode === "mask") payload.inpaint.mask_id = $("job-mask-asset").value;
+      }
+      if ($("job-controlnet-enabled").checked) {
+        payload.controlnet = {
+          model_id: $("job-controlnet-model").value,
+          media_mode: $("job-controlnet-source").value,
+          strength: Number($("job-controlnet-strength").value),
+          start: Number($("job-controlnet-start").value),
+          end: Number($("job-controlnet-end").value)
+        };
+        if (payload.controlnet.media_mode === "asset") payload.controlnet.media_id = $("job-controlnet-media").value;
+      }
     }
     button.disabled = true;
     text($("job-status"), "正在提交任务，正在检查模型和引擎状态…");
@@ -399,6 +477,12 @@
   }
   $("job-submit").addEventListener("click", submitMobileJob);
   $("job-mode").addEventListener("change", updateJobButton);
+  ["job-inpaint-mode", "job-mask-asset", "job-controlnet-enabled", "job-controlnet-model",
+   "job-controlnet-source", "job-controlnet-media", "job-controlnet-strength",
+   "job-controlnet-start", "job-controlnet-end"].forEach(id => {
+    $(id).addEventListener("change", updateJobButton);
+    $(id).addEventListener("input", updateJobButton);
+  });
   $("job-model").addEventListener("change", updateJobButton);
   $("job-first-frame").addEventListener("change", updateJobButton);
   $("job-reference-video").addEventListener("change", () => {
