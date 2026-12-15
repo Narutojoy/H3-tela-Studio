@@ -1011,7 +1011,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             result = json.loads(result_raw.decode("utf-8"))
             if response.status >= 400 or not isinstance(result, dict) or not result.get("ok"):
                 message = result.get("error", "小肥猴拒绝了任务") if isinstance(result, dict) else "小肥猴返回异常"
-                return self.send_json({"ok": False, "error": str(message)[:240]}, 502)
+                return self.send_json({"ok": False, "error": mobile_error_summary(str(message))}, 502)
             return self.send_json({"ok": True, "id": result.get("id"),
                                    "frames": frames, "seconds": seconds,
                                    "mode": mode, "model": model.get("name"),
@@ -1061,7 +1061,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             result = json.loads(result_raw.decode("utf-8"))
             if response.status >= 400 or not isinstance(result, dict) or not result.get("ok"):
                 message = result.get("error", "小肥猴未能取消任务") if isinstance(result, dict) else "小肥猴返回异常"
-                return self.send_json({"ok": False, "error": str(message)[:200]}, 409)
+                return self.send_json({"ok": False, "error": mobile_error_summary(str(message))}, 409)
             return self.send_json({"ok": True, "id": job_id})
         except (OSError, http.client.HTTPException, ValueError):
             return self.send_json({"ok": False, "error": "取消任务失败，请检查小肥猴后台连接"}, 502)
@@ -1118,7 +1118,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             result = json.loads(result_raw.decode("utf-8"))
             if response.status >= 400 or not isinstance(result, dict) or not result.get("ok"):
                 message = result.get("error", "小肥猴未能处理历史记录") if isinstance(result, dict) else "小肥猴返回异常"
-                return self.send_json({"ok": False, "error": str(message)[:200]}, 409)
+                return self.send_json({"ok": False, "error": mobile_error_summary(str(message))}, 409)
             return self.send_json({"ok": True, "id": history_id, "action": action})
         except (OSError, http.client.HTTPException, ValueError):
             return self.send_json({"ok": False, "error": "历史记录操作失败，请检查小肥猴后台连接"}, 502)
@@ -1196,7 +1196,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             result = json.loads(result_raw.decode("utf-8"))
             if response.status >= 400 or not isinstance(result, dict) or not result.get("ok"):
                 message = result.get("error", "RefMod 制作失败") if isinstance(result, dict) else "小肥猴返回异常"
-                return self.send_json({"ok": False, "error": str(message)[:300]}, 409 if response.status == 409 else 400)
+                return self.send_json({"ok": False, "error": mobile_error_summary(str(message))}, 409 if response.status == 409 else 400)
             item = result.get("refmod") or {}
             return self.send_json({"ok": True, "refmod": {
                 "name": item.get("name"), "kb": item.get("kb")
@@ -1278,7 +1278,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             payload = json.loads(raw.decode("utf-8"))
             if response.status >= 400 or not isinstance(payload, dict) or not payload.get("ok"):
                 message = payload.get("error", "小肥猴后台拒绝了上传") if isinstance(payload, dict) else "小肥猴后台响应异常"
-                return self.send_json({"ok": False, "error": str(message)[:240]}, 502)
+                return self.send_json({"ok": False, "error": mobile_error_summary(str(message))}, 502)
             return self.send_json({
                 "ok": True,
                 "asset_id": ntpath.basename(str(payload.get("path") or "")),
