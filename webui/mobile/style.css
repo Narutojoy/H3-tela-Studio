@@ -167,3 +167,20 @@ textarea:focus, select:focus {
   accent-color: #8292f4;
 }
 .asset-check span { min-width: 0; }
+
+.inline-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 14px 0 4px;
+  line-height: 1.5;
+}
+.inline-check input {
+  width: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  padding: 0;
+  accent-color: #8292f4;
+}
