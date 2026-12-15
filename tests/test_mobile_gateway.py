@@ -122,7 +122,7 @@ class MobileGatewayTests(unittest.TestCase):
             class FakeResponse:
                 status = 200
                 def read(self, _limit):
-                    return b'{"ok":true}'
+                    return b'{"ok":true,"cleared":1}'
 
             class FakeConnection:
                 def __init__(self, host, port, timeout=20):
