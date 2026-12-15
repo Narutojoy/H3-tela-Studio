@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "h3tela-mobile-static-v10";
+const CACHE_NAME = "h3tela-mobile-static-v11";
 const STATIC_URLS = [
   "/mobile/",
   "/mobile/index.html",
