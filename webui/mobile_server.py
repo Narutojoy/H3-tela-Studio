@@ -502,6 +502,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                 inputs = self.upstream_json("inputs")
             except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
                 return self.send_json({"ok": False, "error": "无法读取素材库"}, 502)
+            loras = (config.get("loras") or []) + (config.get("loras_more") or [])
             images = [
                 {"id": ntpath.basename(str(item.get("path") or "")),
                  "name": item.get("name") or ntpath.basename(str(item.get("path") or ""))}
