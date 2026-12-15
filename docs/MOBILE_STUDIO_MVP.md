@@ -34,7 +34,7 @@ This branch adds an independent mobile dashboard beside the existing desktop UI.
 
 4. On the phone, connect WireGuard, open the URL printed by the launcher, and enter the one-time token shown in the PowerShell window.
 
-5. For HTTPS/PWA use, create a PEM certificate and private key outside the repository. The certificate's Subject Alternative Name (SAN) must contain the selected PC address that the phone opens (usually the PC's LAN IPv4 when WireGuard runs on the ASUS router). For example, with OpenSSL (replace the address with the actual WireGuard IP):
+5. For HTTPS/PWA use, create a PEM certificate and private key outside the repository. The certificate's Subject Alternative Name (SAN) must contain the selected PC address that the phone opens (usually the PC's LAN IPv4 when WireGuard runs on the ASUS router). For example, with OpenSSL (replace the address with the PC IP that the phone will open):
 
    ```powershell
    openssl req -x509 -newkey rsa:3072 -sha256 -days 365 -nodes `
