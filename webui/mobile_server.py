@@ -509,7 +509,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                 request_data["window_blend"] = "pin"
         payload_trim = None
         payload_cut = round(float(seconds), 3)
-        mobile_looks = []
+        validated_looks = []
         if mode == "ref":
             video_id = body.get("reference_video_id")
             clip_start = body.get("clip_start")
