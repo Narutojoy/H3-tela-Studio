@@ -47,6 +47,7 @@ class MobilePackagingTests(unittest.TestCase):
     def test_launcher_firewall_is_scoped_to_wireguard_source(self):
         launcher = (ROOT / "webui" / "start_mobile_studio.ps1").read_text(encoding="utf-8")
         self.assertIn("New-NetFirewallRule", launcher)
+        self.assertIn("Get-NetTCPConnection -LocalPort 8788 -State Listen", launcher)
         self.assertIn("-LocalAddress $bindIp", launcher)
         self.assertIn("-RemoteAddress $remoteSpec", launcher)
         self.assertIn("-InterfaceAlias $localMatch.InterfaceAlias", launcher)
