@@ -1282,6 +1282,94 @@ class MobileHandler(BaseHTTPRequestHandler):
         finally:
             connection.close()
 
+    def mobile_history_reuse(self, history_id):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", history_id):
+            return self.send_json({"ok": False, "error": "历史记录编号无效"}, 400)
+        try:
+            history = self.upstream_json("history")
+            config = self.upstream_json("config")
+        except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+            return self.send_json({"ok": False, "error": "无法读取历史记录或当前模型列表"}, 502)
+        item = next((x for x in (history.get("items") or [])
+                     if isinstance(x, dict) and str(x.get("id", "")) == history_id), None)
+        if not item:
+            return self.send_json({"ok": False, "error": "历史记录不存在或已被移除"}, 404)
+        tab = item.get("tab")
+        if tab not in ("t2v", "fl", "ref") or item.get("status") != "done":
+            return self.send_json({"ok": False, "error": "这条记录不是可复用的已完成视频生成任务"}, 409)
+        req = item.get("request") if isinstance(item.get("request"), dict) else {}
+        profile = item.get("profile") if isinstance(item.get("profile"), dict) else {}
+        prompt = req.get("prompt")
+        if not isinstance(prompt, str) or not prompt.strip():
+            return self.send_json({"ok": False, "error": "历史记录中没有可恢复的提示词"}, 409)
+
+        checkpoints = [x for x in (config.get("checkpoints") or []) if isinstance(x, dict)]
+        saved_checkpoint = str(profile.get("checkpoint") or "")
+        def same_path(a, b):
+            try:
+                return os.path.normcase(os.path.normpath(str(a))) == os.path.normcase(os.path.normpath(str(b)))
+            except (TypeError, ValueError):
+                return False
+        checkpoint = next((x for x in checkpoints
+                           if x.get("path") and saved_checkpoint and same_path(x.get("path"), saved_checkpoint)
+                           and x.get("rel") and not x.get("bad")), None)
+        if not checkpoint:
+            return self.send_json({"ok": False, "error": "原主模型当前不可用，请手动选择模型后再生成"}, 409)
+
+        available_loras = (config.get("loras") or []) + (config.get("loras_more") or [])
+        restored_loras = []
+        missing_loras = 0
+        saved_loras = profile.get("loras") if isinstance(profile.get("loras"), list) else []
+        for saved in saved_loras[:8]:
+            if not isinstance(saved, dict):
+                missing_loras += 1
+                continue
+            saved_file = str(saved.get("file") or "")
+            candidate = next((x for x in available_loras if isinstance(x, dict)
+                              and x.get("file") and (
+                                  str(x.get("file")) == saved_file
+                                  or (saved_file and ntpath.basename(str(x.get("file"))) == ntpath.basename(saved_file))
+                              )), None)
+            if candidate:
+                try:
+                    strength = max(0.0, min(2.0, float(saved.get("strength", 1.0))))
+                except (TypeError, ValueError):
+                    strength = 1.0
+                restored_loras.append({"id": candidate["file"], "strength": strength})
+            else:
+                missing_loras += 1
+
+        try:
+            frames = int(req.get("frames") or 0)
+        except (TypeError, ValueError):
+            frames = 0
+        try:
+            seconds = float(item.get("cut") or (frames / 24.0))
+        except (TypeError, ValueError):
+            seconds = frames / 24.0
+        seconds = max(1.0, min(15.0, round(seconds, 2)))
+        size = req.get("size")
+        if size not in MOBILE_SIZES:
+            size = "640x1152"
+        try:
+            steps = int(req.get("steps") or 6)
+        except (TypeError, ValueError):
+            steps = 6
+        steps = max(1, min(25, steps))
+        try:
+            seed = int(req.get("seed", -1))
+        except (TypeError, ValueError):
+            seed = -1
+        seed = seed if -1 <= seed <= 2147483647 else -1
+
+        return self.send_json({"ok": True, "reuse": {
+            "mode": tab, "prompt": prompt[:8000], "model_id": checkpoint["rel"],
+            "loras": restored_loras, "size": size, "seconds": seconds,
+            "steps": steps, "seed": seed,
+            "warnings": (["有 " + str(missing_loras) + " 个原 LoRA 当前不可用，已跳过"] if missing_loras else [])
+                        + ["只恢复基础生成参数；原素材、参考视频、ControlNet、局部重绘及其他高级参数不会自动恢复。"]
+        }})
+
     def do_GET(self):
         parsed = urlsplit(self.path)
         if parsed.query or parsed.fragment:
@@ -1299,6 +1387,10 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "not found"}, 404)
         if not self.authorized():
             return self.send_json({"ok": False, "error": "未授权，请先输入访问令牌"}, 401)
+
+        reuse_match = re.fullmatch(r"/m/api/history/([A-Za-z0-9_-]{1,80})/reuse", parsed.path)
+        if reuse_match:
+            return self.mobile_history_reuse(reuse_match.group(1))
 
         if parsed.path == "/m/api/options":
             try:
