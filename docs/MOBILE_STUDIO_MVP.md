@@ -34,7 +34,7 @@ This branch adds an independent mobile dashboard beside the existing desktop UI.
 
 4. On the phone, connect WireGuard, open the URL printed by the launcher, and enter the one-time token shown in the PowerShell window.
 
-5. For HTTPS/PWA use, create a PEM certificate and private key outside the repository. The certificate's Subject Alternative Name (SAN) must contain the computer's WireGuard IPv4 address. For example, with OpenSSL (replace the address with the actual WireGuard IP):
+5. For HTTPS/PWA use, create a PEM certificate and private key outside the repository. The certificate's Subject Alternative Name (SAN) must contain the selected PC address that the phone opens (usually the PC's LAN IPv4 when WireGuard runs on the ASUS router). For example, with OpenSSL (replace the address with the actual WireGuard IP):
 
    ```powershell
    openssl req -x509 -newkey rsa:3072 -sha256 -days 365 -nodes `
@@ -54,7 +54,7 @@ Do not put the token in a URL, source file, screenshot, or chat. The token is he
 - Do not bind this service to `0.0.0.0` or expose it through router port forwarding.
 - Bind only to the PC address that the phone can reach through WireGuard. For router-hosted WireGuard this is normally the PC's LAN address; the Windows Firewall rule restricts the remote source address to the configured VPN peer/range.
 - The launcher requires an elevated PowerShell session and creates a temporary inbound allow rule restricted to the selected local IP, interface, remote WireGuard source IP/CIDR, and TCP 8788. Do not create a separate broad allow rule for this port.
-- The gateway can run as HTTP (default) or optional HTTPS when both `--tls-cert` and `--tls-key` PEM files are supplied. The Windows launcher prompts for these optional paths; TLS uses TLS 1.2 or newer and adds the Secure attribute to the browser video-session cookie. The certificate SAN must match the WireGuard IP and the phone must trust it.
+- The gateway can run as HTTP (default) or optional HTTPS when both `--tls-cert` and `--tls-key` PEM files are supplied. The Windows launcher prompts for these optional paths; TLS uses TLS 1.2 or newer and adds the Secure attribute to the browser video-session cookie. The certificate SAN must match the selected PC address and the phone must trust it.
 - The existing local H3-tela API has no authentication. It remains loopback-only and must never be exposed directly.
 - Authenticated POST routes are `/m/api/upload`, `/m/api/jobs`, and `/m/api/jobs/cancel`. Upload requires a bearer header (cookie-only requests are rejected), a declared content length, a 256 MB maximum, an allowlisted extension, and a matching file signature. It streams data to the loopback backend in chunks.
 - Mobile job submission accepts only strict T2V, first/last-frame I2V, or reference-video fields. The gateway resolves model IDs and optional LoRA IDs against the live model scan, and image/video asset IDs against the current input index. It rejects ambiguous/missing assets, unreadable models, invalid clip ranges, incompatible checkpoint families, unsupported multi-video/audio combinations, and non-ready Tela state. Viggle Remake uses a separate explicit preset selector and server-generated options; the browser cannot inject arbitrary Tela option strings. Reference-video jobs use the desktop backend's `tab=ref`, `request.refs`, `trim`, and `cut` structure; H3's required 17k+5 frame count is calculated server-side. It does not accept browser-supplied paths, arbitrary refs, arbitrary tabs, or advanced desktop form fields.
