@@ -32,6 +32,9 @@ STATIC_FILES = {
     "/mobile/index.html": ("index.html", "text/html; charset=utf-8"),
     "/mobile/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/mobile/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/mobile/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json; charset=utf-8"),
+    "/mobile/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
+    "/mobile/icon.svg": ("icon.svg", "image/svg+xml"),
 }
 MAX_UPLOAD_BYTES = 256 * 1024 * 1024
 MOBILE_SIZES = {"640x1152", "1152x640", "640x640", "832x480", "480x832"}
