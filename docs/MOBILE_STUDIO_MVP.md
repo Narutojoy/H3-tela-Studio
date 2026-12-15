@@ -2,7 +2,7 @@
 
 ## Scope of this branch
 
-This branch adds an independent, read-only mobile dashboard beside the existing desktop UI. It does not modify `webui/server.py`, the desktop assets, Tela, the model folders, or the generation queue.
+This branch adds an independent mobile dashboard beside the existing desktop UI. It does not modify `webui/server.py`, the desktop assets, Tela, the model folders, or the generation queue. Mobile uploads are passed through the existing upload endpoint; generation and other destructive actions remain disabled.
 
 The first checkpoint is intentionally read-only:
 
@@ -10,13 +10,14 @@ The first checkpoint is intentionally read-only:
 - List scanned checkpoints and LoRAs without exposing local absolute paths.
 - List recent input assets and history metadata without exposing filesystem paths.
 - Preview completed history videos through a server-side history-ID lookup and byte-range proxy; the phone never supplies a filesystem path.
-- Require a bearer token to establish a short-lived HttpOnly session cookie for browser-native video playback.
+- Require a bearer token for API operations; a short-lived HttpOnly session cookie is used only for browser-native video playback.
+- Upload images, videos, and audio through a size-limited, signature-checked gateway endpoint with upload progress.
 - Bind the gateway to one explicit IP address. For remote access, use the PC's WireGuard interface IP, not `0.0.0.0`.
 - Keep the existing H3-tela HTTP server bound to `127.0.0.1`.
 
 ## Files
 
-- `webui/mobile_server.py`: standard-library HTTP gateway; proxies a fixed set of read-only endpoints and history-ID-bound video streams.
+- `webui/mobile_server.py`: standard-library HTTP gateway; proxies fixed read-only endpoints, history-ID-bound video streams, and bounded media uploads.
 - `webui/start_mobile_studio.ps1`: Windows PowerShell launcher with local API and bind-address checks.
 - `webui/mobile/index.html`, `app.js`, `style.css`: independent mobile page.
 
@@ -30,7 +31,7 @@ The first checkpoint is intentionally read-only:
    powershell -NoProfile -ExecutionPolicy Bypass -File ".\webui\start_mobile_studio.ps1"
    ```
 
-   The launcher uses the bundled interpreter at `<program directory>\python\python.exe` (the same runtime path documented by the project's MCP setup). It checks that the local H3-tela API is already responding, lists the computer's IPv4 addresses, verifies the selected address belongs to this PC, and asks for explicit confirmation before binding. It then generates a random 256-bit bearer token and starts the read-only gateway.
+   The launcher uses the bundled interpreter at `<program directory>\python\python.exe` (the same runtime path documented by the project's MCP setup). It checks that the local H3-tela API is already responding, lists the computer's IPv4 addresses, verifies the selected address belongs to this PC, and asks for explicit confirmation before binding. It then generates a random 256-bit bearer token and starts the gateway.
 
 4. On the phone, connect WireGuard, open the URL printed by the launcher, and enter the one-time token shown in the PowerShell window.
 
@@ -43,7 +44,7 @@ Do not put the token in a URL, source file, screenshot, or chat. The token is he
 - Add a Windows Firewall inbound rule limited to the WireGuard interface/profile and the chosen TCP port. Do not create a public-network allow rule.
 - The gateway uses HTTP inside the WireGuard tunnel. This first checkpoint is not yet a fully installable PWA; service-worker installation requires a trusted HTTPS origin.
 - The existing local H3-tela API has no authentication. It remains loopback-only and must never be exposed directly.
-- The gateway has no POST routes. Generation, cancellation, deletion, settings changes, file upload, and arbitrary file streaming are deliberately unavailable in this checkpoint. Video preview is limited to completed video entries in the existing history list; the upstream `/file` endpoint applies its own allowed-directory check.
+- The only POST route is authenticated `/m/api/upload`. It requires a bearer header (cookie-only requests are rejected), a declared content length, a 256 MB maximum, an allowlisted extension, and a matching file signature. It streams data to the loopback backend in chunks. Generation, cancellation, deletion, settings changes, and arbitrary file streaming remain unavailable. Video preview is limited to completed video entries in the existing history list; the upstream `/file` endpoint applies its own allowed-directory check.
 
 ## Known follow-up work
 
