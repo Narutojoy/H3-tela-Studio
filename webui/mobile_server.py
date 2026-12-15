@@ -343,7 +343,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "audio_reference_ids", "audio_mode", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "dials", "sampler", "cfg", "prompt_neg", "window_frames"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "audio_reference_ids", "audio_mode", "audio_window", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "dials", "sampler", "cfg", "prompt_neg", "window_frames"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
@@ -362,6 +362,7 @@ class MobileHandler(BaseHTTPRequestHandler):
         latent_spec = body.get("latent")
         ups_spec = body.get("ups")
         dial_specs = body.get("dials")
+        audio_window_spec = body.get("audio_window")
         if inpaint_spec is not None and mode != "ref":
             return self.send_json({"ok": False, "error": "移动端局部重绘目前只支持参考视频模式"}, 400)
         if inpaint_spec is not None and not isinstance(inpaint_spec, dict):
@@ -374,6 +375,8 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "像素超分参数格式无效"}, 400)
         if dial_specs is not None and not isinstance(dial_specs, list):
             return self.send_json({"ok": False, "error": "Dial 列表格式无效"}, 400)
+        if audio_window_spec is not None and not isinstance(audio_window_spec, dict):
+            return self.send_json({"ok": False, "error": "原片声音锁定区间格式无效"}, 400)
         model_id = body.get("model_id")
         if not isinstance(model_id, str) or not model_id or len(model_id) > 240:
             return self.send_json({"ok": False, "error": "请选择主模型"}, 400)
@@ -597,8 +600,27 @@ class MobileHandler(BaseHTTPRequestHandler):
 
         if mode == "ref" and (body.get("first_frame_id") or body.get("last_frame_id")):
             return self.send_json({"ok": False, "error": "参考视频模式不能携带首尾帧素材"}, 400)
-        if mode != "ref" and (body.get("reference_video_id") or body.get("clip_start") is not None or body.get("clip_end") is not None or body.get("person_image_id") or body.get("person_image_ids") or body.get("additional_video_ids") or body.get("audio_reference_ids") or body.get("audio_mode") is not None or "expand_prompt" in body):
+        if mode != "ref" and (body.get("reference_video_id") or body.get("clip_start") is not None or body.get("clip_end") is not None or body.get("person_image_id") or body.get("person_image_ids") or body.get("additional_video_ids") or body.get("audio_reference_ids") or body.get("audio_mode") is not None or audio_window_spec is not None or "expand_prompt" in body):
             return self.send_json({"ok": False, "error": "该模式不能携带参考视频参数"}, 400)
+
+        if audio_window_spec is not None:
+            caps = (status.get("tela") or {}).get("caps") or {}
+            if mode != "ref" or not caps.get("audio_win"):
+                return self.send_json({"ok": False, "error": "当前模式或 Tela 引擎不支持原片声音区间锁定"}, 400)
+            if set(audio_window_spec) - {"start", "end"}:
+                return self.send_json({"ok": False, "error": "声音锁定区间包含不支持的字段"}, 400)
+            if request_data.get("audio") != "forced":
+                return self.send_json({"ok": False, "error": "只有沿用原片声音模式才能锁定声音区间；当前声音模式已自动切换"}, 400)
+            if inpaint_spec is not None or latent_spec is not None:
+                return self.send_json({"ok": False, "error": "原片声音区间锁定不能与局部重绘或 latent 二采同时使用"}, 400)
+            audio_start = audio_window_spec.get("start", 0)
+            audio_end = audio_window_spec.get("end", clip_seconds)
+            if (isinstance(audio_start, bool) or not isinstance(audio_start, (int, float))
+                    or isinstance(audio_end, bool) or not isinstance(audio_end, (int, float))
+                    or not math.isfinite(audio_start) or not math.isfinite(audio_end)
+                    or audio_start < 0 or audio_end <= audio_start or audio_end > clip_seconds + 0.001):
+                return self.send_json({"ok": False, "error": "原片声音锁定区间必须在截取片段范围内，且结束时间晚于开始时间"}, 400)
+            request_data["audio"] = f"forced:{float(audio_start):.2f}s-{min(float(audio_end), clip_seconds):.2f}s"
 
         mobile_inpaint = None
         mobile_extras = None
