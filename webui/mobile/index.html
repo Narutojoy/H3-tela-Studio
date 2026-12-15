@@ -39,6 +39,7 @@
         <div><p class="eyebrow">LIVE MONITOR</p><h2>运行状态</h2></div>
         <button id="refresh" class="secondary">刷新</button>
       </div>
+      <section class="tab-panel" data-tab-panel="create">
       <section class="panel">
         <div class="section-heading compact"><h2>生成任务</h2><span class="muted-text">T2V · 首尾帧 · 参考视频</span></div>
         <section class="form-group mode-group">
@@ -282,7 +283,9 @@
         <p id="job-status" class="muted-text" role="status">连接后读取可用模型。提交前会再次检查 Tela 是否就绪。</p>
         </section>
       </section>
+      </section>
 
+      <section class="tab-panel" data-tab-panel="status" hidden>
       <div class="cards">
         <article class="panel stat-card">
           <span class="muted-text">Tela 引擎</span>
@@ -316,7 +319,9 @@
         <div class="section-heading compact"><h2>排队任务</h2><span id="queue-count-label" class="muted-text"></span></div>
         <div id="queue" class="simple-list"><p class="muted-text">尚未读取</p></div>
       </section>
+      </section>
 
+      <section class="tab-panel" data-tab-panel="assets" hidden>
       <section class="panel">
         <div class="section-heading compact"><h2>模型库</h2><span id="model-count" class="muted-text"></span></div>
         <div id="models" class="simple-list"><p class="muted-text">尚未读取</p></div>
@@ -333,7 +338,9 @@
         <div class="section-heading compact"><h2>最近素材</h2><span id="input-count" class="muted-text"></span></div>
         <div id="inputs" class="simple-list"><p class="muted-text">尚未读取</p></div>
       </section>
+      </section>
 
+      <section class="tab-panel" data-tab-panel="history" hidden>
       <section class="panel">
         <div class="section-heading compact"><h2>历史记录</h2><span id="history-count" class="muted-text"></span></div>
         <label for="history-filter">筛选历史</label>
@@ -346,10 +353,17 @@
         <button id="history-more" class="secondary history-more" type="button" hidden>再显示 8 条</button>
       </section>
 
+      </section>
       <div class="footer-actions">
         <span id="updated" class="muted-text">尚未更新</span>
         <button id="disconnect" class="secondary">断开连接</button>
       </div>
+      <nav class="mobile-tabbar" aria-label="主导航">
+        <button type="button" data-tab="create" class="active" aria-current="page"><span class="tab-icon">✦</span><span>创作</span></button>
+        <button type="button" data-tab="status" aria-current="false"><span class="tab-icon">◉</span><span>状态</span></button>
+        <button type="button" data-tab="assets" aria-current="false"><span class="tab-icon">▧</span><span>素材</span></button>
+        <button type="button" data-tab="history" aria-current="false"><span class="tab-icon">↺</span><span>历史</span></button>
+      </nav>
     </section>
     <p id="page-error" class="error" role="alert"></p>
   </main>
