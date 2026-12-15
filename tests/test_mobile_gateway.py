@@ -1,0 +1,84 @@
+import json
+import sys
+import types
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "webui"))
+
+import mobile_server
+
+
+class MobileGatewayTests(unittest.TestCase):
+    def test_primitive_map_drops_nested_values(self):
+        result = mobile_server.primitive_map({
+            "cpu": 23.5,
+            "ram_used": 4096,
+            "nested": {"secret": "value"},
+            "items": [1, 2, 3],
+        })
+        self.assertEqual(result, {"cpu": 23.5, "ram_used": 4096})
+
+    def test_overview_returns_only_mobile_safe_fields(self):
+        payloads = {
+            "status": {
+                "ok": True,
+                "tela": {"state": "ready", "checkpoint": "h3.safetensors"},
+                "gpu": {"name": "RTX 4060", "mem_used": 6000, "private": {"x": 1}},
+                "sys": {"cpu": 17.0, "ram_used": 12000, "ram_total": 64000},
+                "current": None,
+                "queue": [{"id": "job-1", "status": "queued", "prompt": "test", "path": "C:\\secret"}],
+            },
+            "config": {
+                "checkpoints": [{"name": "h3.safetensors", "rel": "H3/h3.safetensors",
+                                 "gb": 12.3, "bad": False, "path": "C:\\models\\h3.safetensors"}],
+                "loras": [{"name": "style", "file": "H3/style.safetensors", "mb": 20,
+                           "path": "C:\\models\\style.safetensors"}],
+                "loras_more": [],
+            },
+            "inputs": {
+                "items": [{"name": "reference.png", "kind": "image", "created": 123,
+                           "path": "C:\\private\\reference.png"}]
+            },
+            "history": {
+                "items": [{"id": "history-1", "tab": "video", "status": "done",
+                           "created_at": 123, "finished_at": 124, "star": False,
+                           "out": "/private/output.mp4"}]
+            },
+        }
+
+        handler = object.__new__(mobile_server.MobileHandler)
+
+        def fake_upstream(self, key):
+            return payloads[key]
+
+        handler.upstream_json = types.MethodType(fake_upstream, handler)
+        result = handler.overview()
+
+        self.assertEqual(result["system"]["ram_total"], 64000)
+        self.assertEqual(result["current"], {})
+        self.assertEqual(result["queue"][0]["id"], "job-1")
+        self.assertEqual(result["models"]["checkpoints"][0]["name"], "h3.safetensors")
+        self.assertNotIn("path", result["models"]["checkpoints"][0])
+        self.assertNotIn("path", result["inputs"][0])
+        self.assertEqual(result["history"][0]["output_name"], "output.mp4")
+        serialized = json.dumps(result, ensure_ascii=False)
+        self.assertNotIn("C:\\\\secret", serialized)
+        self.assertNotIn("C:\\\\models", serialized)
+        self.assertNotIn("/private/output.mp4", serialized)
+
+    def test_bearer_authorization_requires_exact_token(self):
+        token = "a" * 32
+        handler = object.__new__(mobile_server.MobileHandler)
+        handler.server = types.SimpleNamespace(mobile_token=token)
+        handler.headers = {"Authorization": "Bearer " + token}
+        self.assertTrue(handler.authorized())
+        handler.headers = {"Authorization": "Bearer " + token + " "}
+        self.assertFalse(handler.authorized())
+        handler.headers = {}
+        self.assertFalse(handler.authorized())
+
+
+if __name__ == "__main__":
+    unittest.main()
