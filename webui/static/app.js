@@ -2864,11 +2864,24 @@ async function openMobileAccess() {
     openDrawer('手机控制', `<div class="set-col"><b>手机服务暂不可用</b><span>${esc(access && access.error || '请确认电脑已连接局域网后重启小肥猴。')}</span></div>`);
     return;
   }
+  const pairingUrl = access.url + '#token=' + encodeURIComponent(access.token);
   openDrawer('手机控制', `
-    <div class="set-col"><b>手机网页版已随小肥猴启动</b><span>手机和电脑处于可互相访问的网络时，使用手机浏览器打开下面的地址。无需再开 PowerShell 或单独启动服务。</span></div>
+    <div class="set-col"><b>扫码连接手机</b><span>用手机相机扫描二维码即可打开手机控制页面并自动登录。二维码包含本次运行的访问令牌，只扫描你自己的设备，不要公开分享。</span></div>
+    <div id="mobileQr" style="display:flex;justify-content:center;align-items:center;padding:18px;background:#fff;border-radius:14px;margin:8px auto 18px;width:260px;min-height:260px;box-sizing:border-box"></div>
     <div class="set-col"><b>手机访问地址</b><input id="mobileAccessUrl" readonly value="${esc(access.url)}"><button class="btn" id="mobileCopyUrl">复制地址</button></div>
-    <div class="set-col"><b>首次登录令牌</b><input id="mobileAccessToken" readonly value="${esc(access.token)}"><button class="btn" id="mobileCopyToken">复制令牌</button><span>令牌只在本次桌面程序运行期间有效。请勿分享给他人；关闭小肥猴后服务自动停止。</span></div>
+    <div class="set-col"><b>首次登录令牌</b><input id="mobileAccessToken" readonly value="${esc(access.token)}"><button class="btn" id="mobileCopyToken">复制令牌</button><span>令牌每次启动小肥猴时重新生成，关闭桌面端后失效。</span></div>
   `);
+  try {
+    if (typeof qrcode !== 'function') throw new Error('二维码组件未加载');
+    const qr = qrcode(0, 'M');
+    qr.addData(pairingUrl);
+    qr.make();
+    $('#mobileQr').innerHTML = qr.createSvgTag(5, 8);
+    const svg = $('#mobileQr').querySelector('svg');
+    if (svg) { svg.style.width = '224px'; svg.style.height = '224px'; svg.style.maxWidth = '100%'; }
+  } catch (error) {
+    $('#mobileQr').textContent = '二维码暂时无法生成，请复制地址和令牌手动登录。';
+  }
   $('#mobileCopyUrl').onclick = async () => { try { await navigator.clipboard.writeText(access.url); toast('手机地址已复制', 'ok'); } catch (_) { toast('请手动复制地址', 'info'); } };
   $('#mobileCopyToken').onclick = async () => { try { await navigator.clipboard.writeText(access.token); toast('登录令牌已复制', 'ok'); } catch (_) { toast('请手动复制令牌', 'info'); } };
 }
