@@ -62,7 +62,7 @@
     const button = $("theme-toggle");
     if (button) { button.textContent = "外观：" + label; button.setAttribute("aria-label", "当前外观：" + label + "，点击切换"); }
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = mode === "light" ? "#f4f5f8" : mode === "dark" ? "#11151e" : "var(--theme-chrome)";
+    if (meta) meta.content = mode === "light" ? "#f3f5f9" : mode === "dark" ? "#10141c" : (window.matchMedia("(prefers-color-scheme: dark)").matches ? "#10141c" : "#f3f5f9");
   }
   function cycleTheme() {
     let mode = document.documentElement.dataset.theme || "system";
