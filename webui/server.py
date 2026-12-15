@@ -2494,7 +2494,15 @@ def run_job(job):
             new, job["blur_stats"] = blur_ref(new, job["blur"], job["id"])
             if job.get("cancel"):
                 raise RuntimeError("已取消")
-        req["refs"] = [new if r == trim["path"] else r for r in req.get("refs", [])]
+        # Reference-video suffixes such as :0.5mp and :w0-2 are metadata,
+        # not part of the filesystem path. Preserve them when replacing the
+        # original guide video with its trimmed temporary copy.
+        original_video = str(trim["path"])
+        req["refs"] = [
+            new + str(r)[len(original_video):]
+            if isinstance(r, str) and ref_base(r) == original_video else r
+            for r in req.get("refs", [])
+        ]
         if not req["refs"]:
             req.pop("refs")
     inp = job.get("inpaint") if tela_caps()["new"] and isinstance(job.get("inpaint"), dict) else None
