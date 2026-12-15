@@ -72,6 +72,7 @@ class MobilePackagingTests(unittest.TestCase):
     def test_mobile_generation_ui_has_mode_cards_and_diagnostic_hints(self):
         html = (ROOT / "webui" / "mobile" / "index.html").read_text(encoding="utf-8")
         app = (ROOT / "webui" / "mobile" / "app.js").read_text(encoding="utf-8")
+        ux = (ROOT / "webui" / "mobile" / "ux-refine.js").read_text(encoding="utf-8")
         gateway = (ROOT / "webui" / "mobile_server.py").read_text(encoding="utf-8")
         self.assertIn('data-mode="ref"', html)
         self.assertIn('id="job-video-status"', html)
@@ -98,7 +99,7 @@ class MobilePackagingTests(unittest.TestCase):
         self.assertIn('id="asset-sort"', html)
         self.assertIn('mobile-assets-updated', app)
         self.assertIn('/m/api/assets/delete', gateway)
-        self.assertIn('移入回收站', app)
+        self.assertIn('移入回收站', ux)
         self.assertIn('id="prompt-preview-modal"', html)
         self.assertIn('prefers-color-scheme', (ROOT / "webui" / "mobile" / "style.css").read_text(encoding="utf-8"))
         self.assertIn('LOOK_GROUPS', app)
