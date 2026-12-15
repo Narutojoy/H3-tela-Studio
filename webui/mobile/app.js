@@ -199,7 +199,7 @@
       personList.replaceChildren();
       extraVideoList.replaceChildren();
       audioList.replaceChildren();
-      function fillAssetChecks(container, items, group, disabled, emptyLabel) {
+      function fillAssetChecks(container, items, group, limit, disabled, emptyLabel) {
         if (!items.length) {
           const empty = document.createElement("p");
           empty.className = "muted-text";
@@ -215,6 +215,7 @@
           input.value = item.id;
           input.disabled = !!disabled;
           input.dataset.assetGroup = group;
+          input.dataset.assetLimit = String(limit);
           const name = document.createElement("span");
           name.textContent = item.name + (item.duration ? " · " + Number(item.duration).toFixed(1) + " 秒" : "");
           label.append(input, name);
@@ -227,11 +228,11 @@
           container.append(note);
         }
       }
-      fillAssetChecks(personList, data.images || [], "person", false, "素材库中没有图片");
-      fillAssetChecks(extraVideoList, data.videos || [], "extra-video",
+      fillAssetChecks(personList, data.images || [], "person", 12, false, "素材库中没有图片");
+      fillAssetChecks(extraVideoList, data.videos || [], "extra-video", 3,
         data.supports_additional_videos ? false : "当前 Tela 引擎版本不支持附加参考视频", "素材库中没有视频");
-      fillAssetChecks(audioList, data.audios || [], "audio",
-        data.supports_multi_audio ? false : "当前引擎仅支持一段音频参考", "素材库中没有音频");
+      fillAssetChecks(audioList, data.audios || [], "audio", data.supports_multi_audio ? 3 : 1,
+        false, "素材库中没有音频");
       const firstPlaceholder = document.createElement("option");
       firstPlaceholder.value = "";
       firstPlaceholder.textContent = (data.images || []).length ? "请选择首帧图片" : "素材库中没有图片";
@@ -412,12 +413,12 @@
   document.addEventListener("change", event => {
     const input = event.target;
     if (!(input instanceof HTMLInputElement) || input.type !== "checkbox" || !input.dataset.assetGroup || !input.checked) return;
-    const limits = { person: 12, "extra-video": 3, audio: 3 };
     const group = input.dataset.assetGroup;
+    const limit = Number(input.dataset.assetLimit || 1);
     const checked = document.querySelectorAll('input[data-asset-group="' + group + '"]:checked');
-    if (checked.length > limits[group]) {
+    if (checked.length > limit) {
       input.checked = false;
-      text($("job-status"), "该类参考素材最多选择 " + limits[group] + " 个。");
+      text($("job-status"), "该类参考素材最多选择 " + limit + " 个。");
     }
   });
   $("job-lora").addEventListener("change", () => {
