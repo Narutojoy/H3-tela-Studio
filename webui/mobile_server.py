@@ -181,9 +181,9 @@ def mobile_error_summary(value):
     """Return a short failure hint without leaking local filesystem paths."""
     if not isinstance(value, str):
         return ""
-    summary = " ".join(value.replace("\\r", " ").replace("\\n", " ").split())
-    summary = re.sub(r"(?i)(?:[A-Z]:\\\\|\\\\\\\\)[^\\s\\\"']+", "[本机路径]", summary)
-    summary = re.sub(r"(?<![:\\w])/(?:[^/\\s\\\"']+/)*[^/\\s\\\"']+", "[本机路径]", summary)
+    summary = " ".join(value.replace("\r", " ").replace("\n", " ").split())
+    summary = re.sub(r"(?i)(?:[A-Z]:\\|\\\\)[^\s\"']+", "[本机路径]", summary)
+    summary = re.sub(r"(?<![:\w])/(?:[^/\s\"']+/)*[^/\s\"']+", "[本机路径]", summary)
     return summary[:240]
 
 class MobileHandler(BaseHTTPRequestHandler):
