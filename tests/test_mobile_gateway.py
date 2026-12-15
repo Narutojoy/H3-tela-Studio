@@ -196,13 +196,20 @@ class MobileGatewayTests(unittest.TestCase):
                 "seconds": 4, "size": "640x1152", "steps": 6, "seed": 123,
                 "reference_video_id": Path(video.name).name,
                 "clip_start": 2.0, "clip_end": 6.0, "audio_mode": "forced",
+                "loras": [
+                    {"id": "h3/motion.safetensors", "strength": 0.8},
+                    {"id": "h3/style.safetensors", "strength": 1.1},
+                ],
             }).encode()
             payloads = {
                 "config": {"checkpoints": [{
                     "rel": "H3/ref2va_pruned_int8.safetensors",
                     "name": "ref2va_pruned_int8.safetensors",
                     "bad": False, "path": model.name,
-                }], "loras": [], "loras_more": []},
+                }], "loras": [
+                    {"file": "h3/motion.safetensors", "name": "motion"},
+                    {"file": "h3/style.safetensors", "name": "style"},
+                ], "loras_more": []},
                 "status": {"tela": {"state": "ready"}},
                 "inputs": {"items": [{
                     "kind": "video", "path": video.name,
@@ -246,6 +253,10 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertEqual(payload["tab"], "ref")
             self.assertEqual(payload["request"]["refs"], [video.name])
             self.assertEqual(payload["request"]["audio"], "forced")
+            self.assertEqual(payload["profile"]["loras"], [
+                {"file": "h3/motion.safetensors", "strength": 0.8},
+                {"file": "h3/style.safetensors", "strength": 1.1},
+            ])
             self.assertEqual(payload["trim"]["path"], video.name)
             self.assertEqual(payload["trim"]["start"], 2.0)
             self.assertEqual(payload["trim"]["end"], 6.508)
