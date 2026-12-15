@@ -88,6 +88,33 @@
     group.prepend(nav,content);group.append(make("p","muted-text","参数分组与小肥猴桌面端保持一致，具体可用项由当前 Tela 内核能力决定。"));
   }
 
+  function collapseReferenceGroups() {
+    const specs=[
+      ["job-reference-video-grid","参考视频素材",true,2],
+      ["job-person-images","人物参考图片",true,1],
+      ["job-extra-videos","附加参考视频",false,1],
+      ["job-audio-references","音频参考",false,1]
+    ];
+    specs.forEach(([id,title,open,previousCount])=>{
+      const target=$(id);if(!target||target.dataset.collapsibleReady)return;
+      target.dataset.collapsibleReady="1";
+      const details=make("details","reference-asset-category");details.open=open;
+      const summary=make("summary","",title);
+      const count=make("span","asset-category-count","");
+      summary.append(count);details.append(summary);
+      let nodes=[target];
+      let cursor=target;
+      for(let i=0;i<previousCount;i++){cursor=cursor.previousElementSibling;if(cursor)nodes.unshift(cursor);}
+      const first=nodes[0]||target;
+      first.parentNode.insertBefore(details,first);
+      nodes.forEach(node=>details.append(node));
+      const update=()=>{const n=target.querySelectorAll('input[type="checkbox"]:checked').length;count.textContent=n?" · 已选 "+n+" 项":"";};
+      target.addEventListener("change",update);
+      new MutationObserver(update).observe(target,{childList:true,subtree:true});
+      update();
+    });
+  }
+
   function groupLibraryRows() {
     const models=$("models");if(!models||!models.children.length)return;
     if(models.dataset.grouped && Array.from(models.children).every(node=>node.classList.contains("library-category")))return;
@@ -101,7 +128,7 @@
     });
   }
 
-  function init(){splitLookGroups();setupLoraPicker();setupMoreSettings();groupLibraryRows();}
+  function init(){splitLookGroups();setupLoraPicker();setupMoreSettings();collapseReferenceGroups();groupLibraryRows();}
   new MutationObserver(init).observe(document.documentElement,{childList:true,subtree:true});
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();
   setTimeout(init,250);setTimeout(init,1000);
