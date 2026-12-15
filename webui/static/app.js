@@ -65,6 +65,7 @@ const P = {
   frame: '<path d="M16 5h6M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/><circle cx="9" cy="9" r="2"/>',
   stop: '<rect width="14" height="14" x="5" y="5" rx="2"/>',
   cpu: '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/>',
+  smartphone: '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M11 18h2"/>',
 };
 const ic = (n, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24">${P[n] || ''}</svg>`;
 
@@ -2855,6 +2856,23 @@ addEventListener('message', e => {
 });
 function renderThemeBtn() { $('#bTheme').innerHTML = ic(document.documentElement.classList.contains('theme-dark') ? 'sun' : 'moon'); }
 
+async function openMobileAccess() {
+  let access;
+  try { access = await api('/api/mobile/access'); }
+  catch (_) { toast('读取手机控制状态失败', 'err'); return; }
+  if (!access || !access.enabled) {
+    openDrawer('手机控制', `<div class="set-col"><b>手机服务暂不可用</b><span>${esc(access && access.error || '请确认电脑已连接局域网后重启小肥猴。')}</span></div>`);
+    return;
+  }
+  openDrawer('手机控制', `
+    <div class="set-col"><b>手机网页版已随小肥猴启动</b><span>手机和电脑处于可互相访问的网络时，使用手机浏览器打开下面的地址。无需再开 PowerShell 或单独启动服务。</span></div>
+    <div class="set-col"><b>手机访问地址</b><input id="mobileAccessUrl" readonly value="${esc(access.url)}"><button class="btn" id="mobileCopyUrl">复制地址</button></div>
+    <div class="set-col"><b>首次登录令牌</b><input id="mobileAccessToken" readonly value="${esc(access.token)}"><button class="btn" id="mobileCopyToken">复制令牌</button><span>令牌只在本次桌面程序运行期间有效。请勿分享给他人；关闭小肥猴后服务自动停止。</span></div>
+  `);
+  $('#mobileCopyUrl').onclick = async () => { try { await navigator.clipboard.writeText(access.url); toast('手机地址已复制', 'ok'); } catch (_) { toast('请手动复制地址', 'info'); } };
+  $('#mobileCopyToken').onclick = async () => { try { await navigator.clipboard.writeText(access.token); toast('登录令牌已复制', 'ok'); } catch (_) { toast('请手动复制令牌', 'info'); } };
+}
+
 async function init() {
   loadState();
   $('#bLib').innerHTML = ic('layers'); $('#bLog').innerHTML = ic('terminal'); $('#bFree').innerHTML = ic('zap'); $('#bFree').onclick = e => { e.stopPropagation(); freeMenu(); }; $('#bSet').innerHTML = ic('sliders'); renderThemeBtn();
@@ -2863,6 +2881,8 @@ async function init() {
   renderTabs();
   try { [CFG, SETTINGS] = await Promise.all([api('/api/config'), api('/api/settings').then(r => { APP_VER = vs(r.version || ''); return r.settings; })]); } catch (e) { toast('读取模型列表失败', 'err'); }
   bindAssets(); bindComposer(); bindInspector(); bindDock();
+  $('#bMobile').innerHTML = ic('smartphone');
+  $('#bMobile').onclick = openMobileAccess;
   $('#bLib').onclick = () => openLib(); $('#bLib2').onclick = () => openLib();
   $('#bLog').onclick = openLog; $('#bSet').onclick = openSettings;
   $('#status').onclick = statusMenu;
