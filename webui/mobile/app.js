@@ -4,7 +4,7 @@
   let token = sessionStorage.getItem(tokenKey) || "";
   let timer = null;
   let jobEngineReady = false;
-  let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false, dial: false, audioWindow: false, refmods: false };
+  let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false, dial: false, audioWindow: false, refmods: false, referenceImageOptions: false };
 
   function text(el, value) { el.textContent = value == null || value === "" ? "—" : String(value); }
   function metricLine(obj) {
@@ -310,7 +310,8 @@
         pixel: !!data.supports_pixel_upscale && (data.upscalers || []).length > 0,
         dial: !!data.supports_dial,
         audioWindow: !!data.supports_audio_window,
-        refmods: !!data.supports_refmods
+        refmods: !!data.supports_refmods,
+        referenceImageOptions: !!data.supports_reference_image_options
       };
       select.replaceChildren();
       const usable = (data.checkpoints || []).filter(item => !item.bad);
@@ -339,6 +340,8 @@
       const first = $("job-first-frame");
       const last = $("job-last-frame");
       const personList = $("job-person-images");
+      $("job-reference-image-size").disabled = !jobCapabilities.referenceImageOptions;
+      $("job-reference-image-size").parentElement.hidden = !jobCapabilities.referenceImageOptions;
       const extraVideoList = $("job-extra-videos");
       const audioList = $("job-audio-references");
       const maskSelect = $("job-mask-asset");
@@ -371,10 +374,12 @@
           return;
         }
         items.forEach(item => {
-          const wrapper = document.createElement(group === "extra-video" ? "div" : "label");
-          wrapper.className = group === "extra-video" ? "asset-option video-asset-option" : "asset-check";
-          const label = group === "extra-video" ? document.createElement("label") : wrapper;
-          if (group === "extra-video") label.className = "asset-check";
+          const hasMeta = group === "extra-video" || group === "person";
+          const wrapper = document.createElement(hasMeta ? "div" : "label");
+          wrapper.className = group === "extra-video" ? "asset-option video-asset-option" :
+            group === "person" ? "asset-option person-asset-option" : "asset-check";
+          const label = hasMeta ? document.createElement("label") : wrapper;
+          if (hasMeta) label.className = "asset-check";
           const input = document.createElement("input");
           input.type = "checkbox";
           input.value = item.id;
@@ -385,6 +390,18 @@
           name.textContent = item.name + (item.duration ? " · " + Number(item.duration).toFixed(1) + " 秒" : "");
           label.append(input, name);
           wrapper.append(label);
+          if (group === "person") {
+            const meta = document.createElement("label");
+            meta.className = "asset-prompt-only";
+            const promptOnly = document.createElement("input");
+            promptOnly.type = "checkbox";
+            promptOnly.dataset.personPromptOnly = item.id;
+            promptOnly.disabled = !jobCapabilities.referenceImageOptions;
+            const caption = document.createElement("span");
+            caption.textContent = "仅提示，不作为画面参考";
+            meta.append(promptOnly, caption);
+            wrapper.append(meta);
+          }
           if (group === "extra-video") {
             const meta = document.createElement("div");
             meta.className = "video-asset-meta";
@@ -658,7 +675,13 @@
       payload.reference_video_id = $("job-reference-video").value;
       payload.clip_start = clipStart;
       payload.clip_end = clipEnd;
-      payload.person_image_ids = Array.from($("job-person-images").querySelectorAll("input:checked")).map(input => input.value);
+      const selectedPersonInputs = Array.from($("job-person-images").querySelectorAll('input[data-asset-group="person"]:checked'));
+      payload.person_image_ids = selectedPersonInputs.map(input => input.value);
+      if (jobCapabilities.referenceImageOptions) {
+        payload.reference_image_size = $("job-reference-image-size").value;
+        payload.person_prompt_only_ids = Array.from($("job-person-images").querySelectorAll("input[data-person-prompt-only]:checked"))
+          .map(input => input.dataset.personPromptOnly);
+      }
       const selectedExtraVideoInputs = Array.from($("job-extra-videos").querySelectorAll('input[data-asset-group="extra-video"]:checked'));
       payload.additional_video_ids = selectedExtraVideoInputs.map(input => input.value);
       const videoOptions = [];
@@ -827,6 +850,8 @@
     updateJobButton();
   });
   $("job-extra-videos").addEventListener("input", updateJobButton);
+  $("job-person-images").addEventListener("change", updateJobButton);
+  $("job-reference-image-size").addEventListener("change", updateJobButton);
   $("job-reference-video-size").addEventListener("change", updateJobButton);
   $("job-reference-video-windows").addEventListener("input", updateJobButton);
   $("job-refmod-build-images").addEventListener("input", updateJobButton);
