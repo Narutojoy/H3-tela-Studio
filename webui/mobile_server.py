@@ -98,6 +98,18 @@ def resolve_image_asset(inputs, asset_id):
     return matches[0] if len(matches) == 1 else None
 
 
+def resolve_video_asset(inputs, asset_id):
+    if not isinstance(asset_id, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,180}", asset_id):
+        return None
+    matches = [
+        item.get("path") for item in (inputs.get("items") or [])
+        if isinstance(item, dict) and item.get("kind") == "video"
+        and ntpath.basename(str(item.get("path") or "")) == asset_id
+        and item.get("path") and Path(item["path"]).is_file()
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def json_bytes(value):
     return json.dumps(value, ensure_ascii=False).encode("utf-8")
 
@@ -280,14 +292,14 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "reference_video_id", "clip_start", "clip_end", "person_image_id", "audio_mode"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 8000:
             return self.send_json({"ok": False, "error": "提示词不能为空，且不能超过 8000 个字符"}, 400)
         mode = body.get("mode", "t2v")
-        if mode not in ("t2v", "fl"):
+        if mode not in ("t2v", "fl", "ref"):
             return self.send_json({"ok": False, "error": "不支持的生成模式"}, 400)
         model_id = body.get("model_id")
         if not isinstance(model_id, str) or not model_id or len(model_id) > 240:
@@ -345,6 +357,55 @@ class MobileHandler(BaseHTTPRequestHandler):
 
         request_data = {"prompt": prompt.strip(), "size": size,
                         "frames": frames, "seed": seed, "steps": steps}
+        payload_trim = None
+        payload_cut = round(float(seconds), 3)
+        if mode == "ref":
+            video_id = body.get("reference_video_id")
+            clip_start = body.get("clip_start")
+            clip_end = body.get("clip_end")
+            if (not isinstance(video_id, str) or not video_id or len(video_id) > 180
+                    or isinstance(clip_start, bool) or not isinstance(clip_start, (int, float))
+                    or isinstance(clip_end, bool) or not isinstance(clip_end, (int, float))
+                    or not math.isfinite(clip_start) or not math.isfinite(clip_end)
+                    or clip_start < 0 or clip_end <= clip_start or clip_end - clip_start > 15):
+                return self.send_json({"ok": False, "error": "请选择参考视频，并设置有效的截取区间（1 到 15 秒）"}, 400)
+            try:
+                inputs = self.upstream_json("inputs")
+            except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+                return self.send_json({"ok": False, "error": "无法读取素材库"}, 502)
+            video_path = resolve_video_asset(inputs, video_id)
+            if not video_path:
+                return self.send_json({"ok": False, "error": "参考视频不存在或编号不唯一，请刷新素材列表"}, 400)
+            try:
+                duration = float((next(x for x in inputs.get("items", [])
+                                       if isinstance(x, dict) and x.get("kind") == "video"
+                                       and ntpath.basename(str(x.get("path") or "")) == video_id).get("meta") or {}).get("duration") or 0)
+            except (StopIteration, TypeError, ValueError):
+                duration = 0
+            if clip_end > duration + 0.001:
+                return self.send_json({"ok": False, "error": "截取结束时间超过参考视频长度"}, 400)
+            clip_seconds = float(clip_end - clip_start)
+            target = clip_seconds * 24
+            frames = next((17 * (k + 1) + 5 for k in range(85)
+                           if 17 * (k + 1) + 5 >= target - 0.5), 1450)
+            request_data["frames"] = frames
+            request_data["refs"] = [video_path]
+            audio_mode = body.get("audio_mode", "generate")
+            if audio_mode not in ("generate", "forced", "none"):
+                return self.send_json({"ok": False, "error": "参考视频声音模式无效"}, 400)
+            request_data["audio"] = audio_mode
+            person_id = body.get("person_image_id", "")
+            if person_id:
+                if not isinstance(person_id, str) or len(person_id) > 180:
+                    return self.send_json({"ok": False, "error": "人物参考图编号无效"}, 400)
+                person_path = resolve_image_asset(inputs, person_id)
+                if not person_path:
+                    return self.send_json({"ok": False, "error": "人物参考图不存在或编号不唯一，请刷新素材列表"}, 400)
+                request_data["refs"].append(person_path)
+            payload_trim = {"path": video_path, "start": round(float(clip_start), 3),
+                            "end": round(float(clip_end), 3),
+                            "need": round(frames / 24, 3)}
+            payload_cut = round(clip_seconds, 3) if frames / 24 - clip_seconds > 0.02 else None
         if mode == "fl":
             first_id = body.get("first_frame_id")
             last_id = body.get("last_frame_id")
@@ -365,14 +426,20 @@ class MobileHandler(BaseHTTPRequestHandler):
                 if not last_path:
                     return self.send_json({"ok": False, "error": "尾帧素材不存在或编号不唯一，请刷新素材列表"}, 400)
                 request_data["last_frame"] = last_path
-        elif body.get("first_frame_id") or body.get("last_frame_id"):
+        elif mode == "t2v" and (body.get("first_frame_id") or body.get("last_frame_id")):
             return self.send_json({"ok": False, "error": "文本转视频模式不能携带首尾帧素材"}, 400)
 
+        if mode == "ref" and (body.get("first_frame_id") or body.get("last_frame_id")):
+            return self.send_json({"ok": False, "error": "参考视频模式不能携带首尾帧素材"}, 400)
+        if mode != "ref" and (body.get("reference_video_id") or body.get("clip_start") is not None or body.get("clip_end") is not None or body.get("person_image_id") or body.get("audio_mode") is not None):
+            return self.send_json({"ok": False, "error": "该模式不能携带参考视频参数"}, 400)
+
         payload = {
-            "tab": "fl" if mode == "fl" else "t2v",
+            "tab": "ref" if mode == "ref" else ("fl" if mode == "fl" else "t2v"),
             "request": request_data,
             "profile": {"checkpoint": model["path"], "loras": profile_loras},
-            "cut": round(float(seconds), 3),
+            "trim": payload_trim,
+            "cut": payload_cut,
         }
         upstream = urlsplit(self.server.upstream)
         if upstream.hostname != "127.0.0.1" or not upstream.port:
@@ -569,13 +636,22 @@ class MobileHandler(BaseHTTPRequestHandler):
                 if isinstance(item, dict) and item.get("kind") == "image"
                 and item.get("path") and Path(item["path"]).is_file()
             ]
+            videos = [
+                {"id": ntpath.basename(str(item.get("path") or "")),
+                 "name": item.get("name") or ntpath.basename(str(item.get("path") or "")),
+                 "duration": (item.get("meta") or {}).get("duration")}
+                for item in (inputs.get("items") or [])
+                if isinstance(item, dict) and item.get("kind") == "video"
+                and item.get("path") and Path(item["path"]).is_file()
+            ]
             return self.send_json({"ok": True, "tela_state": (status.get("tela") or {}).get("state"),
                                    "checkpoints": checkpoints,
                                    "loras": [{"id": item.get("file"), "name": item.get("name"),
                                               "mb": item.get("mb")}
                                              for item in loras
                                              if isinstance(item, dict) and item.get("file")],
-                                   "images": images, "sizes": sorted(MOBILE_SIZES)})
+                                   "images": images, "videos": videos,
+                                   "sizes": sorted(MOBILE_SIZES)})
         if parsed.path == "/m/api/health":
             cookie = ("MOBILE_STUDIO_SESSION=" + self.server.mobile_token +
                       "; HttpOnly; SameSite=Strict; Path=/m/api/; Max-Age=28800")
