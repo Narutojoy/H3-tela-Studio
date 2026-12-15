@@ -491,7 +491,7 @@
           const name = document.createElement("span");
           name.textContent = item.name + (item.duration ? " · " + Number(item.duration).toFixed(1) + " 秒" : "");
           label.append(input, name);
-          wrapper.append(label);
+          if (hasMeta) wrapper.append(label);
           if (group === "person") {
             const meta = document.createElement("label");
             meta.className = "asset-prompt-only";
@@ -1148,6 +1148,22 @@
       updateJobButton();
     });
   });
+  function activateMobileTab(tab) {
+    document.querySelectorAll("[data-tab-panel]").forEach(panel => {
+      panel.hidden = panel.dataset.tabPanel !== tab;
+    });
+    document.querySelectorAll("[data-tab]").forEach(button => {
+      const active = button.dataset.tab === tab;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-current", active ? "page" : "false");
+    });
+    try { sessionStorage.setItem("h3tela-mobile-tab", tab); } catch (_) {}
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  document.querySelectorAll("[data-tab]").forEach(button => {
+    button.addEventListener("click", () => activateMobileTab(button.dataset.tab));
+  });
+  activateMobileTab("create");
   $("job-assets-refresh").addEventListener("click", async () => {
     const button = $("job-assets-refresh");
     button.disabled = true;
