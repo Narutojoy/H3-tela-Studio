@@ -789,9 +789,9 @@ class MobileGatewayTests(unittest.TestCase):
             body = json.dumps({
                 "mode": "ref", "prompt": "follow the reference motion",
                 "model_id": "H3/ref2va_pruned_int8.safetensors",
-                "seconds": 4, "size": "640x1152", "steps": 6, "seed": 123,
+                "seconds": 2, "size": "640x1152", "steps": 6, "seed": 123,
                 "reference_video_id": Path(video.name).name,
-                "clip_start": 2.0, "clip_end": 6.0, "audio_mode": "forced",
+                "clip_start": 2.0, "clip_end": 12.0, "audio_mode": "forced",
                 "loras": [
                     {"id": "h3/motion.safetensors", "strength": 0.8},
                     {"id": "h3/style.safetensors", "strength": 1.1},
@@ -860,15 +860,15 @@ class MobileGatewayTests(unittest.TestCase):
             ])
             self.assertEqual(payload["request"]["sampler"], "euler")
             self.assertEqual(payload["request"]["options"], ["shift=8.5/2.5"])
-            self.assertEqual(payload["request"]["cfg"], 1.5)
+            self.assertEqual(payload["request"]["cfg"], 1)  # actual ref clip is 10s / 243 frames, despite seconds=2
             self.assertEqual(payload["request"]["prompt_neg"], "blurry, distorted")
             self.assertEqual(payload["request"]["window_frames"], 141)
             self.assertEqual(payload["request"]["window_overlap"], 39)
             self.assertEqual(payload["trim"]["path"], video.name)
             self.assertEqual(payload["trim"]["start"], 2.0)
-            self.assertEqual(payload["trim"]["end"], 6.508)
-            self.assertEqual(payload["cut"], 4.0)
-            self.assertEqual(payload["request"]["frames"], 107)
+            self.assertEqual(payload["trim"]["end"], 12.0)
+            self.assertEqual(payload["cut"], 10.0)
+            self.assertEqual(payload["request"]["frames"], 243)
 
     def test_reference_video_job_preserves_desktop_multi_asset_order(self):
         import tempfile
