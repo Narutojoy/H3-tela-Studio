@@ -314,6 +314,11 @@
         <section class="form-group output-group">
           <div class="group-heading"><span class="group-kicker">04 / OUTPUT</span><h3>输出参数</h3><p>确认画幅、时长与采样步数。</p></div>
         <div class="job-grid output-controls">
+          <div id="job-seconds-wrap" class="output-duration">
+            <label for="job-seconds">成片时长（1–60 秒） <span id="job-seconds-value" class="muted-text">6 秒 · H3 158 帧，完成后裁回 6 秒</span></label>
+            <input id="job-seconds" type="range" min="1" max="60" step="1" value="6">
+            <p class="muted-text">H3 按 24 fps 和 17k+5 帧规则生成，超过单窗口长度时请在「长视频」中启用分窗口。</p>
+          </div>
           <div><label for="job-ratio">画幅比例</label><select id="job-ratio">
             <option value="auto">跟随素材比例</option>
             <option value="9:16">9:16 · 竖屏</option><option value="3:4">3:4</option>
@@ -331,11 +336,6 @@
           </div>
           <p id="job-size-preview" class="muted-text output-size-preview">实际输出：1312 × 736</p>
           <input id="job-size" type="hidden" value="1312x736">
-          <div id="job-seconds-wrap" class="output-duration">
-            <label for="job-seconds">生成时长 <span id="job-seconds-value" class="muted-text">6 秒 · H3 158 帧，完成后裁回 6 秒</span></label>
-            <input id="job-seconds" type="range" min="1" max="60" step="1" value="6">
-            <p class="muted-text">H3 按 24 fps 和 17k+5 帧规则生成，超过单窗口长度时请在「长视频」中启用分窗口。</p>
-          </div>
           <div><label for="job-steps">采样步数</label><input id="job-steps" type="number" min="1" max="25" step="1" value="6"></div>
           <div><label for="job-seed">随机种子</label><input id="job-seed" type="number" min="-1" max="2147483647" step="1" value="-1"></div>
         </div>
