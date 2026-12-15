@@ -229,3 +229,32 @@ textarea:focus, select:focus {
   margin: 0;
   padding: 0;
 }
+
+.refmod-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 76px 64px;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  border-bottom: 1px solid #2c3442;
+}
+.refmod-row:last-of-type { border-bottom: 0; }
+.refmod-row > input[type="checkbox"] {
+  width: 18px;
+  min-width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 0;
+  padding: 0;
+  accent-color: #8292f4;
+}
+.refmod-row > input[type="number"] {
+  min-height: 34px;
+  padding: 5px 6px;
+  margin: 0;
+}
+.refmod-name {
+  min-width: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
