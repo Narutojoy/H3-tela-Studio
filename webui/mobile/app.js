@@ -664,11 +664,25 @@
     const latentS1 = Number($("job-latent-s1").value);
     const latentS2 = Number($("job-latent-s2").value);
     const latentDenoise = Number($("job-latent-denoise").value);
-    const latentValid = !latentEnabled || (jobCapabilities.latent && !!$("job-latent-model").value &&
-      Number.isFinite(latentScale) && latentScale >= 1 && latentScale <= 4 &&
-      (latentMode !== "split" || (Number.isInteger(latentS1) && latentS1 >= 1 && latentS1 <= 25 &&
-                                  Number.isInteger(latentS2) && latentS2 >= 1 && latentS2 <= 25)) &&
-      (latentMode !== "refine" || (Number.isFinite(latentDenoise) && latentDenoise >= 0.2 && latentDenoise <= 0.9)));
+    const latentChecks = {
+      capability: !!jobCapabilities.latent,
+      model: !!$("job-latent-model").value,
+      scale: Number.isFinite(latentScale) && latentScale >= 1 && latentScale <= 4,
+      splitSteps: latentMode !== "split" || (
+        Number.isInteger(latentS1) && latentS1 >= 1 && latentS1 <= 25 &&
+        Number.isInteger(latentS2) && latentS2 >= 1 && latentS2 <= 25
+      ),
+      refineStrength: latentMode !== "refine" ||
+        (Number.isFinite(latentDenoise) && latentDenoise >= 0.2 && latentDenoise <= 0.9)
+    };
+    const latentValid = !latentEnabled || Object.values(latentChecks).every(Boolean);
+    const latentInvalidReason = [
+      !latentChecks.capability && "当前内核未报告 latent 二采能力",
+      !latentChecks.model && "没有读取到已选模型的内部 ID",
+      !latentChecks.scale && "放大倍数必须在 1–4 之间",
+      !latentChecks.splitSteps && "一采和二采步数必须分别为 1–25 的整数",
+      !latentChecks.refineStrength && "重采强度必须在 0.2–0.9 之间"
+    ].filter(Boolean).join("；");
     const upscaleDetail = Number($("job-upscale-detail").value);
     const upscaleInterval = $("job-upscale-interval").value.trim();
     const upscaleTile = Number($("job-upscale-tile").value);
@@ -720,7 +734,7 @@
     } else if (controlWindowConflict) {
       text($("job-status"), "ControlNet 不能与超出单窗口长度的长视频分段同时使用。");
     } else if (latentEnabled && !latentValid) {
-      text($("job-status"), "请选择 latent 放大模型，并检查放大倍数、分段步数或重采强度。");
+      text($("job-status"), "Latent 参数未通过检查：" + latentInvalidReason + "。请调整后重试。");
     } else if (pixelEnabled && !pixelValid) {
       text($("job-status"), "请选择已安装的像素超分模型，并检查细节强度、关键帧间隔或分块尺寸。");
     } else if (selectedDials.length && !dialStrengthsValid) {
@@ -1768,6 +1782,10 @@
       button.setAttribute("aria-current", active ? "page" : "false");
     });
     try { sessionStorage.setItem("h3tela-mobile-tab", tab); } catch (_) {}
+    // Revalidate after switching between Enhance and Parameters. On mobile
+    // browsers, native controls can update their value before the tab switch
+    // without consistently dispatching the same input/change sequence.
+    if (typeof updateJobButton === "function") updateJobButton();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   document.querySelectorAll("[data-tab]").forEach(button => {
