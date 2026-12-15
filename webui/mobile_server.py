@@ -14,6 +14,7 @@ import http.cookies
 import re
 import ipaddress
 import json
+import math
 import ntpath
 import os
 import sys
@@ -271,7 +272,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
@@ -295,6 +296,13 @@ class MobileHandler(BaseHTTPRequestHandler):
         seed = body.get("seed", -1)
         if isinstance(seed, bool) or not isinstance(seed, int) or not -1 <= seed <= 2147483647:
             return self.send_json({"ok": False, "error": "种子必须为 -1（随机）或 0 到 2147483647"}, 400)
+        lora_id = body.get("lora_id", "")
+        if not isinstance(lora_id, str) or len(lora_id) > 240:
+            return self.send_json({"ok": False, "error": "LoRA 标识无效"}, 400)
+        lora_strength = body.get("lora_strength", 1.0)
+        if (isinstance(lora_strength, bool) or not isinstance(lora_strength, (int, float))
+                or not math.isfinite(lora_strength) or not 0 <= lora_strength <= 2):
+            return self.send_json({"ok": False, "error": "LoRA 强度必须在 0 到 2 之间"}, 400)
 
         try:
             config = self.upstream_json("config")
@@ -314,6 +322,19 @@ class MobileHandler(BaseHTTPRequestHandler):
         target = seconds * 24
         frames = next((17 * (k + 1) + 5 for k in range(85)
                        if 17 * (k + 1) + 5 >= target - 0.5), 1450)
+        profile_loras = []
+        selected_lora = None
+        if lora_id:
+            candidates = (config.get("loras") or []) + (config.get("loras_more") or [])
+            selected_lora = next((item for item in candidates
+                                  if isinstance(item, dict) and item.get("file") == lora_id), None)
+            if not selected_lora:
+                return self.send_json({"ok": False, "error": "所选 LoRA 不存在，请刷新模型列表"}, 400)
+            lora_item = {"file": selected_lora["file"], "strength": round(float(lora_strength), 2)}
+            if re.search(r"int4|w4a8|w4a4|nvfp4", str(model.get("name") or ""), re.I):
+                lora_item["mode"] = "branch"
+            profile_loras.append(lora_item)
+
         request_data = {"prompt": prompt.strip(), "size": size,
                         "frames": frames, "seed": seed, "steps": steps}
         if mode == "fl":
@@ -342,7 +363,7 @@ class MobileHandler(BaseHTTPRequestHandler):
         payload = {
             "tab": "fl" if mode == "fl" else "t2v",
             "request": request_data,
-            "profile": {"checkpoint": model["path"], "loras": []},
+            "profile": {"checkpoint": model["path"], "loras": profile_loras},
             "cut": round(float(seconds), 3),
         }
         upstream = urlsplit(self.server.upstream)
@@ -364,7 +385,8 @@ class MobileHandler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": False, "error": str(message)[:240]}, 502)
             return self.send_json({"ok": True, "id": result.get("id"),
                                    "frames": frames, "seconds": seconds,
-                                   "mode": mode, "model": model.get("name")})
+                                   "mode": mode, "model": model.get("name"),
+                                   "lora": selected_lora.get("name") if selected_lora else ""})
         except (OSError, http.client.HTTPException, ValueError):
             return self.send_json({"ok": False, "error": "提交任务失败，请检查小肥猴后台连接"}, 502)
         finally:
@@ -488,8 +510,12 @@ class MobileHandler(BaseHTTPRequestHandler):
                 and item.get("path") and Path(item["path"]).is_file()
             ]
             return self.send_json({"ok": True, "tela_state": (status.get("tela") or {}).get("state"),
-                                   "checkpoints": checkpoints, "images": images,
-                                   "sizes": sorted(MOBILE_SIZES)})
+                                   "checkpoints": checkpoints,
+                                   "loras": [{"id": item.get("file"), "name": item.get("name"),
+                                              "mb": item.get("mb")}
+                                             for item in loras
+                                             if isinstance(item, dict) and item.get("file")],
+                                   "images": images, "sizes": sorted(MOBILE_SIZES)})
         if parsed.path == "/m/api/health":
             cookie = ("MOBILE_STUDIO_SESSION=" + self.server.mobile_token +
                       "; HttpOnly; SameSite=Strict; Path=/m/api/; Max-Age=28800")
