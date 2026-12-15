@@ -18,7 +18,7 @@ This branch adds an independent mobile dashboard beside the existing desktop UI.
 
 - `webui/mobile_server.py`: standard-library HTTP gateway; proxies allowlisted status reads, history-ID-bound video streams, bounded media uploads, and constrained T2V, I2V, and reference-video jobs.
 - `webui/start_mobile_studio.ps1`: Windows PowerShell launcher with local API and bind-address checks.
-- `webui/mobile/index.html`, `app.js`, `style.css`: independent mobile page.
+- `webui/mobile/index.html`, `app.js`, `style.css`: independent mobile page. `manifest.webmanifest`, `sw.js`, and `icon.svg` add the PWA shell; the service worker caches only the mobile shell assets, never API responses or generated video streams. Registration and the install prompt are enabled only on a trusted secure origin (HTTPS or localhost); the current WireGuard launcher still serves HTTP, so installation remains unavailable until TLS is configured.
 
 ## Start (Windows PowerShell)
 
@@ -51,7 +51,7 @@ Do not put the token in a URL, source file, screenshot, or chat. The token is he
 
 1. Test on the user's packaged Windows Python runtime and verify the actual local WebUI port.
 2. Continue closing the remaining desktop parity gaps, especially per-reference-video metadata controls and additional workflow-specific options not yet represented in the mobile form.
-3. Add HTTPS for trusted PWA installation, and only then add a service worker that caches static assets but never private API or video responses.
+3. Configure HTTPS for the WireGuard-bound gateway, then test browser trust and PWA installation on Android. The PWA manifest and static-only service worker are now in place; they deliberately remain inactive on the current HTTP origin.
 
 ## Validation status
 
