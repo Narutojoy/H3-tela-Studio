@@ -371,6 +371,7 @@
         return;
       }
       payload.audio_mode = $("job-audio-mode").value;
+      payload.expand_prompt = $("job-expand-prompt").checked;
     }
     button.disabled = true;
     text($("job-status"), "正在提交任务，正在检查模型和引擎状态…");
