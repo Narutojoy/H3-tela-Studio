@@ -43,6 +43,11 @@
           <small id="gpu-detail" class="muted-text">等待数据</small>
         </article>
         <article class="panel stat-card">
+          <span class="muted-text">系统内存</span>
+          <strong id="system-name">系统状态</strong>
+          <small id="system-detail" class="muted-text">等待数据</small>
+        </article>
+        <article class="panel stat-card">
           <span class="muted-text">当前任务</span>
           <strong id="job-stage">空闲</strong>
           <small id="job-detail" class="muted-text">没有正在执行的任务</small>
@@ -53,6 +58,11 @@
           <small class="muted-text">等待执行</small>
         </article>
       </div>
+
+      <section class="panel">
+        <div class="section-heading compact"><h2>排队任务</h2><span id="queue-count-label" class="muted-text"></span></div>
+        <div id="queue" class="simple-list"><p class="muted-text">尚未读取</p></div>
+      </section>
 
       <section class="panel">
         <div class="section-heading compact"><h2>模型库</h2><span id="model-count" class="muted-text"></span></div>
