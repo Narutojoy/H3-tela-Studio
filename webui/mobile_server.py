@@ -1005,6 +1005,16 @@ class MobileHandler(BaseHTTPRequestHandler):
                 for item in (config.get("latent_upscalers") or [])
                 if isinstance(item, dict) and item.get("file")
             ]
+            upscale_availability = config.get("upscalers") or {}
+            upscalers = [
+                {"id": name, "name": label}
+                for name, label in (
+                    ("relayvsr", "RelayVSR ×2"), ("relayvsr-x4", "RelayVSR ×4"),
+                    ("seedvr2", "SeedVR2 3B"), ("seedvr2-7b", "SeedVR2 7B"),
+                    ("seedvr2-7b-sharp", "SeedVR2 7B sharp"),
+                )
+                if upscale_availability.get("relayvsr-x2" if name == "relayvsr" else name)
+            ]
             tela = status.get("tela") or {}
             caps = tela.get("caps") or {}
             return self.send_json({"ok": True, "tela_state": tela.get("state"),
@@ -1013,6 +1023,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                                    "supports_inpaint": bool(tela.get("new")),
                                    "supports_controlnet": bool(caps.get("cn")),
                                    "supports_latent_upscale": bool(caps.get("lup")),
+                                   "supports_pixel_upscale": bool(caps.get("ups")),
                                    "checkpoints": checkpoints,
                                    "loras": [{"id": item.get("file"), "name": item.get("name"),
                                               "mb": item.get("mb")}
@@ -1020,7 +1031,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                                              if isinstance(item, dict) and item.get("file")],
                                    "images": images, "videos": videos, "audios": audios,
                                    "control_assets": control_assets, "controlnets": controlnets,
-                                   "latent_upscalers": latent_upscalers,
+                                   "latent_upscalers": latent_upscalers, "upscalers": upscalers,
                                    "sizes": sorted(MOBILE_SIZES)})
         if parsed.path == "/m/api/health":
             cookie = ("MOBILE_STUDIO_SESSION=" + self.server.mobile_token +
