@@ -58,6 +58,11 @@
         <textarea id="job-prompt" rows="5" maxlength="8000" placeholder="描述你希望生成的视频画面、动作和镜头。"></textarea>
         <label for="job-model">主模型</label>
         <select id="job-model"><option value="">读取模型列表中…</option></select>
+        <label for="job-lora">LoRA（可多选，最多 8 个）</label>
+        <select id="job-lora" multiple size="4"></select>
+        <p class="muted-text">可同时选择多个 LoRA；下方强度会应用到所有已选 LoRA。</p>
+        <label for="job-lora-strength">统一 LoRA 强度</label>
+        <input id="job-lora-strength" type="number" min="0" max="2" step="0.05" value="1" disabled>
         <div class="job-grid">
           <div><label for="job-size">分辨率</label><select id="job-size"><option value="640x1152">640 × 1152（竖屏）</option><option value="1152x640">1152 × 640（横屏）</option><option value="640x640">640 × 640（方形）</option><option value="832x480">832 × 480（横屏）</option><option value="480x832">480 × 832（竖屏）</option></select></div>
           <div id="job-seconds-wrap"><label for="job-seconds">时长（秒）</label><input id="job-seconds" type="number" min="1" max="15" step="1" value="6"></div>
