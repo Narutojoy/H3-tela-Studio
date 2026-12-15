@@ -44,6 +44,16 @@ class MobilePackagingTests(unittest.TestCase):
             self.assertTrue((destination / "mobile" / "sw.js").is_file())
             self.assertTrue((destination / "mobile" / "icon.svg").is_file())
 
+    def test_launcher_firewall_is_scoped_to_wireguard_source(self):
+        launcher = (ROOT / "webui" / "start_mobile_studio.ps1").read_text(encoding="utf-8")
+        self.assertIn("New-NetFirewallRule", launcher)
+        self.assertIn("-LocalAddress $bindIp", launcher)
+        self.assertIn("-RemoteAddress $remoteSpec", launcher)
+        self.assertIn("-InterfaceAlias $localMatch.InterfaceAlias", launcher)
+        self.assertIn("Remove-NetFirewallRule", launcher)
+        self.assertEqual(launcher.count("$remoteSpec ="), 1)
+        self.assertEqual(launcher.count("exit $exitCode"), 1)
+
     def test_mobile_allowlist_does_not_open_arbitrary_webui_files(self):
         self.assertFalse(build_update.allowed("webui/private.env"))
         self.assertFalse(build_update.allowed("webui/mobile/secret.log"))
