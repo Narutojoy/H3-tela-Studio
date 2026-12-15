@@ -93,7 +93,7 @@
 
   function collapseReferenceGroups() {
     const specs=[
-      ["job-reference-video-grid","参考视频素材",true,2],
+      ["job-reference-video-grid","参考视频素材（必选）",true,1],
       ["job-person-images","人物参考图片",true,1],
       ["job-extra-videos","附加参考视频",false,1],
       ["job-audio-references","音频参考",false,1]
@@ -111,8 +111,17 @@
       const first=nodes[0]||target;
       first.parentNode.insertBefore(details,first);
       nodes.forEach(node=>details.append(node));
-      const update=()=>{const n=target.querySelectorAll('input[type="checkbox"]:checked').length;count.textContent=n?" · 已选 "+n+" 项":"";};
+      const update=()=>{
+        const videoSelect=$("job-reference-video");
+        const n=id==="job-reference-video-grid"
+          ? (videoSelect&&videoSelect.value?1:0)
+          : target.querySelectorAll('input[type="checkbox"]:checked').length;
+        count.textContent=n?"已选 "+n+" 项":(id==="job-reference-video-grid"?"尚未选择":"");
+        count.classList.toggle("has-selection",n>0);
+      };
       target.addEventListener("change",update);
+      const videoSelect=$("job-reference-video");
+      if(id==="job-reference-video-grid"&&videoSelect)videoSelect.addEventListener("change",update);
       new MutationObserver(update).observe(target,{childList:true,subtree:true});
       update();
     });
