@@ -143,8 +143,9 @@
     $("job-frame-assets").hidden = mode !== "fl";
     $("job-ref-assets").hidden = mode !== "ref";
     $("job-seconds-wrap").hidden = mode === "ref";
-    const inpaintMode = $("job-inpaint-mode").value;
-    $("job-inpaint-controls").hidden = inpaintMode === "";
+    const inpaintMode = mode === "ref" ? $("job-inpaint-mode").value : "";
+    $("job-inpaint-mode").disabled = mode !== "ref" || !jobCapabilities.inpaint;
+    $("job-inpaint-controls").hidden = mode !== "ref" || inpaintMode === "";
     $("job-mask-asset").disabled = inpaintMode !== "mask";
     $("job-mask-invert").disabled = inpaintMode !== "mask";
     const controlEnabled = $("job-controlnet-enabled").checked;
@@ -162,29 +163,36 @@
     const clipValid = Number.isFinite(start) && Number.isFinite(end) &&
       start >= 0 && end - start >= 1 && end - start <= 15 &&
       (videoDuration === null || end <= videoDuration);
-    const maskValid = inpaintMode !== "mask" || !!$("job-mask-asset").value;
-    const inpaintValid = inpaintMode === "" || (jobCapabilities.inpaint && maskValid);
+    const maskValid = mode !== "ref" || inpaintMode !== "mask" || !!$("job-mask-asset").value;
+    const inpaintValid = mode !== "ref" || inpaintMode === "" || (jobCapabilities.inpaint && maskValid);
     const controlSource = $("job-controlnet-source").value;
     const controlValid = !controlEnabled || (jobCapabilities.controlnet && !!$("job-controlnet-model").value &&
       (controlSource === "edges" || !!$("job-controlnet-media").value) &&
       Number($("job-controlnet-end").value) > Number($("job-controlnet-start").value));
-    const featureConflict = controlEnabled && inpaintMode !== "";
+    const windowFrames = Number($("job-window-frames").value);
+    const targetSeconds = mode === "ref" ? end - start : Number($("job-seconds").value);
+    const targetFrames = Number.isFinite(targetSeconds) && targetSeconds > 0
+      ? 17 * Math.max(1, Math.ceil((targetSeconds * 24 - 5) / 17)) + 5 : 0;
+    const controlWindowConflict = controlEnabled && windowFrames > 0 && targetFrames > windowFrames;
+    const featureConflict = mode === "ref" && controlEnabled && inpaintMode !== "";
     $("job-submit").disabled = !jobEngineReady || !$("job-model").value || !modelCompatible ||
       (mode === "fl" && !$("job-first-frame").value) ||
       (mode === "ref" && (!$("job-reference-video").value || !clipValid)) ||
-      (mode === "ref" && (!inpaintValid || !controlValid || featureConflict));
+      !inpaintValid || !controlValid || featureConflict || controlWindowConflict;
     if (mode === "ref" && !modelCompatible) {
       text($("job-status"), "参考视频模式需要 ref2va 系列主模型，请先在主模型列表中选择对应模型。");
     } else if (mode === "ref" && inpaintMode !== "" && !jobCapabilities.inpaint) {
       text($("job-status"), "当前 Tela 引擎版本不支持局部重绘。");
     } else if (mode === "ref" && !maskValid) {
       text($("job-status"), "使用遮罩模式时，请先选择遮罩图片或视频。");
-    } else if (mode === "ref" && controlEnabled && !jobCapabilities.controlnet) {
+    } else if (controlEnabled && !jobCapabilities.controlnet) {
       text($("job-status"), "当前 Tela 引擎版本不支持 ControlNet，或未找到 ControlNet 模型。");
-    } else if (mode === "ref" && featureConflict) {
+    } else if (featureConflict) {
       text($("job-status"), "局部重绘与 ControlNet 不能同时启用。");
-    } else if (mode === "ref" && controlEnabled && !controlValid) {
+    } else if (controlEnabled && !controlValid) {
       text($("job-status"), "请选择 ControlNet 模型和控制素材，并检查采样起止进度。");
+    } else if (controlWindowConflict) {
+      text($("job-status"), "ControlNet 不能与超出单窗口长度的长视频分段同时使用。");
     }
   }
   async function loadJobOptions() {
@@ -440,16 +448,16 @@
         };
         if (inpaintMode === "mask") payload.inpaint.mask_id = $("job-mask-asset").value;
       }
-      if ($("job-controlnet-enabled").checked) {
-        payload.controlnet = {
-          model_id: $("job-controlnet-model").value,
-          media_mode: $("job-controlnet-source").value,
-          strength: Number($("job-controlnet-strength").value),
-          start: Number($("job-controlnet-start").value),
-          end: Number($("job-controlnet-end").value)
-        };
-        if (payload.controlnet.media_mode === "asset") payload.controlnet.media_id = $("job-controlnet-media").value;
-      }
+    }
+    if ($("job-controlnet-enabled").checked) {
+      payload.controlnet = {
+        model_id: $("job-controlnet-model").value,
+        media_mode: $("job-controlnet-source").value,
+        strength: Number($("job-controlnet-strength").value),
+        start: Number($("job-controlnet-start").value),
+        end: Number($("job-controlnet-end").value)
+      };
+      if (payload.controlnet.media_mode === "asset") payload.controlnet.media_id = $("job-controlnet-media").value;
     }
     button.disabled = true;
     text($("job-status"), "正在提交任务，正在检查模型和引擎状态…");
