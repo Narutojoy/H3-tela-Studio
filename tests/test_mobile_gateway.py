@@ -71,6 +71,14 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertNotIn("C:\\\\models", serialized)
         self.assertNotIn("/private/output.mp4", serialized)
 
+    def test_mobile_cancel_only_accepts_active_or_queued_job_ids(self):
+        current_id = "a" * 32
+        queued_id = "b" * 32
+        status = {"current": {"id": current_id}, "queue": [{"id": queued_id}]}
+        self.assertTrue(mobile_server.mobile_job_is_active(status, current_id))
+        self.assertTrue(mobile_server.mobile_job_is_active(status, queued_id))
+        self.assertFalse(mobile_server.mobile_job_is_active(status, "c" * 32))
+
     def test_mobile_generation_allowlist_is_bounded(self):
         self.assertIn("640x1152", mobile_server.MOBILE_SIZES)
         self.assertIn("1152x640", mobile_server.MOBILE_SIZES)
