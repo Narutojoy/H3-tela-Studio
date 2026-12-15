@@ -6,6 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
 import build_update
+import make_release
 
 
 class MobilePackagingTests(unittest.TestCase):
@@ -14,6 +15,16 @@ class MobilePackagingTests(unittest.TestCase):
         self.assertTrue(build_update.allowed("webui/mobile/app.js"))
         self.assertTrue(build_update.allowed("webui/mobile/style.css"))
         self.assertTrue(build_update.allowed("webui/start_mobile_studio.ps1"))
+
+    def test_full_release_copies_mobile_page_and_launcher(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            destination = Path(folder) / "webui"
+            make_release.copy_mobile_assets(ROOT / "webui", destination)
+            self.assertTrue((destination / "start_mobile_studio.ps1").is_file())
+            self.assertTrue((destination / "mobile" / "index.html").is_file())
+            self.assertTrue((destination / "mobile" / "app.js").is_file())
+            self.assertTrue((destination / "mobile" / "style.css").is_file())
 
     def test_mobile_allowlist_does_not_open_arbitrary_webui_files(self):
         self.assertFalse(build_update.allowed("webui/private.env"))
