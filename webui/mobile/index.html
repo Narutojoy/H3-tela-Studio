@@ -31,6 +31,22 @@
         <div><p class="eyebrow">LIVE MONITOR</p><h2>运行状态</h2></div>
         <button id="refresh" class="secondary">刷新</button>
       </div>
+      <section class="panel">
+        <div class="section-heading compact"><h2>文本生成视频</h2><span class="muted-text">第一版：仅 T2V</span></div>
+        <label for="job-prompt">提示词</label>
+        <textarea id="job-prompt" rows="5" maxlength="8000" placeholder="描述你希望生成的视频画面、动作和镜头。"></textarea>
+        <label for="job-model">主模型</label>
+        <select id="job-model"><option value="">读取模型列表中…</option></select>
+        <div class="job-grid">
+          <div><label for="job-size">分辨率</label><select id="job-size"><option value="640x1152">640 × 1152（竖屏）</option><option value="1152x640">1152 × 640（横屏）</option><option value="640x640">640 × 640（方形）</option><option value="832x480">832 × 480（横屏）</option><option value="480x832">480 × 832（竖屏）</option></select></div>
+          <div><label for="job-seconds">时长（秒）</label><input id="job-seconds" type="number" min="1" max="15" step="1" value="6"></div>
+          <div><label for="job-steps">采样步数</label><input id="job-steps" type="number" min="1" max="25" step="1" value="6"></div>
+          <div><label for="job-seed">随机种子</label><input id="job-seed" type="number" min="-1" max="2147483647" step="1" value="-1"></div>
+        </div>
+        <button id="job-submit" class="primary" disabled>提交生成任务</button>
+        <p id="job-status" class="muted-text" role="status">连接后读取可用模型。提交前会再次检查 Tela 是否就绪。</p>
+      </section>
+
       <div class="cards">
         <article class="panel stat-card">
           <span class="muted-text">Tela 引擎</span>
