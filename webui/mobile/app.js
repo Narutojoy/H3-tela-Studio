@@ -41,6 +41,7 @@
       row.append(badge);
     }
     parent.append(row);
+    return row;
   }
   function setConnection(state, label) {
     $("connection").className = "pill " + state;
@@ -64,6 +65,8 @@
     text($("system-detail"), metricLine(system));
     text($("job-stage"), current.stage || (current.id ? current.status : "空闲"));
     text($("job-detail"), current.id ? [current.prompt, current.elapsed ? current.elapsed + " 秒" : ""].filter(Boolean).join(" · ") : "没有正在执行的任务");
+    $("cancel-current").hidden = !current.id;
+    $("cancel-current").dataset.jobId = current.id || "";
     const queued = Array.isArray(data.queue) ? data.queue : [];
     text($("queue-count"), queued.length);
     text($("queue-count-label"), queued.length + " 项等待中");
@@ -71,7 +74,14 @@
     queueList.replaceChildren();
     queued.slice(0, 12).forEach((item, index) => {
       const detail = [item.stage, item.size, item.frames ? item.frames + " 帧" : "", item.elapsed ? item.elapsed + " 秒" : ""].filter(Boolean).join(" · ");
-      addRow(queueList, item.prompt || ("任务 " + (index + 1)), detail, item.status || "排队");
+      const row = addRow(queueList, item.prompt || ("任务 " + (index + 1)), detail, item.status || "排队");
+      if (item.id) {
+        const cancel = document.createElement("button");
+        cancel.className = "secondary cancel-button";
+        cancel.textContent = "取消";
+        cancel.addEventListener("click", () => cancelMobileJob(item.id, false));
+        row.append(cancel);
+      }
     });
     if (!queued.length) addRow(queueList, "当前没有排队任务", "", "");
 
@@ -228,6 +238,33 @@
     await loadJobOptions();
     startPolling();
   }
+  async function cancelMobileJob(id, current) {
+    const message = current
+      ? "确定取消正在运行的任务吗？这会停止当前 Tela 进程，下次生成时需要重新启动/加载模型。"
+      : "确定从队列中撤掉这个任务吗？";
+    if (!window.confirm(message)) return;
+    try {
+      const response = await fetch("/m/api/jobs/cancel", {
+        method: "POST",
+        headers: {
+          "Authorization": "Bearer " + token,
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        body: JSON.stringify({ id }),
+        cache: "no-store"
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) throw new Error(result.error || ("HTTP " + response.status));
+      text($("job-status"), current ? "已发出取消请求。Tela 将停止当前任务。" : "已从队列中撤销任务。");
+      await refresh();
+    } catch (error) {
+      text($("job-status"), "取消失败：" + (error.message || String(error)));
+    }
+  }
+  $("cancel-current").addEventListener("click", () => {
+    cancelMobileJob($("cancel-current").dataset.jobId, true);
+  });
   async function submitMobileJob() {
     const button = $("job-submit");
     const payload = {
