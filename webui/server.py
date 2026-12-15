@@ -3309,8 +3309,13 @@ class Handler(BaseHTTPRequestHandler):
     def post_api_refmods_build(self):
         body = self.read_json()
         with QUEUE_LOCK:
-            if CURRENT["job"] or REFMOD_BUSY[0]:
-                return self.send_json({"ok": False, "error": "正在生成（或正在做另一个 RefMod），等跑完再做"}, 409)
+            if CURRENT["job"] or QUEUE or REFMOD_BUSY[0]:
+                return self.send_json({"ok": False, "error": "当前有正在运行或排队中的任务（或正在做另一个 RefMod），请等任务全部结束后再做"}, 409)
+            refmod_name = str(body.get("name") or "").strip()
+            if re.fullmatch(r"[A-Za-z0-9_\\-]{1,48}", refmod_name):
+                target = refmod_dir() / (refmod_name + ".safetensors")
+                if target.exists():
+                    return self.send_json({"ok": False, "error": "同名 RefMod 文件已存在，为避免覆盖已拒绝制作"}, 409)
             REFMOD_BUSY[0] = True
         try:
             rm = build_refmod(str(body.get("name") or "").strip(), body.get("refs"), str(body.get("size") or "1.0mp"),
