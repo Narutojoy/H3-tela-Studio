@@ -957,6 +957,11 @@ class MobileHandler(BaseHTTPRequestHandler):
                 for item in (config.get("controlnets") or [])
                 if isinstance(item, dict) and item.get("file")
             ]
+            latent_upscalers = [
+                {"id": item.get("file"), "name": item.get("name"), "mb": item.get("mb")}
+                for item in (config.get("latent_upscalers") or [])
+                if isinstance(item, dict) and item.get("file")
+            ]
             tela = status.get("tela") or {}
             caps = tela.get("caps") or {}
             return self.send_json({"ok": True, "tela_state": tela.get("state"),
@@ -964,6 +969,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                                    "supports_multi_audio": bool(tela.get("multi_audio")),
                                    "supports_inpaint": bool(tela.get("new")),
                                    "supports_controlnet": bool(caps.get("cn")),
+                                   "supports_latent_upscale": bool(caps.get("lup")),
                                    "checkpoints": checkpoints,
                                    "loras": [{"id": item.get("file"), "name": item.get("name"),
                                               "mb": item.get("mb")}
@@ -971,6 +977,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                                              if isinstance(item, dict) and item.get("file")],
                                    "images": images, "videos": videos, "audios": audios,
                                    "control_assets": control_assets, "controlnets": controlnets,
+                                   "latent_upscalers": latent_upscalers,
                                    "sizes": sorted(MOBILE_SIZES)})
         if parsed.path == "/m/api/health":
             cookie = ("MOBILE_STUDIO_SESSION=" + self.server.mobile_token +
