@@ -404,6 +404,63 @@ class MobileGatewayTests(unittest.TestCase):
                 {"file": "dials/cinematic.safetensors", "strength": -0.5, "hold": True}
             ])
 
+    def test_mobile_refmod_build_resolves_image_ids_and_never_accepts_paths(self):
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as folder:
+            image = Path(folder) / "character.png"
+            image.write_bytes(b"image")
+            body = json.dumps({
+                "name": "hero_character", "image_ids": [image.name],
+                "concept": "character", "description": "main character",
+            }).encode()
+            payloads = {
+                "status": {"tela": {"new": True}},
+                "inputs": {"items": [{"kind": "image", "path": str(image)}]},
+                "refmods": {"refmods": []},
+            }
+            captured = {}
+            class FakeResponse:
+                status = 200
+                def read(self, _limit):
+                    return b'{"ok":true,"refmod":{"name":"hero_character","kb":512},"dir":"C:\\\\private"}'
+            class FakeConnection:
+                def __init__(self, host, port, timeout=15): pass
+                def request(self, method, path, body, headers):
+                    captured["path"] = path
+                    captured["payload"] = json.loads(body.decode("utf-8"))
+                def getresponse(self): return FakeResponse()
+                def close(self): pass
+            handler = types.SimpleNamespace(
+                headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+                rfile=io.BytesIO(body),
+                server=types.SimpleNamespace(upstream="http://127.0.0.1:8770"),
+                upstream_json=lambda key: payloads[key],
+                send_json=lambda value, status=200, extra_headers=(): (status, value),
+            )
+            with patch.object(mobile_server.http.client, "HTTPConnection", FakeConnection):
+                status, result = mobile_server.MobileHandler.build_mobile_refmod(handler)
+            self.assertEqual(status, 200)
+            self.assertEqual(captured["path"], "/api/refmods/build")
+            self.assertEqual(captured["payload"]["refs"], [str(image)])
+            self.assertNotIn("dir", result)
+            self.assertEqual(result["refmod"]["name"], "hero_character")
+
+    def test_mobile_refmod_build_rejects_client_supplied_filesystem_paths(self):
+        body = json.dumps({
+            "name": "hero_character", "image_ids": ["C:\\\\private\\\\character.png"],
+            "concept": "character",
+        }).encode()
+        handler = types.SimpleNamespace(
+            headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+            rfile=io.BytesIO(body),
+            send_json=lambda value, status=200, extra_headers=(): (status, value),
+        )
+        status, result = mobile_server.MobileHandler.build_mobile_refmod(handler)
+        self.assertEqual(status, 400)
+        self.assertIn("素材 ID", result["error"])
+
     def test_mobile_reference_video_job_sends_existing_refmod(self):
         import tempfile
         from unittest.mock import patch
