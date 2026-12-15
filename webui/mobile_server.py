@@ -292,7 +292,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "reference_video_id", "clip_start", "clip_end", "person_image_id", "audio_mode"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "audio_mode"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
@@ -345,13 +345,39 @@ class MobileHandler(BaseHTTPRequestHandler):
         frames = next((17 * (k + 1) + 5 for k in range(85)
                        if 17 * (k + 1) + 5 >= target - 0.5), 1450)
         profile_loras = []
-        selected_lora = None
-        if lora_id:
-            candidates = (config.get("loras") or []) + (config.get("loras_more") or [])
+        selected_loras = []
+        candidates = (config.get("loras") or []) + (config.get("loras_more") or [])
+        lora_specs = body.get("loras")
+        if lora_specs is not None:
+            if lora_id or not isinstance(lora_specs, list) or len(lora_specs) > 8:
+                return self.send_json({"ok": False, "error": "LoRA 列表无效，最多可选择 8 个"}, 400)
+            seen_loras = set()
+            for spec in lora_specs:
+                if not isinstance(spec, dict) or set(spec) - {"id", "strength"}:
+                    return self.send_json({"ok": False, "error": "LoRA 条目格式无效"}, 400)
+                item_id = spec.get("id")
+                strength = spec.get("strength", 1.0)
+                if (not isinstance(item_id, str) or not item_id or len(item_id) > 240
+                        or item_id in seen_loras or isinstance(strength, bool)
+                        or not isinstance(strength, (int, float)) or not math.isfinite(strength)
+                        or not 0 <= strength <= 2):
+                    return self.send_json({"ok": False, "error": "LoRA 编号重复或强度不在 0 到 2 之间"}, 400)
+                selected = next((item for item in candidates
+                                 if isinstance(item, dict) and item.get("file") == item_id), None)
+                if not selected:
+                    return self.send_json({"ok": False, "error": "所选 LoRA 不存在，请刷新模型列表"}, 400)
+                seen_loras.add(item_id)
+                selected_loras.append(selected)
+                lora_item = {"file": selected["file"], "strength": round(float(strength), 2)}
+                if re.search(r"int4|w4a8|w4a4|nvfp4", str(model.get("name") or ""), re.I):
+                    lora_item["mode"] = "branch"
+                profile_loras.append(lora_item)
+        elif lora_id:
             selected_lora = next((item for item in candidates
                                   if isinstance(item, dict) and item.get("file") == lora_id), None)
             if not selected_lora:
                 return self.send_json({"ok": False, "error": "所选 LoRA 不存在，请刷新模型列表"}, 400)
+            selected_loras.append(selected_lora)
             lora_item = {"file": selected_lora["file"], "strength": round(float(lora_strength), 2)}
             if re.search(r"int4|w4a8|w4a4|nvfp4", str(model.get("name") or ""), re.I):
                 lora_item["mode"] = "branch"
@@ -465,7 +491,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True, "id": result.get("id"),
                                    "frames": frames, "seconds": seconds,
                                    "mode": mode, "model": model.get("name"),
-                                   "lora": selected_lora.get("name") if selected_lora else ""})
+                                   "lora": ", ".join(item.get("name") or item.get("file", "") for item in selected_loras)})
         except (OSError, http.client.HTTPException, ValueError):
             return self.send_json({"ok": False, "error": "提交任务失败，请检查小肥猴后台连接"}, 502)
         finally:
