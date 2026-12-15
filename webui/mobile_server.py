@@ -128,9 +128,9 @@ class MobileHandler(BaseHTTPRequestHandler):
                 for item in (inputs.get("items") or []) if isinstance(item, dict)
             ],
             "history": [
-                {k: item.get(k) for k in
-                 ("id", "tab", "status", "created_at", "finished_at", "star")}
-                | {"output_name": Path(str(item.get("out") or "")).name}
+                {**{k: item.get(k) for k in
+                    ("id", "tab", "status", "created_at", "finished_at", "star")},
+                 "output_name": Path(str(item.get("out") or "")).name}
                 for item in (history.get("items") or []) if isinstance(item, dict)
             ],
         }
