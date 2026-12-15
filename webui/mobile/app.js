@@ -186,6 +186,14 @@
     $("job-refmod-build").disabled = !jobCapabilities.refmods ||
       !/^[A-Za-z0-9_-]{1,48}$/.test(buildName) || buildImages.length < 1 || buildImages.length > 8;
     const mode = $("job-mode").value;
+    const remakeMode = mode === "ref" && $("job-ref-preset").value === "remake";
+    if (remakeMode) {
+      $("job-inpaint-mode").value = "";
+      $("job-latent-enabled").checked = false;
+      $("job-sampler").value = "euler";
+      $("job-cfg").value = "1";
+      $("job-steps").value = "6";
+    }
     $("job-frame-assets").hidden = mode !== "fl";
     $("job-ref-assets").hidden = mode !== "ref";
     $("job-seconds-wrap").hidden = mode === "ref";
@@ -201,14 +209,14 @@
       : "当前 Tela 引擎未报告 SigmaShift 能力，暂不可设置。";
     $("job-autofix").disabled = mode !== "ref" || !jobCapabilities.faceTools || inpaintMode !== "";
     $("job-face-blur").disabled = mode !== "ref" || !jobCapabilities.faceTools || inpaintMode !== "";
-    $("job-inpaint-mode").disabled = mode !== "ref" || !jobCapabilities.inpaint;
+    $("job-inpaint-mode").disabled = mode !== "ref" || !jobCapabilities.inpaint || remakeMode;
     $("job-inpaint-controls").hidden = mode !== "ref" || inpaintMode === "";
     $("job-mask-asset").disabled = inpaintMode !== "mask";
     $("job-mask-invert").disabled = inpaintMode !== "mask";
     const controlEnabled = $("job-controlnet-enabled").checked;
     $("job-controlnet-controls").hidden = !controlEnabled;
     const latentEnabled = $("job-latent-enabled").checked;
-    $("job-latent-enabled").disabled = !jobCapabilities.latent;
+    $("job-latent-enabled").disabled = !jobCapabilities.latent || remakeMode;
     $("job-latent-controls").hidden = !latentEnabled;
     const latentMode = $("job-latent-mode").value;
     $("job-latent-split").hidden = latentMode !== "split";
@@ -229,7 +237,9 @@
     const videoDuration = selectedVideo ? Number(selectedVideo) : null;
     const selectedModel = $("job-model").selectedOptions[0];
     const modelName = selectedModel ? (selectedModel.dataset.name || "") + " " + selectedModel.value : "";
-    const modelCompatible = mode === "ref" ? /ref2va/i.test(modelName) : /fl2va/i.test(modelName);
+    const modelCompatible = mode === "ref"
+      ? (remakeMode ? /ref2va|remake/i.test(modelName) : /ref2va/i.test(modelName))
+      : /fl2va/i.test(modelName);
     const clipValid = Number.isFinite(start) && Number.isFinite(end) &&
       start >= 0 && end - start >= 1 && end - start <= 15 &&
       (videoDuration === null || end <= videoDuration);
@@ -317,6 +327,10 @@
       return jobCapabilities.dial && Number.isFinite(strength) && strength >= -2 && strength <= 2;
     });
     const selectedRefmods = Array.from($("job-refmods-list").querySelectorAll("input[data-refmod-name]:checked"));
+    const selectedPeople = $("job-person-images").querySelectorAll('input[data-asset-group="person"]:checked').length;
+    const remakeAssetsValid = !remakeMode || selectedPeople > 0 || selectedRefmods.length > 0;
+    const remakeHasModelOrLora = /remake/i.test(modelName) ||
+      Array.from($("job-lora").selectedOptions).some(option => /remake/i.test(option.value + " " + option.textContent));
     const refmodSettingsValid = mode !== "ref" || selectedRefmods.length <= 8 && selectedRefmods.every(input => {
       const row = input.closest(".refmod-row");
       const strength = Number(row.querySelector("[data-refmod-strength]").value);
@@ -327,9 +341,15 @@
     $("job-submit").disabled = !jobEngineReady || !$("job-model").value || !modelCompatible ||
       (mode === "fl" && !$("job-first-frame").value) ||
       (mode === "ref" && (!$("job-reference-video").value || !clipValid)) ||
-      !inpaintValid || !controlValid || !sigmaValid || featureConflict || controlWindowConflict || !latentValid || !pixelValid || !dialStrengthsValid || !audioWindowValid || !refmodSettingsValid || !videoWindowValid;
+      !inpaintValid || !controlValid || !sigmaValid || featureConflict || controlWindowConflict || !latentValid || !pixelValid || !dialStrengthsValid || !audioWindowValid || !refmodSettingsValid || !videoWindowValid || !remakeAssetsValid;
     if (mode === "ref" && !modelCompatible) {
-      text($("job-status"), "参考视频模式需要 ref2va 系列主模型，请先在主模型列表中选择对应模型。");
+      text($("job-status"), remakeMode
+        ? "Viggle Remake 需要 ref2va 或 Viggle Remake 系列主模型。"
+        : "参考视频模式需要 ref2va 系列主模型，请先在主模型列表中选择对应模型。");
+    } else if (remakeMode && !remakeAssetsValid) {
+      text($("job-status"), "Viggle Remake 至少需要一张人物参考图或一个 RefMod。");
+    } else if (remakeMode && !remakeHasModelOrLora) {
+      text($("job-status"), "提醒：当前主模型和已选 LoRA 都没有 Remake 标识，任务仍可提交，但可能不会产生 Remake 效果。");
     } else if (mode === "ref" && inpaintMode !== "" && !jobCapabilities.inpaint) {
       text($("job-status"), "当前 Tela 引擎版本不支持局部重绘。");
     } else if (mode === "ref" && !maskValid) {
@@ -790,6 +810,7 @@
       steps: Number($("job-steps").value),
       seed: $("job-seed").value.trim() === "" ? -1 : Number($("job-seed").value)
     };
+    if (mode === "ref" && $("job-ref-preset").value === "remake") payload.preset = "remake";
     const selectedLoras = Array.from($("job-lora").selectedOptions).map(option => option.value);
     if (selectedLoras.length) {
       payload.loras = selectedLoras.map(id => ({
@@ -1051,6 +1072,7 @@
   });
   $("job-refmods-list").addEventListener("input", updateJobButton);
   $("job-mode").addEventListener("change", updateJobButton);
+  $("job-ref-preset").addEventListener("change", updateJobButton);
   ["job-inpaint-mode", "job-mask-asset", "job-inpaint-denoise", "job-mask-grow",
    "job-mask-feather", "job-mask-invert", "job-facefix", "job-controlnet-enabled",
    "job-controlnet-model", "job-controlnet-source", "job-controlnet-media",
@@ -1060,7 +1082,7 @@
    "job-upscale-enabled", "job-upscale-model", "job-upscale-detail",
    "job-upscale-interval", "job-upscale-cfix", "job-upscale-tile",
    "job-audio-mode", "job-audio-window-enabled", "job-audio-window-start",
-   "job-audio-window-end", "job-seconds", "job-window-frames",
+   "job-audio-window-end", "job-seconds", "job-window-frames", "job-ref-preset",
    "job-autofix", "job-face-blur", "job-shift-video", "job-shift-audio"].forEach(id => {
     $(id).addEventListener("change", updateJobButton);
     $(id).addEventListener("input", updateJobButton);
