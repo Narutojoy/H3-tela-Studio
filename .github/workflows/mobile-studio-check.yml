@@ -76,7 +76,7 @@ jobs:
           Copy-Item "webui/mobile_server.py" $webui
           Copy-Item "webui/start_mobile_studio.ps1" $webui
           Copy-Item "webui/mobile" $webui -Recurse
-          Copy-Item "docs/MOBILE_STUDIO_INSTALL.txt" (Join-Path $stage "安装说明.txt")
+          Copy-Item "docs/MOBILE_STUDIO_INSTALL.txt" (Join-Path $stage "INSTALL.txt")
           $version = (Get-Content "webui/version.json" -Raw | ConvertFrom-Json).version
           $out = Join-Path $env:GITHUB_WORKSPACE "Mobile-Studio-$version-test.zip"
           Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $out -CompressionLevel Optimal
