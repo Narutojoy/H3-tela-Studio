@@ -110,7 +110,7 @@
     const allHistoryItems = Array.isArray(data.history) ? data.history : [];
     const historyItems = allHistoryItems.filter(item => {
       if (historyFilter === "star") return !!item.star;
-      if (historyFilter === "fail") return item.status !== "done";
+      if (historyFilter === "fail") return item.status === "failed";
       return true;
     });
     text($("history-count"), historyItems.length + " / " + allHistoryItems.length + " 条");
