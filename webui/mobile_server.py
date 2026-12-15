@@ -344,7 +344,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "video_options", "audio_reference_ids", "audio_mode", "audio_window", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "dials", "refmods", "sampler", "cfg", "prompt_neg", "window_frames", "reference_image_size", "person_prompt_only_ids", "looks", "autofix", "blur"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "video_options", "audio_reference_ids", "audio_mode", "audio_window", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "dials", "refmods", "sampler", "cfg", "prompt_neg", "window_frames", "reference_image_size", "person_prompt_only_ids", "looks", "autofix", "blur", "shift_video", "shift_audio"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
@@ -479,6 +479,21 @@ class MobileHandler(BaseHTTPRequestHandler):
 
         request_data = {"prompt": prompt.strip(), "size": size,
                         "frames": frames, "seed": seed, "steps": steps}
+        shift_video = body.get("shift_video")
+        shift_audio = body.get("shift_audio")
+        if shift_video is not None or shift_audio is not None:
+            tela_info = status.get("tela") or {}
+            if not tela_info.get("new"):
+                return self.send_json({"ok": False, "error": "当前 Tela 引擎版本不支持 SigmaShift"}, 400)
+            for label, value in (("视频", shift_video), ("音频", shift_audio)):
+                if value is not None and (
+                    isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(value) or not 0.1 <= value <= 100
+                ):
+                    return self.send_json({"ok": False, "error": f"{label} Sigma 偏移必须在 0.1 到 100 之间"}, 400)
+            video_value = 12.0 if shift_video is None else float(shift_video)
+            audio_value = 3.0 if shift_audio is None else float(shift_audio)
+            request_data["options"] = [f"shift={video_value:g}/{audio_value:g}"]
         sampler = body.get("sampler", "")
         allowed_samplers = {"euler", "lcm", "piflow", "euler_ancestral", "res_2s",
                             "res_multistep", "dpmpp_2m", "dpmpp_2m_sde",
@@ -1315,6 +1330,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                                    "supports_refmods": bool(tela.get("new")),
                                     "supports_reference_image_options": bool(caps.get("refsz")),
                                    "supports_reference_face_tools": bool(tela.get("new")),
+                                   "supports_sigma_shift": bool(tela.get("new")),
                                    "checkpoints": checkpoints,
                                    "loras": [{"id": item.get("file"), "name": item.get("name"),
                                               "mb": item.get("mb")}
