@@ -318,6 +318,10 @@
         strength: Number($("job-lora-strength").value)
       }));
     }
+    if ($("job-sampler").value) payload.sampler = $("job-sampler").value;
+    if ($("job-cfg").value.trim() !== "") payload.cfg = Number($("job-cfg").value);
+    if ($("job-negative").value.trim()) payload.prompt_neg = $("job-negative").value.trim();
+    if ($("job-window-frames").value) payload.window_frames = Number($("job-window-frames").value);
     if (payload.mode === "fl") {
       payload.first_frame_id = $("job-first-frame").value;
       if ($("job-last-frame").value) payload.last_frame_id = $("job-last-frame").value;
