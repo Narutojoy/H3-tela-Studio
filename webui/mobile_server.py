@@ -39,6 +39,17 @@ STATIC_FILES = {
 }
 MAX_UPLOAD_BYTES = 256 * 1024 * 1024
 MOBILE_SIZES = {"640x1152", "1152x640", "640x640", "832x480", "480x832"}
+def valid_mobile_size(value):
+    if not isinstance(value, str):
+        return False
+    match = re.fullmatch(r"(\d{3,4})x(\d{3,4})", value)
+    if not match:
+        return False
+    width, height = map(int, match.groups())
+    return all(256 <= dimension <= 4096 and dimension % 32 == 0
+               for dimension in (width, height))
+
+
 UPLOAD_EXTENSIONS = {
     ".png", ".jpg", ".jpeg", ".webp", ".bmp",
     ".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v",
@@ -625,11 +636,13 @@ class MobileHandler(BaseHTTPRequestHandler):
         if not isinstance(model_id, str) or not model_id or len(model_id) > 240:
             return self.send_json({"ok": False, "error": "请选择主模型"}, 400)
         seconds = body.get("seconds")
-        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 1 <= seconds <= 15:
-            return self.send_json({"ok": False, "error": "时长必须在 1 到 15 秒之间"}, 400)
+        max_seconds = 15 if mode == "ref" else 60
+        if (isinstance(seconds, bool) or not isinstance(seconds, (int, float))
+                or not math.isfinite(seconds) or not 1 <= seconds <= max_seconds):
+            return self.send_json({"ok": False, "error": f"时长必须在 1 到 {max_seconds} 秒之间"}, 400)
         size = body.get("size")
-        if not isinstance(size, str) or size not in MOBILE_SIZES:
-            return self.send_json({"ok": False, "error": "分辨率不在允许列表中"}, 400)
+        if not valid_mobile_size(size):
+            return self.send_json({"ok": False, "error": "分辨率宽高必须为 256 到 4096 之间、且为 32 的倍数"}, 400)
         steps = body.get("steps", 6)
         if isinstance(steps, bool) or not isinstance(steps, int) or not 1 <= steps <= 25:
             return self.send_json({"ok": False, "error": "采样步数必须为 1 到 25 的整数"}, 400)
@@ -1839,7 +1852,9 @@ class MobileHandler(BaseHTTPRequestHandler):
             loras = (config.get("loras") or []) + (config.get("loras_more") or [])
             images = [
                 {"id": ntpath.basename(str(item.get("path") or "")),
-                 "name": item.get("name") or ntpath.basename(str(item.get("path") or ""))}
+                 "name": item.get("name") or ntpath.basename(str(item.get("path") or "")),
+                 "width": (item.get("meta") or {}).get("width"),
+                 "height": (item.get("meta") or {}).get("height")}
                 for item in input_items
                 if item.get("kind") == "image"
                 and item.get("path") and Path(item["path"]).is_file()
@@ -1847,7 +1862,9 @@ class MobileHandler(BaseHTTPRequestHandler):
             videos = [
                 {"id": ntpath.basename(str(item.get("path") or "")),
                  "name": item.get("name") or ntpath.basename(str(item.get("path") or "")),
-                 "duration": (item.get("meta") or {}).get("duration")}
+                 "duration": (item.get("meta") or {}).get("duration"),
+                 "width": (item.get("meta") or {}).get("width"),
+                 "height": (item.get("meta") or {}).get("height")}
                 for item in input_items
                 if item.get("kind") == "video"
                 and item.get("path") and Path(item["path"]).is_file()
