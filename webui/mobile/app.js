@@ -2,6 +2,12 @@
   const $ = (id) => document.getElementById(id);
   const tokenKey = "h3tela-mobile-session-token";
   let token = sessionStorage.getItem(tokenKey) || "";
+  const pairingToken = new URLSearchParams(location.hash.slice(1)).get("token");
+  if (pairingToken) {
+    token = pairingToken;
+    sessionStorage.setItem(tokenKey, token);
+    history.replaceState(null, "", location.pathname + location.search);
+  }
   let timer = null;
   let deferredInstallPrompt = null;
   let historyLimit = 8;
