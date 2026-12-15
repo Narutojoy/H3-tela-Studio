@@ -158,30 +158,32 @@ class MobileGatewayTests(unittest.TestCase):
 
     def test_mobile_options_exposes_lora_ids_without_paths(self):
         import tempfile
-        with tempfile.NamedTemporaryFile(suffix=".mp4") as video:
+        with tempfile.TemporaryDirectory() as folder:
+            video_path = Path(folder) / "motion.mp4"
+            video_path.write_bytes(b"video")
             payloads = {
                 "config": {"checkpoints": [], "loras": [
                     {"file": "h3/style.safetensors", "name": "style", "mb": 42}
                 ], "loras_more": []},
                 "status": {"tela": {"state": "ready"}},
-                "inputs": {"items": [{"kind": "video", "path": video.name, "name": "motion.mp4",
+                "inputs": {"items": [{"kind": "video", "path": str(video_path), "name": "motion.mp4",
                                       "meta": {"duration": 12.5}}]},
             }
-        handler = types.SimpleNamespace(
-            path="/m/api/options",
-            headers={"Authorization": "Bearer " + "b" * 32},
-            server=types.SimpleNamespace(mobile_token="b" * 32),
-            upstream_json=lambda key: payloads[key],
-            send_json=lambda value, status=200, extra_headers=(): (status, value),
-        )
-        handler.authorized = types.MethodType(mobile_server.MobileHandler.authorized, handler)
-        status, result = mobile_server.MobileHandler.do_GET(handler)
-        self.assertEqual(status, 200)
-        self.assertEqual(result["loras"][0]["id"], "h3/style.safetensors")
-        self.assertNotIn("path", result["loras"][0])
-        self.assertEqual(result["videos"][0]["id"], Path(video.name).name)
-        self.assertEqual(result["videos"][0]["duration"], 12.5)
-        self.assertNotIn("path", result["videos"][0])
+            handler = types.SimpleNamespace(
+                path="/m/api/options",
+                headers={"Authorization": "Bearer " + "b" * 32},
+                server=types.SimpleNamespace(mobile_token="b" * 32),
+                upstream_json=lambda key: payloads[key],
+                send_json=lambda value, status=200, extra_headers=(): (status, value),
+            )
+            handler.authorized = types.MethodType(mobile_server.MobileHandler.authorized, handler)
+            status, result = mobile_server.MobileHandler.do_GET(handler)
+            self.assertEqual(status, 200)
+            self.assertEqual(result["loras"][0]["id"], "h3/style.safetensors")
+            self.assertNotIn("path", result["loras"][0])
+            self.assertEqual(result["videos"][0]["id"], video_path.name)
+            self.assertEqual(result["videos"][0]["duration"], 12.5)
+            self.assertNotIn("path", result["videos"][0])
 
     def test_reference_video_job_builds_safe_trimmed_ref_payload(self):
         import tempfile
