@@ -650,6 +650,35 @@
             preview.loading = "lazy";
             preview.alt = "";
             preview.src = "/m/api/assets/" + encodeURIComponent(item.id) + "/poster";
+            if (group === "person") {
+              preview.title = "单击选择，再次单击取消；双击放大预览";
+              let previewClickTimer = null;
+              const toggleSelection = () => {
+                input.checked = !input.checked;
+                input.dispatchEvent(new Event("change", { bubbles: true }));
+              };
+              preview.addEventListener("click", event => {
+                event.preventDefault();
+                if (event.detail >= 2) {
+                  if (previewClickTimer) clearTimeout(previewClickTimer);
+                  previewClickTimer = null;
+                  window.dispatchEvent(new CustomEvent("mobile-open-asset-image", {
+                    detail: {
+                      src: "/m/api/assets/" + encodeURIComponent(item.id) + "/media",
+                      name: item.name
+                    }
+                  }));
+                  return;
+                }
+                if (previewClickTimer) clearTimeout(previewClickTimer);
+                previewClickTimer = setTimeout(() => {
+                  previewClickTimer = null;
+                  toggleSelection();
+                }, 260);
+              });
+              input.addEventListener("change", () => wrapper.classList.toggle("selected", input.checked));
+              wrapper.classList.toggle("selected", input.checked);
+            }
             wrapper.append(preview);
           }
           const name = document.createElement("span");
