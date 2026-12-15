@@ -994,6 +994,65 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertNotIn("extras", result["reuse"])
             self.assertNotIn("private_path", json.dumps(result))
 
+    def test_mobile_history_reuse_never_matches_lora_by_ambiguous_basename(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            checkpoint = Path(folder) / "fl2va_pruned_int8.safetensors"
+            checkpoint.write_bytes(b"model")
+            history_item = {
+                "id": "history-lora", "tab": "t2v", "status": "done",
+                "request": {"prompt": "test", "frames": 125},
+                "profile": {"checkpoint": str(checkpoint),
+                            "loras": [
+                                {"file": "old_folder/style.safetensors", "strength": 0.8},
+                                {"file": "new_folder/duplicate.safetensors", "strength": 1.2},
+                            ]},
+            }
+            config = {
+                "checkpoints": [{"path": str(checkpoint), "rel": "H3/fl2va_pruned_int8.safetensors",
+                                 "bad": False}],
+                # Same basename in another folder must not be selected.
+                "loras": [{"file": "different_folder/style.safetensors"}],
+                # Even an exact identifier duplicated in config is ambiguous.
+                "loras_more": [{"file": "new_folder/duplicate.safetensors"},
+                               {"file": "new_folder/duplicate.safetensors"}],
+            }
+            handler = object.__new__(mobile_server.MobileHandler)
+            handler.upstream_json = lambda key: {"history": {"items": [history_item]},
+                                                  "config": config}[key]
+            handler.send_json = lambda value, status=200, extra_headers=(): (status, value)
+            status, result = handler.mobile_history_reuse("history-lora")
+            self.assertEqual(status, 200)
+            self.assertEqual(result["reuse"]["loras"], [])
+            self.assertTrue(any("2 个原 LoRA" in warning
+                                for warning in result["reuse"]["warnings"]))
+
+    def test_mobile_history_reuse_restores_only_unique_exact_lora_identifier(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            checkpoint = Path(folder) / "fl2va_pruned_int8.safetensors"
+            checkpoint.write_bytes(b"model")
+            history_item = {
+                "id": "history-exact-lora", "tab": "t2v", "status": "done",
+                "request": {"prompt": "test", "frames": 125},
+                "profile": {"checkpoint": str(checkpoint),
+                            "loras": [{"file": "style/style.safetensors", "strength": 0.65}]},
+            }
+            config = {
+                "checkpoints": [{"path": str(checkpoint), "rel": "H3/fl2va_pruned_int8.safetensors",
+                                 "bad": False}],
+                "loras": [{"file": "style/style.safetensors"}],
+                "loras_more": [],
+            }
+            handler = object.__new__(mobile_server.MobileHandler)
+            handler.upstream_json = lambda key: {"history": {"items": [history_item]},
+                                                  "config": config}[key]
+            handler.send_json = lambda value, status=200, extra_headers=(): (status, value)
+            status, result = handler.mobile_history_reuse("history-exact-lora")
+            self.assertEqual(status, 200)
+            self.assertEqual(result["reuse"]["loras"],
+                             [{"id": "style/style.safetensors", "strength": 0.65}])
+
     def test_mobile_history_reuse_rejects_missing_model_and_unsupported_record(self):
         handler = object.__new__(mobile_server.MobileHandler)
         handler.upstream_json = lambda key: {
