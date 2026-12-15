@@ -480,6 +480,7 @@ class MobileGatewayTests(unittest.TestCase):
                 "seconds": 4, "size": "640x1152", "steps": 6, "seed": 42,
                 "reference_video_id": video.name, "clip_start": 0, "clip_end": 4,
                 "audio_mode": "generate",
+                "autofix": True, "blur": "auto",
                 "refmods": [{"name": "hero", "strength": 0.8, "copies": 2}],
             }).encode()
             payloads = {
@@ -516,6 +517,8 @@ class MobileGatewayTests(unittest.TestCase):
             self.assertEqual(captured["payload"]["refmods"], [
                 {"name": "hero", "strength": 0.8, "copies": 2}
             ])
+            self.assertTrue(captured["payload"]["autofix"])
+            self.assertEqual(captured["payload"]["blur"], "auto")
 
     def test_mobile_reference_video_job_sends_original_audio_window(self):
         import tempfile
