@@ -292,7 +292,7 @@
     });
   }
 
-  function init(){splitLookGroups();setupLoraPicker();setupMoreSettings();collapseReferenceGroups();setupMediaLibrary();groupLibraryRows();}
+  function init(){splitLookGroups();setupLoraPicker();setupMoreSettings();collapseReferenceGroups();setupMediaLibrary();}
   new MutationObserver(init).observe(document.documentElement,{childList:true,subtree:true});
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();
   setTimeout(init,250);setTimeout(init,1000);
