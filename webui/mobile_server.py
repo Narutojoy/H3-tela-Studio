@@ -344,7 +344,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "video_options", "audio_reference_ids", "audio_mode", "audio_window", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "dials", "refmods", "sampler", "cfg", "prompt_neg", "window_frames"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "video_options", "audio_reference_ids", "audio_mode", "audio_window", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "dials", "refmods", "sampler", "cfg", "prompt_neg", "window_frames", "reference_image_size", "person_prompt_only_ids"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
@@ -601,8 +601,25 @@ class MobileHandler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 return self.send_json({"ok": False, "error": str(exc)}, 400)
 
+            image_size = body.get("reference_image_size", "")
+            if image_size not in ("", "max"):
+                return self.send_json({"ok": False, "error": "参考图片尺寸选项无效"}, 400)
+            prompt_only_ids = body.get("person_prompt_only_ids", [])
+            if (not isinstance(prompt_only_ids, list) or len(prompt_only_ids) > 12
+                    or any(not isinstance(x, str) for x in prompt_only_ids)
+                    or len(set(prompt_only_ids)) != len(prompt_only_ids)):
+                return self.send_json({"ok": False, "error": "仅提示图片列表无效"}, 400)
+            if not set(prompt_only_ids).issubset(set(person_ids)):
+                return self.send_json({"ok": False, "error": "仅提示图片必须属于已选择的人物参考图"}, 400)
+            if (image_size == "max" or prompt_only_ids) and not (tela_caps.get("caps") or {}).get("refsz"):
+                return self.send_json({"ok": False, "error": "当前 Tela 引擎版本不支持参考图片尺寸和仅提示选项"}, 400)
+
             # Desktop request.refs ordering is Picture 1..n, Video 1..4, Audio 1..3.
-            request_data["refs"].extend(person_paths)
+            for asset_id, path in zip(person_ids, person_paths):
+                suffix = ":max" if image_size == "max" else ""
+                if asset_id in prompt_only_ids:
+                    suffix += ":prompt"
+                request_data["refs"].append(path + suffix)
             request_data["refs"].append(video_path + video_suffixes.get(video_id, ""))
             request_data["refs"].extend(
                 path + video_suffixes.get(asset_id, "")
