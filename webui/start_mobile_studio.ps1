@@ -96,7 +96,7 @@ $scheme = if ($tlsCert) { "https" } else { "http" }
 Write-Host "手机连接 WireGuard 后访问：" -ForegroundColor Green
 Write-Host ("{0}://{1}:8788/mobile/" -f $scheme, $bindIp)
 if ($tlsCert) {
-    Write-Host "TLS 已启用。手机必须信任该证书，且证书 SAN 必须包含上述 WireGuard IP。" -ForegroundColor Yellow
+    Write-Host "TLS 已启用。手机必须信任该证书，且证书 SAN 必须包含上述访问 IP。" -ForegroundColor Yellow
 }
 Write-Host "在页面中输入上面的令牌。按 Ctrl+C 可停止移动端网关。"
 Write-Host "已创建临时防火墙规则：仅允许上述远端来源通过所选本机接口访问 TCP 8788。"
