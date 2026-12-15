@@ -282,19 +282,19 @@ class MobileHandler(BaseHTTPRequestHandler):
                 pass
 
     def stream_asset_media(self, asset_id):
-        """Stream one exact indexed input, forwarding HTTP byte ranges for browser media controls."""
+        """Stream one exact indexed image/video/audio input, forwarding byte ranges for browser media controls."""
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,180}", asset_id):
             return self.send_json({"ok": False, "error": "素材编号无效"}, 400)
         inputs = self.upstream_json("inputs")
         matches = [item for item in (inputs.get("items") or [])
-                   if isinstance(item, dict) and item.get("kind") in ("video", "audio")
+                   if isinstance(item, dict) and item.get("kind") in ("image", "video", "audio")
                    and ntpath.basename(str(item.get("path") or "")) == asset_id
                    and item.get("path") and Path(item["path"]).is_file()]
         if len(matches) != 1:
             return self.send_json({"ok": False, "error": "素材不存在或编号不唯一"}, 404)
         path = str(matches[0]["path"])
         request = urllib.request.Request(self.server.upstream + "/file?" + urlencode({"path": path}),
-                                         headers={"Accept": "video/*,audio/*,application/octet-stream"})
+                                         headers={"Accept": "image/*,video/*,audio/*,application/octet-stream"})
         byte_range = self.headers.get("Range")
         if byte_range and re.fullmatch(r"bytes=\d*-\d*", byte_range):
             request.add_header("Range", byte_range)
