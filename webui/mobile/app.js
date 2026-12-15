@@ -218,6 +218,7 @@
   async function submitMobileJob() {
     const button = $("job-submit");
     const payload = {
+      mode: $("job-mode").value,
       prompt: $("job-prompt").value,
       model_id: $("job-model").value,
       seconds: Number($("job-seconds").value),
