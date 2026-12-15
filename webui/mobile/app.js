@@ -244,7 +244,7 @@
       const strength = Number(row.querySelector("[data-refmod-strength]").value);
       const copies = Number(row.querySelector("[data-refmod-copies]").value);
       return jobCapabilities.refmods && Number.isFinite(strength) && strength >= 0 && strength <= 1 &&
-        Number.isInteger(copies) && copies >= 1 && copies <= 10;
+        Number.isInteger(copies) && copies >= 1 && copies <= 4;
     });
     $("job-submit").disabled = !jobEngineReady || !$("job-model").value || !modelCompatible ||
       (mode === "fl" && !$("job-first-frame").value) ||
@@ -275,7 +275,7 @@
     } else if (audioWindowEnabled && !audioWindowValid) {
       text($("job-status"), "原片声音锁定区间必须在当前截取片段内，且不能与局部重绘、latent 二采或不兼容的多参考素材组合。");
     } else if (mode === "ref" && !refmodSettingsValid) {
-      text($("job-status"), "RefMod 最多选择 8 个；每个强度需在 0 到 1 之间，重复次数需在 1 到 10 之间。");
+      text($("job-status"), "RefMod 最多选择 8 个；每个强度需在 0 到 1 之间，重复次数需在 1 到 4 之间。");
     }
   }
   async function loadJobOptions() {
@@ -329,6 +329,7 @@
       const upscaleModelSelect = $("job-upscale-model");
       const dialList = $("job-dials-list");
       const refmodList = $("job-refmods-list");
+      const refmodBuildImages = $("job-refmod-build-images");
       first.replaceChildren();
       last.replaceChildren();
       personList.replaceChildren();
@@ -341,6 +342,7 @@
       upscaleModelSelect.replaceChildren();
       dialList.replaceChildren();
       refmodList.replaceChildren();
+      refmodBuildImages.replaceChildren();
       function fillAssetChecks(container, items, group, limit, disabled, emptyLabel) {
         if (!items.length) {
           const empty = document.createElement("p");
@@ -371,6 +373,8 @@
         }
       }
       fillAssetChecks(personList, data.images || [], "person", 12, false, "素材库中没有图片");
+      fillAssetChecks(refmodBuildImages, data.images || [], "refmod-build", 8,
+        !jobCapabilities.refmods, "素材库中没有可用于制作 RefMod 的图片");
       fillAssetChecks(extraVideoList, data.videos || [], "extra-video", 3,
         data.supports_additional_videos ? false : "当前 Tela 引擎版本不支持附加参考视频", "素材库中没有视频");
       fillAssetChecks(audioList, data.audios || [], "audio", data.supports_multi_audio ? 3 : 1,
@@ -424,7 +428,7 @@
           const copies = document.createElement("input");
           copies.type = "number";
           copies.min = "1";
-          copies.max = "10";
+          copies.max = "4";
           copies.step = "1";
           copies.value = "1";
           copies.dataset.refmodCopies = "1";
@@ -711,6 +715,52 @@
       updateJobButton();
     }
   }
+  $("job-refmod-build").addEventListener("click", async () => {
+    const button = $("job-refmod-build");
+    const name = $("job-refmod-new-name").value.trim();
+    const concept = $("job-refmod-concept").value;
+    const description = $("job-refmod-description").value.trim();
+    const imageIds = Array.from($("job-refmod-build-images").querySelectorAll('input[data-asset-group="refmod-build"]:checked')).map(input => input.value);
+    if (!/^[A-Za-z0-9_-]{1,48}$/.test(name)) {
+      text($("job-status"), "RefMod 名称只能使用英文字母、数字、下划线和短横线，最长 48 位。");
+      return;
+    }
+    if (imageIds.length < 1 || imageIds.length > 8) {
+      text($("job-status"), "制作 RefMod 需要选择 1 到 8 张图片。");
+      return;
+    }
+    button.disabled = true;
+    text($("job-status"), "正在制作 RefMod。此过程会占用显卡，请勿关闭小肥猴。");
+    try {
+      const response = await fetch("/m/api/refmods/build", {
+        method: "POST",
+        headers: {
+          "Authorization": "Bearer " + token,
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        body: JSON.stringify({ name, concept, description, image_ids: imageIds }),
+        cache: "no-store"
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) throw new Error(result.error || ("HTTP " + response.status));
+      $("job-refmod-new-name").value = "";
+      $("job-refmod-description").value = "";
+      $("job-refmod-build-images").querySelectorAll('input[data-asset-group="refmod-build"]').forEach(input => { input.checked = false; });
+      await loadJobOptions();
+      const created = Array.from($("job-refmods-list").querySelectorAll("input[data-refmod-name]"))
+        .find(input => input.dataset.refmodName === result.refmod.name);
+      if (created) created.checked = true;
+      updateJobButton();
+      text($("job-status"), "RefMod 已制作并加入列表：" + result.refmod.name + " · " + result.refmod.kb + " KB。");
+    } catch (error) {
+      text($("job-status"), error.message || String(error));
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $("job-refmod-build-images").addEventListener("change", updateJobButton);
+  $("job-refmod-build-images").addEventListener("input", updateJobButton);
   $("job-submit").addEventListener("click", submitMobileJob);
   $("job-dials-list").addEventListener("change", event => {
     const input = event.target;
