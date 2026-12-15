@@ -103,12 +103,13 @@ def main():
     launcher_build.build(dest)                                   # exe + desktop/lib
     web = dest / "webui"
     web.mkdir(exist_ok=True)
-    for n in ("server.py", "updater.py", "启动.bat", "version.json", "update-sources.json", "update-trust.json"):
+    for n in ("server.py", "updater.py", "启动.bat", "start_mobile_studio.ps1", "version.json", "update-sources.json", "update-trust.json"):
         shutil.copy2(ROOT / "webui" / n, web / n)
     for extra in (ROOT / "webui").glob("*.py"):
         if not (web / extra.name).exists():
             shutil.copy2(extra, web / extra.name)
     copy_tree(ROOT / "webui" / "static", web / "static")
+    copy_tree(ROOT / "webui" / "mobile", web / "mobile")
     for d in ("python", "assets", "presets", "lib", "include") + (() if o.no_engine else ("bin",)):
         if (ROOT / d).is_dir():
             copy_tree(ROOT / d, dest / d)
