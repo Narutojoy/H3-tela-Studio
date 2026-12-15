@@ -1071,6 +1071,7 @@
       }
     }
   }
+  window.addEventListener("mobile-overview-refresh", () => void refresh());
   function startPolling() {
     if (timer) clearInterval(timer);
     timer = setInterval(refresh, 6000);
