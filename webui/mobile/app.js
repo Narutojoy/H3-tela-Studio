@@ -153,6 +153,19 @@
         option.textContent = "没有可用的 H3 主模型";
         select.append(option);
       }
+      const loraSelect = $("job-lora");
+      loraSelect.replaceChildren();
+      const noLora = document.createElement("option");
+      noLora.value = "";
+      noLora.textContent = "不使用 LoRA";
+      loraSelect.append(noLora);
+      (data.loras || []).forEach(item => {
+        const option = document.createElement("option");
+        option.value = item.id;
+        option.textContent = item.name + (item.mb ? " · " + item.mb + " MB" : "");
+        loraSelect.append(option);
+      });
+      $("job-lora-strength").disabled = !loraSelect.value;
       const first = $("job-first-frame");
       const last = $("job-last-frame");
       first.replaceChildren();
@@ -226,6 +239,10 @@
       steps: Number($("job-steps").value),
       seed: $("job-seed").value.trim() === "" ? -1 : Number($("job-seed").value)
     };
+    if ($("job-lora").value) {
+      payload.lora_id = $("job-lora").value;
+      payload.lora_strength = Number($("job-lora-strength").value);
+    }
     if (payload.mode === "fl") {
       payload.first_frame_id = $("job-first-frame").value;
       if ($("job-last-frame").value) payload.last_frame_id = $("job-last-frame").value;
@@ -245,7 +262,7 @@
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.ok) throw new Error(result.error || ("HTTP " + response.status));
-      text($("job-status"), "已加入生成队列。任务编号：" + result.id + " · " + (result.mode === "fl" ? "首尾帧图生视频" : "文本转视频") + " · " + result.model + " · " + result.frames + " 帧，目标 " + result.seconds + " 秒。");
+      text($("job-status"), "已加入生成队列。任务编号：" + result.id + " · " + (result.mode === "fl" ? "首尾帧图生视频" : "文本转视频") + " · " + result.model + (result.lora ? " · LoRA " + result.lora : "") + " · " + result.frames + " 帧，目标 " + result.seconds + " 秒。");
       await refresh();
     } catch (error) {
       text($("job-status"), "提交失败：" + (error.message || String(error)));
@@ -257,6 +274,9 @@
   $("job-mode").addEventListener("change", updateJobButton);
   $("job-model").addEventListener("change", updateJobButton);
   $("job-first-frame").addEventListener("change", updateJobButton);
+  $("job-lora").addEventListener("change", () => {
+    $("job-lora-strength").disabled = !$("job-lora").value;
+  });
   function uploadFile(file) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
