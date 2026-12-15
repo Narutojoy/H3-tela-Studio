@@ -398,6 +398,9 @@
         sigmaShift: !!data.supports_sigma_shift,
         remake: !!data.supports_remake
       };
+      if (!jobCapabilities.remake && $("job-ref-preset").value === "remake") {
+        $("job-ref-preset").value = "default";
+      }
       $("job-ref-preset").disabled = !jobCapabilities.remake;
       select.replaceChildren();
       const usable = (data.checkpoints || []).filter(item => !item.bad);
