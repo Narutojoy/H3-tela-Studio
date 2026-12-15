@@ -333,6 +333,8 @@ class MobileHandler(BaseHTTPRequestHandler):
                       if isinstance(x, dict) and x.get("rel") == model_id), None)
         if not model or model.get("bad") or not model.get("path") or not Path(model["path"]).is_file():
             return self.send_json({"ok": False, "error": "所选主模型不存在或无法读取，请刷新模型列表"}, 400)
+        if mode == "ref" and not re.search(r"ref2va", str(model.get("name") or model_id), re.I):
+            return self.send_json({"ok": False, "error": "参考视频模式需要 ref2va 系列主模型，请在模型列表中选择对应模型"}, 400)
         tela = status.get("tela") or {}
         if tela.get("state") != "ready":
             return self.send_json({"ok": False, "error": "Tela 引擎尚未就绪，暂不能提交生成任务"}, 409)
@@ -367,7 +369,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                     or isinstance(clip_start, bool) or not isinstance(clip_start, (int, float))
                     or isinstance(clip_end, bool) or not isinstance(clip_end, (int, float))
                     or not math.isfinite(clip_start) or not math.isfinite(clip_end)
-                    or clip_start < 0 or clip_end <= clip_start or clip_end - clip_start > 15):
+                    or clip_start < 0 or clip_end <= clip_start or clip_end - clip_start < 1 or clip_end - clip_start > 15):
                 return self.send_json({"ok": False, "error": "请选择参考视频，并设置有效的截取区间（1 到 15 秒）"}, 400)
             try:
                 inputs = self.upstream_json("inputs")
@@ -389,7 +391,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             frames = next((17 * (k + 1) + 5 for k in range(85)
                            if 17 * (k + 1) + 5 >= target - 0.5), 1450)
             request_data["frames"] = frames
-            request_data["refs"] = [video_path]
+            request_data["refs"] = []
             audio_mode = body.get("audio_mode", "generate")
             if audio_mode not in ("generate", "forced", "none"):
                 return self.send_json({"ok": False, "error": "参考视频声音模式无效"}, 400)
@@ -402,6 +404,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                 if not person_path:
                     return self.send_json({"ok": False, "error": "人物参考图不存在或编号不唯一，请刷新素材列表"}, 400)
                 request_data["refs"].append(person_path)
+            request_data["refs"].append(video_path)
             payload_trim = {"path": video_path, "start": round(float(clip_start), 3),
                             "end": round(float(clip_end), 3),
                             "need": round(frames / 24, 3)}
