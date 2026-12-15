@@ -100,3 +100,31 @@ button:disabled { opacity: .55; cursor: wait; }
   min-height: 1.4em;
   overflow-wrap: anywhere;
 }
+
+
+textarea, select {
+  width: 100%;
+  min-height: 46px;
+  padding: 11px 13px;
+  color: #f4f6fb;
+  background: #10141c;
+  border: 1px solid #343d4d;
+  border-radius: 10px;
+  font: inherit;
+}
+textarea {
+  min-height: 120px;
+  resize: vertical;
+  line-height: 1.55;
+}
+textarea:focus, select:focus {
+  border-color: #8b9cf5;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(139,156,245,.14);
+}
+.job-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+}
+.job-grid > div { min-width: 0; }
