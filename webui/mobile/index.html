@@ -263,7 +263,7 @@
           <summary>高级 H3 参数</summary>
           <label for="job-sampler">采样器</label>
           <select id="job-sampler">
-            <option value="">自动 / 模型默认</option>
+            <option value="">跟随预设（euler）</option>
             <option value="euler">Euler</option>
             <option value="lcm">LCM</option>
             <option value="piflow">PiFlow</option>
@@ -275,8 +275,8 @@
             <option value="er_sde">ER SDE</option>
             <option value="dpmpp_3m_sde">DPM++ 3M SDE</option>
           </select>
-          <label for="job-cfg">CFG（留空使用模型预设）</label>
-          <input id="job-cfg" type="number" min="0" max="10" step="0.1" placeholder="模型预设">
+          <label for="job-cfg">CFG</label>
+          <input id="job-cfg" type="number" min="0" max="10" step="0.1" value="1.5" placeholder="默认 1.5">
           <div class="job-grid">
             <div><label for="job-shift-video">视频 Sigma 偏移</label><input id="job-shift-video" type="number" min="0.1" max="100" step="0.1" placeholder="默认 12"></div>
             <div><label for="job-shift-audio">音频 Sigma 偏移</label><input id="job-shift-audio" type="number" min="0.1" max="100" step="0.1" placeholder="默认 3"></div>
