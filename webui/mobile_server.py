@@ -654,7 +654,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             strength = controlnet_spec.get("strength", 1.0)
             cn_start = controlnet_spec.get("start", 0.0)
             cn_end = controlnet_spec.get("end", 0.75)
-            for value, low, high in ((strength, 0, 3), (cn_start, 0, 1), (cn_end, 0, 1)):
+            for value, low, high in ((strength, 0, 2), (cn_start, 0, 1), (cn_end, 0, 1)):
                 if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not low <= value <= high:
                     return self.send_json({"ok": False, "error": "ControlNet 强度或采样区间超出范围"}, 400)
             if cn_end <= cn_start:
