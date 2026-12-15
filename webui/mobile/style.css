@@ -541,7 +541,7 @@ button { border-radius: 11px; } .primary { background: linear-gradient(135deg,#6
 .tag { background: #eef1f7; color: #65708a; } .stat-card strong { color: #2d3650; } .history-video { border-color: #e3e7ef; }
 .mobile-tabbar { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4,1fr); gap: 4px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: rgba(255,255,255,.96); border-top: 1px solid #e3e7ef; box-shadow: 0 -8px 24px rgba(32,43,72,.08); backdrop-filter: blur(18px); }
 .mobile-tabbar button { display: flex; min-height: 54px; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 3px; color: #8790a4; background: transparent; border: 0; font-size: 10px; font-weight: 650; }
-.mobile-tabbar button.active { color: #5869cf; background: #f0f2ff; } .tab-icon { font-size: 19px; line-height: 1.1; }
+.mobile-tabbar button.active { color: #5869cf; background: #f0f2ff; } .tab-icon { display:block; width:25px; height:25px; font-size:24px; line-height:1; } .tab-icon-svg { width:25px; height:25px; flex:none; }
 .tab-panel { min-width: 0; } .tab-panel[hidden] { display: none !important; } .footer-actions { padding-bottom: 6px; }
 @media (min-width: 700px) { body { padding-bottom: 24px; } .mobile-tabbar { left: 50%; right: auto; bottom: 18px; width: min(460px, calc(100% - 32px)); transform: translateX(-50%); border: 1px solid #e3e7ef; border-radius: 18px; padding: 7px 10px; } }
 
@@ -845,3 +845,9 @@ input, textarea, select, .refmod-create > input, .refmod-create > select,
 .trash-item-actions button{min-height:30px;padding:5px 8px;font-size:10px}
 .trash-item-actions .danger{color:#e45e68;border-color:#b84a55;background:transparent}
 @media(max-width:360px){.trash-item{grid-template-columns:1fr}.trash-item-actions{justify-content:flex-end}}
+
+/* Selection counts and consistent navigation icon sizing */
+.selection-count{display:inline-flex;align-items:center;margin-left:5px;padding:2px 7px;border:1px solid var(--theme-line);border-radius:999px;color:var(--theme-muted);background:var(--theme-panel-soft);font-size:10px;font-weight:650;white-space:nowrap}
+.selection-count.has-selection{color:var(--theme-accent);border-color:var(--theme-accent);background:var(--theme-accent-soft)}
+.mobile-tabbar .tab-icon{width:25px;height:25px;font-size:24px;line-height:1}
+.mobile-tabbar .tab-icon-svg{display:block;width:25px;height:25px;flex:none}
