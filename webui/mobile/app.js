@@ -15,6 +15,95 @@
   let jobEngineReady = false;
   let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false, dial: false, audioWindow: false, refmods: false, referenceImageOptions: false, faceTools: false, sigmaShift: false, remake: false };
 
+  const MOBILE_TEMPLATES = {
+    t2v: [
+      ["对镜口播", "一位［人物描述］坐在［场景］里，面对镜头自然地说：<d>[Chinese] ［台词］</d>。表情随语气自然变化，镜头稳定，保留真实室内环境声。"],
+      ["电影空镜", "［场景描述］，［时间与天气］，［光线氛围］。镜头缓慢推进，画面构图简洁，细节丰富，只有自然环境声。"],
+      ["人物动作", "［人物］在［场景］中先［动作一］，接着［动作二］，最后［动作三］。镜头［运镜方式］，动作连贯，身体结构稳定。"],
+      ["多段台词", "［人物］看向镜头说：<d>[Chinese] ［第一句台词］</d>。短暂停顿后继续说：<d>[Chinese] ［第二句台词］</d>。"]
+    ],
+    fl: [
+      ["平滑过渡", "镜头从首帧平稳过渡到尾帧，［主体动作］，人物动作自然连贯，光线和色调保持一致，真实画质。"],
+      ["无缝循环", "画面发生轻微而连续的运动：［循环动作］，最后自然回到起始姿态，首尾帧无缝衔接。"],
+      ["图生视频", "［主体］在画面中［动作］，镜头［运镜］，环境中的光线和物体保持稳定，动作自然流畅。"]
+    ],
+    ref: [
+      ["人物替换 · 自动扩写", "把 <Video 1> 里的人换成 <Picture 1> 里的人，保留原视频的动作、表情、镜头运动和光线，真实画质，皮肤有自然纹理。"],
+      ["人物替换 · 六段式手动填写", "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的目标人物：脸、五官、［发型］、身材比例、［上衣］、［下装］和［配饰］全部按 <Picture 1>。\n<Subject 2> 是 <Video 1> 中原人物完整的身体动作和面部表演，由 <Subject 1> 完成。\n<Audio 1> 是 <Video 1> 的同步原声。\n\nsummary:\n[video editing + audio reuse] 把 <Video 1> 里的主要人物换成 <Subject 1>，动作和表情跟随原片，场景和镜头保留原片。\n\nretention_analysis:\n<Subject 1>: fully_preserved - 长相、脸型、发型、身材、服装和配饰全部来自 <Picture 1>。\n<Video 1>: weak_reference - 场景、其他人物、道具、光线、色调、机位、景别、运镜和节奏。\n<Subject 2>: attribute_transfer - 原片的动作、姿势、表情、视线和嘴型由 <Subject 1> 完成。\n<Audio 1>: partially_copy - 原片的声音。\n\ndetailed_description:\n[Shot 1] 从第一帧起，<Video 1> 里的主要人物就是 <Subject 1>，从头到脚都按 <Picture 1>。原人物的脸、发型、服装和配饰全部替换。动作、表情、视线和嘴型逐刻跟随原片，转头和换角度时保持 <Subject 1> 的身份一致。\n\noverall_soundscape:\n<Audio 1> 的原声。\n\nnon_diegetic_music:\n<Audio 1> 里的配乐，保持原片时间。"],
+      ["动作迁移", "<Picture 1> 里的人在［场景］中，完整做出 <Video 1> 里的动作，镜头跟随人物，表情自然变化，真实画质。"],
+      ["多图参考", "<Picture 1> 是人物全身，<Picture 2> 是脸部特写。把 <Video 1> 里的人换成这个人，五官以 <Picture 2> 为准，保留动作和光线。"]
+    ]
+  };
+  const LOOK_GROUPS = [
+    { title: "人物外观特征", fields: [
+      ["who","人物类型",["女人","男人","女孩","男孩","猫","狗","机器人"]],
+      ["hair","发型",["长直发","长卷发","短发","波波头","齐刘海","高马尾","双马尾","丸子头"]],
+      ["hairColor","发色",["黑色","深棕色","浅棕色","金色","银白色","红色","粉色","蓝色"]],
+      ["top","上衣",["白色T恤","衬衫","针织开衫","毛衣","卫衣","西装外套","夹克"]],
+      ["bottom","下装",["牛仔裤","长裤","短裤","短裙","百褶裙","长裙"]],
+      ["acc","配饰",["眼镜","墨镜","帽子","耳环","项链","发夹","蝴蝶结","围巾"]],
+      ["other","其他特征",["运动鞋","高跟鞋","靴子","过膝袜","白皙皮肤","身材高挑"]]
+    ]},
+    { title: "场景与环境特征", fields: [
+      ["place","地点",["卧室","客厅","办公室","教室","咖啡馆","医院病房","街道","公园","海边","森林","舞台"]],
+      ["time","时间",["清晨","白天","黄昏","夜晚"]],
+      ["weather","天气",["晴天","阴天","下雨","下雪","起雾"]],
+      ["light","光线",["自然光","柔和窗光","暖色灯光","冷色灯光","霓虹灯","逆光"]],
+      ["mood","氛围",["温馨","明亮清新","安静","热闹","梦幻","冷峻","复古","赛博朋克"]],
+      ["envOther","环境补充",[]]
+    ]}
+  ];
+  function readThemePreference() {
+    let mode = "system";
+    try { mode = localStorage.getItem("h3tela-mobile-theme") || "system"; } catch (_) {}
+    if (!["system","light","dark"].includes(mode)) mode = "system";
+    document.documentElement.dataset.theme = mode;
+    const label = mode === "system" ? "跟随系统" : mode === "light" ? "浅色" : "深色";
+    const button = $("theme-toggle");
+    if (button) { button.textContent = "外观：" + label; button.setAttribute("aria-label", "当前外观：" + label + "，点击切换"); }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = mode === "light" ? "#f4f5f8" : mode === "dark" ? "#11151e" : "var(--theme-chrome)";
+  }
+  function cycleTheme() {
+    let mode = document.documentElement.dataset.theme || "system";
+    mode = mode === "system" ? "light" : mode === "light" ? "dark" : "system";
+    try { localStorage.setItem("h3tela-mobile-theme", mode); } catch (_) {}
+    readThemePreference();
+  }
+  function renderPromptTemplates() {
+    const mode = $("job-mode").value;
+    const select = $("job-template");
+    if (!select) return;
+    const saved = select.value;
+    select.replaceChildren(new Option("选择一个内置模板…", ""));
+    (MOBILE_TEMPLATES[mode] || []).forEach((item, index) => {
+      select.append(new Option(item[0], "builtin:" + index));
+    });
+    let custom = {};
+    try { custom = JSON.parse(localStorage.getItem("h3tela-mobile-templates") || "{}"); } catch (_) {}
+    (custom[mode] || []).forEach((item, index) => {
+      select.append(new Option("我的模板 · " + item.name, "custom:" + index));
+    });
+    if (Array.from(select.options).some(option => option.value === saved)) select.value = saved;
+    $("job-template-apply").disabled = !select.value;
+  }
+  function currentLookForRow(row) {
+    const look = {};
+    row.querySelectorAll("[data-person-look-field]").forEach(input => {
+      const value = input.value.trim();
+      if (value) look[input.dataset.personLookField] = value;
+    });
+    const scene = row.querySelector("[data-person-scene]");
+    if (scene && scene.checked) look.scene = true;
+    return Object.keys(look).length ? look : null;
+  }
+  function selectedPersonInputs() {
+    return Array.from($("job-person-images").querySelectorAll('input[data-asset-group="person"]:checked'));
+  }
+  function selectedLooks() {
+    return selectedPersonInputs().map(input => currentLookForRow(input.closest(".person-asset-option")));
+  }
+
   function text(el, value) { el.textContent = value == null || value === "" ? "—" : String(value); }
   function metricLine(obj) {
     if (!obj || !Object.keys(obj).length) return "暂时没有指标";
@@ -222,6 +311,7 @@
       ? "新版 Tela 已支持 SigmaShift。留空分别使用默认偏移 12 / 3。"
       : "当前 Tela 引擎未报告 SigmaShift 能力，暂不可设置。";
     $("job-autofix").disabled = mode !== "ref" || !jobCapabilities.faceTools || inpaintMode !== "";
+    renderPromptTemplates();
     $("job-face-blur").disabled = mode !== "ref" || !jobCapabilities.faceTools || inpaintMode !== "";
     $("job-inpaint-mode").disabled = mode !== "ref" || !jobCapabilities.inpaint || remakeMode;
     $("job-inpaint-controls").hidden = mode !== "ref" || inpaintMode === "";
@@ -488,6 +578,14 @@
           input.disabled = !!disabled;
           input.dataset.assetGroup = group;
           input.dataset.assetLimit = String(limit);
+          if (["person", "extra-video", "refmod-build"].includes(group)) {
+            const preview = document.createElement("img");
+            preview.className = "asset-thumb";
+            preview.loading = "lazy";
+            preview.alt = "";
+            preview.src = "/m/api/assets/" + encodeURIComponent(item.id) + "/poster";
+            wrapper.append(preview);
+          }
           const name = document.createElement("span");
           name.textContent = item.name + (item.duration ? " · " + Number(item.duration).toFixed(1) + " 秒" : "");
           label.append(input, name);
@@ -506,27 +604,61 @@
             const lookDetails = document.createElement("details");
             lookDetails.className = "person-look-meta";
             const summary = document.createElement("summary");
-            summary.textContent = "外观 / 环境补充（可选）";
+            summary.textContent = "设置人物特征 / 场景特征";
             lookDetails.append(summary);
-            const lookInput = document.createElement("textarea");
-            lookInput.maxLength = 80;
-            lookInput.rows = 2;
-            lookInput.placeholder = "人物外观补充，例如银白色长发、红白制服";
-            lookInput.dataset.personLookField = "other";
-            const envInput = document.createElement("textarea");
-            envInput.maxLength = 80;
-            envInput.rows = 2;
-            envInput.placeholder = "环境补充，例如黄昏的林间小屋、暖色窗光";
-            envInput.dataset.personLookField = "envOther";
+            LOOK_GROUPS.forEach(groupDef => {
+              const groupBox = document.createElement("section");
+              groupBox.className = "look-field-group";
+              const heading = document.createElement("h4");
+              heading.textContent = groupDef.title;
+              groupBox.append(heading);
+              groupDef.fields.forEach(([key, title, choices]) => {
+                const field = document.createElement("div");
+                field.className = "look-field";
+                const label = document.createElement("label");
+                label.textContent = title;
+                const inputField = document.createElement("input");
+                inputField.type = "text";
+                inputField.maxLength = 80;
+                inputField.placeholder = key === "other" ? "例如：鞋子、体型、肤色" : key === "envOther" ? "例如：木地板、白墙、落地窗" : "可填写或点击下方快捷选项";
+                inputField.dataset.personLookField = key;
+                label.append(inputField);
+                field.append(label);
+                if (choices.length) {
+                  const chips = document.createElement("div");
+                  chips.className = "look-chips";
+                  choices.forEach(choice => {
+                    const chip = document.createElement("button");
+                    chip.type = "button";
+                    chip.className = "look-chip";
+                    chip.textContent = choice;
+                    chip.dataset.lookChoice = choice;
+                    chip.addEventListener("click", () => {
+                      const values = inputField.value.split(/[、，,]\\s*/).filter(Boolean);
+                      if (["hair","top","acc","other","light","mood","envOther"].includes(key)) {
+                        const at = values.indexOf(choice);
+                        if (at >= 0) values.splice(at, 1); else values.push(choice);
+                        inputField.value = values.join("、");
+                      } else inputField.value = inputField.value === choice ? "" : choice;
+                      inputField.dispatchEvent(new Event("input", { bubbles: true }));
+                    });
+                    chips.append(chip);
+                  });
+                  field.append(chips);
+                }
+                groupBox.append(field);
+              });
+              lookDetails.append(groupBox);
+            });
             const sceneLabel = document.createElement("label");
-            sceneLabel.className = "asset-prompt-only";
+            sceneLabel.className = "asset-prompt-only scene-reference-toggle";
             const sceneInput = document.createElement("input");
             sceneInput.type = "checkbox";
             sceneInput.dataset.personScene = item.id;
             const sceneCaption = document.createElement("span");
-            sceneCaption.textContent = "将这张图作为场景参考";
+            sceneCaption.textContent = "将这张图片作为场景参考（第一张人物图固定不可选）";
             sceneLabel.append(sceneInput, sceneCaption);
-            lookDetails.append(lookInput, envInput, sceneLabel);
+            lookDetails.append(sceneLabel);
             wrapper.append(lookDetails);
           }
           if (group === "extra-video") {
@@ -702,6 +834,88 @@
         option.textContent = item.name + (item.duration ? " · " + Number(item.duration).toFixed(1) + " 秒" : "");
         videoSelect.append(option);
       });
+      const videoGrid = $("job-reference-video-grid");
+      videoGrid.replaceChildren();
+      (data.videos || []).forEach(item => {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "media-card";
+        card.dataset.assetId = item.id;
+        const thumb = document.createElement("img");
+        thumb.loading = "lazy";
+        thumb.alt = "";
+        thumb.src = "/m/api/assets/" + encodeURIComponent(item.id) + "/poster";
+        const name = document.createElement("span");
+        name.textContent = item.name;
+        const duration = document.createElement("small");
+        duration.textContent = item.duration ? Number(item.duration).toFixed(1) + " 秒" : "视频素材";
+        card.append(thumb, name, duration);
+        card.addEventListener("click", () => {
+          videoSelect.value = item.id;
+          videoSelect.dispatchEvent(new Event("change", { bubbles: true }));
+          paintVideoCards();
+        });
+        videoGrid.append(card);
+      });
+      if (!(data.videos || []).length) {
+        const empty = document.createElement("p");
+        empty.className = "muted-text";
+        empty.textContent = "素材库中没有可预览的视频。";
+        videoGrid.append(empty);
+      }
+      function paintVideoCards() {
+        videoGrid.querySelectorAll(".media-card").forEach(card => {
+          const active = card.dataset.assetId === videoSelect.value;
+          card.classList.toggle("selected", active);
+          card.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+      }
+      paintVideoCards();
+      function fillFrameCards(container, selectElement, optional) {
+        container.replaceChildren();
+        if (optional) {
+          const none = document.createElement("button");
+          none.type = "button";
+          none.className = "media-card frame-none";
+          none.textContent = "不指定尾帧";
+          none.dataset.frameValue = "";
+          none.addEventListener("click", () => {
+            selectElement.value = "";
+            paintFrameCards(container, selectElement);
+            updateJobButton();
+          });
+          container.append(none);
+        }
+        (data.images || []).forEach(item => {
+          const card = document.createElement("button");
+          card.type = "button";
+          card.className = "media-card";
+          card.dataset.frameValue = item.id;
+          const thumb = document.createElement("img");
+          thumb.loading = "lazy";
+          thumb.alt = "";
+          thumb.src = "/m/api/assets/" + encodeURIComponent(item.id) + "/poster";
+          const name = document.createElement("span");
+          name.textContent = item.name;
+          card.append(thumb, name);
+          card.addEventListener("click", () => {
+            selectElement.value = item.id;
+            paintFrameCards(container, selectElement);
+            updateJobButton();
+          });
+          container.append(card);
+        });
+        paintFrameCards(container, selectElement);
+      }
+      function paintFrameCards(container, selectElement) {
+        container.querySelectorAll(".media-card").forEach(card => {
+          const active = card.dataset.frameValue === selectElement.value;
+          card.classList.toggle("selected", active);
+          card.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+      }
+      fillFrameCards($("job-first-frame-grid"), first, false);
+      fillFrameCards($("job-last-frame-grid"), last, true);
       const assetCounts = data.asset_counts || {};
       const videoStatus = $("job-video-status");
       if ((data.videos || []).length) {
@@ -912,13 +1126,7 @@
         payload.person_prompt_only_ids = Array.from($("job-person-images").querySelectorAll("input[data-person-prompt-only]:checked"))
           .map(input => input.dataset.personPromptOnly);
       }
-      payload.looks = selectedPersonInputs.map(input => {
-        const row = input.closest(".person-asset-option");
-        const other = row.querySelector('[data-person-look-field="other"]').value.trim();
-        const envOther = row.querySelector('[data-person-look-field="envOther"]').value.trim();
-        const scene = row.querySelector("[data-person-scene]").checked;
-        return other || envOther || scene ? { other, envOther, scene } : null;
-      });
+      payload.looks = selectedPersonInputs.map(input => currentLookForRow(input.closest(".person-asset-option")));
       const selectedExtraVideoInputs = Array.from($("job-extra-videos").querySelectorAll('input[data-asset-group="extra-video"]:checked'));
       payload.additional_video_ids = selectedExtraVideoInputs.map(input => input.value);
       const videoOptions = [];
@@ -1114,6 +1322,71 @@
   $("job-reference-video-windows").addEventListener("input", updateJobButton);
   $("job-refmod-build-images").addEventListener("input", updateJobButton);
   $("job-refmod-new-name").addEventListener("input", updateJobButton);
+  $("job-template").addEventListener("change", () => { $("job-template-apply").disabled = !$("job-template").value; });
+  $("job-template-apply").addEventListener("click", () => {
+    const mode = $("job-mode").value, value = $("job-template").value;
+    let template = null;
+    if (value.startsWith("builtin:")) template = (MOBILE_TEMPLATES[mode] || [])[Number(value.slice(8))];
+    if (value.startsWith("custom:")) {
+      try { template = (JSON.parse(localStorage.getItem("h3tela-mobile-templates") || "{}")[mode] || [])[Number(value.slice(7))]; } catch (_) {}
+      if (template && !Array.isArray(template)) template = [template.name, template.text];
+    }
+    if (!template) return;
+    if ($("job-prompt").value.trim() && !window.confirm("套用模板会替换当前提示词，是否继续？")) return;
+    $("job-prompt").value = template[1];
+    $("job-prompt").dispatchEvent(new Event("input", { bubbles: true }));
+    text($("job-prompt-hint"), "已套用模板：" + template[0]);
+  });
+  $("job-template-save").addEventListener("click", () => {
+    const prompt = $("job-prompt").value.trim();
+    if (!prompt) { text($("job-prompt-hint"), "先填写提示词，再保存为模板。"); return; }
+    const name = window.prompt("给这个提示词模板起个名字：", prompt.slice(0, 16));
+    if (!name || !name.trim()) return;
+    let all = {};
+    try { all = JSON.parse(localStorage.getItem("h3tela-mobile-templates") || "{}"); } catch (_) {}
+    const mode = $("job-mode").value;
+    all[mode] = Array.isArray(all[mode]) ? all[mode] : [];
+    all[mode].push({ name: name.trim().slice(0, 40), text: prompt });
+    localStorage.setItem("h3tela-mobile-templates", JSON.stringify(all));
+    renderPromptTemplates();
+    text($("job-prompt-hint"), "已保存到本机：" + name.trim());
+  });
+  $("job-prompt-preview").addEventListener("click", async () => {
+    const prompt = $("job-prompt").value.trim();
+    if (!prompt) { text($("job-prompt-hint"), "先填写提示词，再预览。"); return; }
+    const modal = $("prompt-preview-modal");
+    const preview = $("prompt-preview-text");
+    const note = $("prompt-preview-note");
+    modal.hidden = false;
+    preview.textContent = "正在生成预览…";
+    text(note, "正在调用小肥猴现有的提示词扩写逻辑。");
+    try {
+      const mode = $("job-mode").value;
+      const people = selectedPersonInputs();
+      const result = await api("/m/api/prompt-preview", {
+        mode, prompt,
+        reference_video_id: $("job-reference-video").value,
+        person_image_ids: people.map(input => input.value),
+        additional_video_ids: Array.from($("job-extra-videos").querySelectorAll('input[data-asset-group="extra-video"]:checked')).map(input => input.value),
+        audio_reference_ids: Array.from($("job-audio-references").querySelectorAll('input[data-asset-group="audio"]:checked')).map(input => input.value),
+        audio_mode: $("job-audio-mode").value,
+        looks: selectedLooks()
+      });
+      preview.textContent = result.prompt || prompt;
+      text(note, result.expanded ? "以下为小肥猴自动扩写后准备发送给 Tela 的提示词。" : "当前模式不会自动扩写，以下为实际提交的原始提示词。");
+    } catch (error) {
+      preview.textContent = "预览失败：" + (error.message || String(error));
+      text(note, "检查所选素材是否仍在素材库中，然后重试。");
+    }
+  });
+  $("prompt-preview-close").addEventListener("click", () => { $("prompt-preview-modal").hidden = true; });
+  $("prompt-preview-modal").addEventListener("click", event => { if (event.target === $("prompt-preview-modal")) $("prompt-preview-modal").hidden = true; });
+  $("prompt-preview-copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText($("prompt-preview-text").textContent);
+      text($("prompt-preview-note"), "已复制最终提示词。");
+    } catch (_) { text($("prompt-preview-note"), "浏览器不允许自动复制，请长按预览内容手动复制。"); }
+  });
   $("job-submit").addEventListener("click", submitMobileJob);
   $("job-dials-list").addEventListener("change", event => {
     const input = event.target;
@@ -1193,6 +1466,11 @@
   $("job-model").addEventListener("change", updateJobButton);
   $("job-first-frame").addEventListener("change", updateJobButton);
   $("job-reference-video").addEventListener("change", () => {
+    $("job-reference-video-grid").querySelectorAll(".media-card").forEach(card => {
+      const active = card.dataset.assetId === $("job-reference-video").value;
+      card.classList.toggle("selected", active);
+      card.setAttribute("aria-pressed", active ? "true" : "false");
+    });
     const duration = Number(($("job-reference-video").selectedOptions[0] || {}).dataset.duration);
     if (Number.isFinite(duration) && duration > 0) {
       $("job-clip-start").value = "0";
@@ -1264,6 +1542,11 @@
     } finally {
       $("upload-start").disabled = false;
     }
+  });
+  $("theme-toggle").addEventListener("click", cycleTheme);
+  readThemePreference();
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => {
+    if ((document.documentElement.dataset.theme || "system") === "system") readThemePreference();
   });
   $("connect").addEventListener("click", async () => {
     $("login-error").textContent = "";
