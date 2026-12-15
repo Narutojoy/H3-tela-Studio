@@ -12,8 +12,15 @@
     const chosen = (keys.length ? keys : Object.keys(obj)).slice(0, 4);
     return chosen.map(k => {
       const value = obj[k];
-      const label = ({name:"名称",gpu:"GPU",util:"占用",utilization:"利用率",mem_used:"显存已用",mem_total:"显存总量",memory_used:"内存已用",memory_total:"内存总量",temp:"温度",temperature:"温度",driver:"驱动",used:"已用",total:"总量"})[k] || k;
-      return label + " " + (typeof value === "number" ? Math.round(value * 10) / 10 : value);
+      const label = ({name:"名称",gpu:"GPU",util:"占用",utilization:"利用率",cpu:"CPU 占用",ram_used:"内存已用",ram_total:"内存总量",mem_used:"显存已用",mem_total:"显存总量",memory_used:"内存已用",memory_total:"内存总量",temp:"温度",temperature:"温度",driver:"驱动",used:"已用",total:"总量"})[k] || k;
+      let shown = value;
+      if (typeof value === "number") {
+        shown = Math.round(value * 10) / 10;
+        if (["cpu","util","utilization"].includes(k)) shown += "%";
+        else if (["ram_used","ram_total","mem_used","mem_total","memory_used","memory_total"].includes(k)) shown += " MB";
+        else if (["temp","temperature"].includes(k)) shown += "°C";
+      }
+      return label + " " + shown;
     }).join(" · ");
   }
   function addRow(parent, title, detail, tag) {
