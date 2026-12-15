@@ -10,7 +10,7 @@ This branch adds an independent mobile dashboard beside the existing desktop UI.
 - Preview completed history videos through a server-side history-ID lookup and byte-range proxy; the phone never supplies a filesystem path.
 - Require a bearer token for API operations; a short-lived HttpOnly session cookie is used only for browser-native video playback.
 - Upload images, videos, and audio through a size-limited, signature-checked gateway endpoint with upload progress.
-- Submit constrained T2V and I2V jobs, plus reference-video jobs using a selected library video, a 1–15 second clip range, optional person reference image, and generated/forced/disabled audio. The phone sends IDs rather than filesystem paths; the gateway resolves checkpoint and media paths on the PC. Up to eight allowlisted LoRAs can be selected with a shared strength. Jobs use an allowlisted resolution and 1–25 sampling steps. Reference-video mode requires a `ref2va` checkpoint.
+- Submit constrained T2V and I2V jobs, plus reference-video jobs using a selected library video, a 1–15 second clip range, optional person reference image, and generated/forced/disabled audio. The phone sends IDs rather than filesystem paths; the gateway resolves checkpoint and media paths on the PC. Up to eight allowlisted LoRAs can be selected with a shared strength. Advanced controls include an allowlisted sampler, CFG, negative prompt, and the desktop-compatible long-window presets. Jobs use an allowlisted resolution and 1–25 sampling steps. Reference-video mode requires a `ref2va` checkpoint.
 - Bind the gateway to one explicit IP address. For remote access, use the PC's WireGuard interface IP, not `0.0.0.0`.
 - Keep the existing H3-tela HTTP server bound to `127.0.0.1`.
 
@@ -50,7 +50,7 @@ Do not put the token in a URL, source file, screenshot, or chat. The token is he
 ## Known follow-up work
 
 1. Test on the user's packaged Windows Python runtime and verify the actual local WebUI port.
-2. Add advanced H3 options using the exact desktop request schema.
+2. Add remaining desktop workflows such as audio-reference assets, multiple reference-video slots, and latent upscaling.
 3. Add HTTPS for trusted PWA installation, and only then add a service worker that caches static assets but never private API or video responses.
 4. Add HTTPS for trusted PWA installation, and only then add a service worker that caches static assets but never private API or video responses.
 
