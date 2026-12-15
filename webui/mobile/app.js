@@ -3,6 +3,8 @@
   const tokenKey = "h3tela-mobile-session-token";
   let token = sessionStorage.getItem(tokenKey) || "";
   let timer = null;
+  let historyLimit = 8;
+  let historyFilter = "all";
   let jobEngineReady = false;
   let jobCapabilities = { inpaint: false, controlnet: false, latent: false, pixel: false, dial: false, audioWindow: false, refmods: false, referenceImageOptions: false, faceTools: false, sigmaShift: false };
 
@@ -104,9 +106,14 @@
 
     const history = $("history");
     history.replaceChildren();
-    const historyItems = data.history || [];
-    text($("history-count"), historyItems.length + " 条");
-    historyItems.slice(0, 8).forEach(item => {
+    const allHistoryItems = Array.isArray(data.history) ? data.history : [];
+    const historyItems = allHistoryItems.filter(item => {
+      if (historyFilter === "star") return !!item.star;
+      if (historyFilter === "fail") return item.status !== "done";
+      return true;
+    });
+    text($("history-count"), historyItems.length + " / " + allHistoryItems.length + " 条");
+    historyItems.slice(0, historyLimit).forEach(item => {
       const row = document.createElement("div");
       row.className = "history-item";
       addRow(row, item.output_name || item.id, dateText(item.finished_at || item.created_at), item.status);
@@ -140,7 +147,9 @@
       }
       history.append(row);
     });
-    if (!historyItems.length) addRow(history, "暂无历史记录", "", "");
+    if (!historyItems.length) addRow(history, historyFilter === "star" ? "暂无收藏记录" : historyFilter === "fail" ? "没有失败或未完成记录" : "暂无历史记录", "", "");
+    $("history-more").hidden = historyItems.length <= historyLimit;
+    $("history-more").textContent = "再显示 8 条（剩余 " + Math.max(0, historyItems.length - historyLimit) + " 条）";
 
     text($("updated"), "最近更新：" + new Date().toLocaleTimeString());
     $("page-error").textContent = "";
@@ -1102,6 +1111,15 @@
   });
   $("token").addEventListener("keydown", event => {
     if (event.key === "Enter") $("connect").click();
+  });
+  $("history-filter").addEventListener("change", () => {
+    historyFilter = $("history-filter").value;
+    historyLimit = 8;
+    refresh();
+  });
+  $("history-more").addEventListener("click", () => {
+    historyLimit += 8;
+    refresh();
   });
   $("refresh").addEventListener("click", async () => {
     await refresh();
