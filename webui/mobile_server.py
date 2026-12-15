@@ -939,9 +939,86 @@ class MobileHandler(BaseHTTPRequestHandler):
         finally:
             connection.close()
 
+    def build_mobile_refmod(self):
+        if self.headers.get("Transfer-Encoding"):
+            return self.send_json({"ok": False, "error": "不支持分块请求"}, 411)
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            length = 0
+        if length <= 0 or length > 64 * 1024:
+            return self.send_json({"ok": False, "error": "请求体大小无效"}, 413 if length > 64 * 1024 else 400)
+        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+            return self.send_json({"ok": False, "error": "请求必须使用 application/json"}, 415)
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeError, ValueError):
+            return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
+        if not isinstance(body, dict) or set(body) - {"name", "image_ids", "concept", "description"}:
+            return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
+        name = body.get("name")
+        image_ids = body.get("image_ids")
+        concept = body.get("concept", "character")
+        description = body.get("description", "")
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name):
+            return self.send_json({"ok": False, "error": "名字只能使用英文字母、数字、下划线和短横线，最长 48 位"}, 400)
+        if not isinstance(image_ids, list) or not 1 <= len(image_ids) <= 8:
+            return self.send_json({"ok": False, "error": "请选择 1 到 8 张人物参考图片"}, 400)
+        if len(set(image_ids)) != len(image_ids) or any(not isinstance(x, str) for x in image_ids):
+            return self.send_json({"ok": False, "error": "参考图片不能重复，且必须使用素材 ID"}, 400)
+        if concept not in ("character", "object", "style", "scene"):
+            return self.send_json({"ok": False, "error": "RefMod 类型无效"}, 400)
+        if not isinstance(description, str) or len(description) > 300:
+            return self.send_json({"ok": False, "error": "描述不能超过 300 个字符"}, 400)
+        try:
+            status = self.upstream_json("status")
+            config = self.upstream_json("config")
+            inputs = self.upstream_json("inputs")
+        except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+            return self.send_json({"ok": False, "error": "无法读取小肥猴状态或素材库"}, 502)
+        if not (status.get("tela") or {}).get("new"):
+            return self.send_json({"ok": False, "error": "当前 Tela 引擎版本不支持 RefMod"}, 400)
+        existing = {str(x.get("name") or "") for x in (self.upstream_json("refmods").get("refmods") or [])
+                    if isinstance(x, dict)}
+        if name in existing:
+            return self.send_json({"ok": False, "error": "同名 RefMod 已存在，请换一个名字"}, 409)
+        refs = []
+        for asset_id in image_ids:
+            path = resolve_image_asset(inputs, asset_id)
+            if not path:
+                return self.send_json({"ok": False, "error": "参考图片不存在、不是图片，或素材 ID 不唯一，请刷新素材库后重试"}, 400)
+            refs.append(path)
+        upstream = urlsplit(self.server.upstream)
+        if upstream.hostname != "127.0.0.1" or not upstream.port:
+            return self.send_json({"ok": False, "error": "上游地址配置不安全"}, 500)
+        payload = {"name": name, "refs": refs, "size": "1.0mp",
+                   "concept": concept, "description": description.strip()}
+        raw = json.dumps(payload).encode("utf-8")
+        connection = http.client.HTTPConnection("127.0.0.1", upstream.port, timeout=930)
+        try:
+            connection.request("POST", "/api/refmods/build", body=raw,
+                               headers={"Content-Type": "application/json",
+                                        "Content-Length": str(len(raw))})
+            response = connection.getresponse()
+            result_raw = response.read(256 * 1024 + 1)
+            if len(result_raw) > 256 * 1024:
+                return self.send_json({"ok": False, "error": "小肥猴返回内容过大"}, 502)
+            result = json.loads(result_raw.decode("utf-8"))
+            if response.status >= 400 or not isinstance(result, dict) or not result.get("ok"):
+                message = result.get("error", "RefMod 制作失败") if isinstance(result, dict) else "小肥猴返回异常"
+                return self.send_json({"ok": False, "error": str(message)[:300]}, 409 if response.status == 409 else 400)
+            item = result.get("refmod") or {}
+            return self.send_json({"ok": True, "refmod": {
+                "name": item.get("name"), "kb": item.get("kb")
+            }})
+        except (OSError, http.client.HTTPException, ValueError, json.JSONDecodeError):
+            return self.send_json({"ok": False, "error": "RefMod 制作失败，请检查小肥猴后台连接"}, 502)
+        finally:
+            connection.close()
+
     def do_POST(self):
         parsed = urlsplit(self.path)
-        if parsed.query or parsed.fragment or parsed.path not in ("/m/api/upload", "/m/api/jobs", "/m/api/jobs/cancel"):
+        if parsed.query or parsed.fragment or parsed.path not in ("/m/api/upload", "/m/api/jobs", "/m/api/jobs/cancel", "/m/api/refmods/build"):
             return self.send_json({"ok": False, "error": "not found"}, 404)
         supplied = self.headers.get("Authorization", "")
         expected = "Bearer " + self.server.mobile_token
@@ -949,6 +1026,8 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "未授权"}, 401)
         if parsed.path == "/m/api/jobs":
             return self.submit_text_video()
+        if parsed.path == "/m/api/refmods/build":
+            return self.build_mobile_refmod()
         if parsed.path == "/m/api/jobs/cancel":
             if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
                 return self.send_json({"ok": False, "error": "请求必须使用 application/json"}, 415)
