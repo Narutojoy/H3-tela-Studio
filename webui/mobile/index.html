@@ -389,7 +389,12 @@
           </label>
         </div>
         <div id="inputs" class="asset-library-grid"><p class="muted-text">尚未读取</p></div>
-        <p class="muted-text asset-library-note">删除会将素材移入小肥猴回收站，可在电脑端恢复，不会直接永久删除。</p>
+        <p class="muted-text asset-library-note">删除会将素材移入小肥猴回收站，可在此恢复，不会直接永久删除。</p>
+        <details class="mobile-trash-panel">
+          <summary>回收站 <span id="trash-count" class="muted-text">尚未读取</span></summary>
+          <div class="trash-toolbar"><button id="trash-refresh" type="button" class="secondary">刷新回收站</button></div>
+          <div id="trash-items" class="trash-list"><p class="muted-text">展开后读取</p></div>
+        </details>
       </section>
       </section>
 
