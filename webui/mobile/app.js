@@ -193,12 +193,8 @@
     loras.forEach(m => addRow(models, m.name, m.file || "", "LoRA"));
     if (!cps.length && !loras.length) addRow(models, "没有扫描到模型", "检查小肥猴模型目录", "");
 
-    const inputs = $("inputs");
-    inputs.replaceChildren();
     const inputItems = data.inputs || [];
-    text($("input-count"), inputItems.length + " 项");
-    inputItems.forEach(item => addRow(inputs, item.name, dateText(item.created), item.kind));
-    if (!inputItems.length) addRow(inputs, "素材库暂无文件", "", "");
+    window.dispatchEvent(new CustomEvent("mobile-assets-updated", { detail: inputItems }));
 
     const history = $("history");
     history.replaceChildren();
