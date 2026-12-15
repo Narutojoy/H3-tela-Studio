@@ -723,7 +723,7 @@
                 input.dispatchEvent(new Event("change", { bubbles: true }));
               };
               const openPreview = () => {
-                window.dispatchEvent(new CustomEvent("mobile-open-asset-image", {
+                document.dispatchEvent(new CustomEvent("mobile-open-asset-image", {
                   detail: {
                     src: "/m/api/assets/" + encodeURIComponent(item.id) + "/media",
                     name: item.name
