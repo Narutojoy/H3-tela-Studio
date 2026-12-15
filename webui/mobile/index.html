@@ -68,6 +68,21 @@
           <select id="job-reference-video" class="visually-hidden"><option value="">正在读取素材库…</option></select>
           <p id="job-video-status" class="field-status" role="status">正在读取视频素材列表…</p>
           <div id="job-video-trim" class="video-trim-panel" hidden>
+            <div class="video-preview-heading"><strong>参考视频预览</strong><button id="job-video-preview-expand" type="button" class="secondary">放大预览</button></div>
+            <div id="job-video-preview-stage" class="video-preview-stage">
+              <video id="job-video-preview" playsinline preload="metadata"></video>
+              <button id="job-video-preview-close" type="button" class="secondary video-preview-close" hidden>收起预览</button>
+            </div>
+            <div class="video-preview-controls">
+              <div class="video-preview-time"><span id="job-video-current-time">00:00.00</span><span id="job-video-duration-label">00:00.00</span></div>
+              <input id="job-video-seek" type="range" min="0" max="1" step="0.0416667" value="0" aria-label="视频播放进度">
+              <div class="video-frame-controls">
+                <button id="job-video-frame-back" type="button" class="secondary">上一帧</button>
+                <button id="job-video-play-toggle" type="button" class="secondary">播放</button>
+                <button id="job-video-frame-forward" type="button" class="secondary">下一帧</button>
+              </div>
+              <p class="muted-text">拖动进度条可定位画面；上一帧 / 下一帧按约 1/24 秒微调。播放预览不会改变截取范围。</p>
+            </div>
             <div class="video-trim-heading">
               <div><strong>截取片段</strong><span id="job-video-total" class="muted-text">视频总长 —</span></div>
               <button id="job-video-trim-all" type="button" class="secondary video-trim-all">选整段</button>
