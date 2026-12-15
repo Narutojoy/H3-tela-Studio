@@ -1047,6 +1047,11 @@ class MobileHandler(BaseHTTPRequestHandler):
                 )
                 if upscale_availability.get("relayvsr-x2" if name == "relayvsr" else name)
             ]
+            dials = [
+                {"id": item.get("file"), "name": item.get("name"), "mb": item.get("mb")}
+                for item in (config.get("dials") or [])
+                if isinstance(item, dict) and item.get("file")
+            ]
             tela = status.get("tela") or {}
             caps = tela.get("caps") or {}
             return self.send_json({"ok": True, "tela_state": tela.get("state"),
@@ -1056,6 +1061,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                                    "supports_controlnet": bool(caps.get("cn")),
                                    "supports_latent_upscale": bool(caps.get("lup")),
                                    "supports_pixel_upscale": bool(caps.get("ups")),
+                                   "supports_dial": bool(caps.get("dial")),
                                    "checkpoints": checkpoints,
                                    "loras": [{"id": item.get("file"), "name": item.get("name"),
                                               "mb": item.get("mb")}
@@ -1064,6 +1070,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                                    "images": images, "videos": videos, "audios": audios,
                                    "control_assets": control_assets, "controlnets": controlnets,
                                    "latent_upscalers": latent_upscalers, "upscalers": upscalers,
+                                   "dials": dials,
                                    "sizes": sorted(MOBILE_SIZES)})
         if parsed.path == "/m/api/health":
             cookie = ("MOBILE_STUDIO_SESSION=" + self.server.mobile_token +
