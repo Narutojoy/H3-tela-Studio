@@ -38,13 +38,12 @@ README = """小肥猴 H3-tela Studio
 2. 双击「小肥猴H3-tela Studio.exe」。关掉窗口，后台和 tela 会一起停。
 
 手机端 Mobile Studio（实验版）
-先正常启动桌面程序，再在 webui 文件夹中运行：
+先正常启动桌面程序，再以管理员身份打开 PowerShell，在 webui 文件夹中运行：
   powershell -NoProfile -ExecutionPolicy Bypass -File ".\\start_mobile_studio.ps1"
-以管理员身份运行 PowerShell。若 WireGuard 在 ASUS 路由器上，按提示选择电脑 LAN IPv4；若 WireGuard 在电脑上，则选择电脑 WireGuard 虚拟网卡 IPv4。输入手机 WireGuard peer 的来源 IP/CIDR，脚本会创建仅对该来源开放 TCP 8788 的临时防火墙规则，并生成一次性访问令牌。
+若 WireGuard 在 ASUS 路由器上，按提示选择电脑 LAN IPv4；若 WireGuard 在电脑上，则选择电脑 WireGuard 虚拟网卡 IPv4。输入手机 WireGuard peer 的来源 IP/CIDR（单个手机地址建议使用 /32）。脚本会创建仅对该来源开放 TCP 8788 的临时防火墙规则，退出时自动删除。
 手机连接同一 WireGuard 网络后，打开脚本显示的 /mobile/ 地址并输入令牌。默认 HTTP 只应通过 WireGuard 隧道访问。
-如需 HTTPS/PWA 安装，可在启动脚本提示时提供 PEM 证书和私钥；证书 SAN 必须包含所选 WireGuard IPv4，且 Android 必须信任该证书。证书私钥请放在发布目录之外，不要忽略浏览器证书警告。
-不要把 8788 端口暴露到公网或普通局域网；如需防火墙放行，只允许 WireGuard 接口访问 TCP 8788。访问令牌不要放入 URL、截图或聊天记录。
-PWA 只缓存网页静态外壳，不缓存 API、历史视频或生成结果。关闭启动脚本只会停止移动网关，不会停止桌面程序。详细说明见项目源码仓库的 docs/MOBILE_STUDIO_MVP.md。
+如需 HTTPS/PWA 安装，可在启动脚本提示时提供 PEM 证书和私钥；证书 SAN 必须包含手机访问的电脑 IP（路由器承载 WireGuard 时通常是电脑 LAN IP），且 Android 必须信任该证书。证书私钥请放在发布目录之外，不要忽略浏览器证书警告。
+不要把 8788 端口暴露到公网或普通局域网。访问令牌不要放入 URL、截图或聊天记录。PWA 只缓存网页静态外壳，不缓存 API、历史视频或生成结果。关闭启动脚本只会停止移动网关，不会停止桌面程序。详细说明见项目源码仓库的 docs/MOBILE_STUDIO_MVP.md。
 
 更新
 设置 → 软件更新 → 检查更新。只更新程序文件，models、素材、成片和设置都不会动。
