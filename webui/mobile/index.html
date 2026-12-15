@@ -32,14 +32,27 @@
         <button id="refresh" class="secondary">刷新</button>
       </div>
       <section class="panel">
-        <div class="section-heading compact"><h2>文本生成视频</h2><span class="muted-text">第一版：仅 T2V</span></div>
+        <div class="section-heading compact"><h2>生成任务</h2><span class="muted-text">T2V · 首尾帧 · 参考视频</span></div>
         <label for="job-mode">生成模式</label>
-        <select id="job-mode"><option value="t2v">文本转视频（T2V）</option><option value="fl">首尾帧图生视频（I2V）</option></select>
+        <select id="job-mode"><option value="t2v">文本转视频（T2V）</option><option value="fl">首尾帧图生视频（I2V）</option><option value="ref">参考视频生成（动作/镜头参考）</option></select>
         <div id="job-frame-assets" hidden>
           <label for="job-first-frame">首帧图片（必选）</label>
           <select id="job-first-frame"><option value="">读取素材库中…</option></select>
           <label for="job-last-frame">尾帧图片（可选）</label>
           <select id="job-last-frame"><option value="">不指定尾帧</option></select>
+        </div>
+        <div id="job-ref-assets" hidden>
+          <label for="job-reference-video">参考视频（必选）</label>
+          <select id="job-reference-video"><option value="">读取素材库中…</option></select>
+          <div class="job-grid">
+            <div><label for="job-clip-start">截取开始（秒）</label><input id="job-clip-start" type="number" min="0" step="0.1" value="0"></div>
+            <div><label for="job-clip-end">截取结束（秒）</label><input id="job-clip-end" type="number" min="1" max="15" step="0.1" value="6"></div>
+          </div>
+          <label for="job-person-image">人物参考图（可选）</label>
+          <select id="job-person-image"><option value="">不指定人物图</option></select>
+          <label for="job-audio-mode">声音处理</label>
+          <select id="job-audio-mode"><option value="generate">生成声音</option><option value="forced">沿用参考视频原声</option><option value="none">无声</option></select>
+          <p class="muted-text">参考视频截取区间必须在 1–15 秒内。人物参考图用于身份/外观参考。</p>
         </div>
         <label for="job-prompt">提示词</label>
         <textarea id="job-prompt" rows="5" maxlength="8000" placeholder="描述你希望生成的视频画面、动作和镜头。"></textarea>
@@ -47,7 +60,7 @@
         <select id="job-model"><option value="">读取模型列表中…</option></select>
         <div class="job-grid">
           <div><label for="job-size">分辨率</label><select id="job-size"><option value="640x1152">640 × 1152（竖屏）</option><option value="1152x640">1152 × 640（横屏）</option><option value="640x640">640 × 640（方形）</option><option value="832x480">832 × 480（横屏）</option><option value="480x832">480 × 832（竖屏）</option></select></div>
-          <div><label for="job-seconds">时长（秒）</label><input id="job-seconds" type="number" min="1" max="15" step="1" value="6"></div>
+          <div id="job-seconds-wrap"><label for="job-seconds">时长（秒）</label><input id="job-seconds" type="number" min="1" max="15" step="1" value="6"></div>
           <div><label for="job-steps">采样步数</label><input id="job-steps" type="number" min="1" max="25" step="1" value="6"></div>
           <div><label for="job-seed">随机种子</label><input id="job-seed" type="number" min="-1" max="2147483647" step="1" value="-1"></div>
         </div>
