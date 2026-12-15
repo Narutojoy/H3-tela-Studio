@@ -194,6 +194,9 @@
       $("job-cfg").value = "1";
       $("job-steps").value = "6";
     }
+    $("job-sampler").disabled = remakeMode;
+    $("job-cfg").disabled = remakeMode;
+    $("job-steps").disabled = remakeMode;
     $("job-frame-assets").hidden = mode !== "fl";
     $("job-ref-assets").hidden = mode !== "ref";
     $("job-seconds-wrap").hidden = mode === "ref";
