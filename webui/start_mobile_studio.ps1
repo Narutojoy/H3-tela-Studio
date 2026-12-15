@@ -99,8 +99,6 @@ if ($tlsCert) {
     Write-Host "TLS 已启用。手机必须信任该证书，且证书 SAN 必须包含上述访问 IP。" -ForegroundColor Yellow
 }
 Write-Host "在页面中输入上面的令牌。按 Ctrl+C 可停止移动端网关。"
-Write-Host "已创建临时防火墙规则：仅允许上述远端来源通过所选本机接口访问 TCP 8788。"
-Write-Host "网关退出后会自动删除该规则；若进程被强制终止，下一次启动会先清理旧规则。"
 Write-Host ""
 $gatewayArgs = @("--host", $bindIp, "--port", "8788", "--upstream-port", [string]$upstreamPort)
 if ($tlsCert) {
@@ -113,8 +111,6 @@ try {
     Get-NetFirewallRule -DisplayName $firewallRuleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
     New-NetFirewallRule -DisplayName $firewallRuleName -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8788 -LocalAddress $bindIp -RemoteAddress $remoteSpec -InterfaceAlias $localMatch.InterfaceAlias -Profile Any -ErrorAction Stop | Out-Null
     $firewallRuleCreated = $true
-    Write-Host "已创建临时防火墙规则：仅允许上述远端来源通过所选本机接口访问 TCP 8788。"
-    Write-Host "网关退出后会自动删除该规则；若进程被强制终止，下一次启动会先清理旧规则。"
     & $python $gateway @gatewayArgs
     $exitCode = $LASTEXITCODE
 } catch {
@@ -128,61 +124,4 @@ try {
     Remove-Item Env:\MOBILE_STUDIO_TOKEN -ErrorAction SilentlyContinue
     Remove-Item Env:\MOBILE_STUDIO_HOST -ErrorAction SilentlyContinue
 }
-exit $exitCode
-
-if ($remoteSpec -notmatch $ipv4Pattern) {
-    Write-Host "来源地址格式无效。请输入 IPv4 或 IPv4/CIDR，例如 10.6.0.2/32。" -ForegroundColor Red
-    exit 1
-}
-$remotePrefix = if ($Matches.prefix) { [int]$Matches.prefix } else { 32 }
-if ($remotePrefix -lt 8) {
-    Write-Host "为避免过宽的访问范围，防火墙来源网段不能大于 /8。" -ForegroundColor Red
-    exit 1
-}
-if (-not $remoteSpec.Contains("/")) { $remoteSpec = "$remoteSpec/32" }
-Write-Host ("本机绑定地址：{0}（{1}）" -f $bindIp, $localMatch.InterfaceAlias) -ForegroundColor Yellow
-Write-Host ("允许访问的远端来源：{0}" -f $remoteSpec) -ForegroundColor Yellow
-Write-Host "如果 ASUS 路由器对 WireGuard 到 LAN 的流量做了源地址转换，请填写电脑实际看到的来源地址（可能是路由器 LAN IP/32）。" -ForegroundColor Yellow
-$confirm = Read-Host "确认仅允许上述 WireGuard 来源访问 TCP 8788？输入 YES 继续"
-if ($confirm -cne "YES") {
-    Write-Host "已取消。"
-    exit 0
-}
-# Firewall rule creation is delayed until all TLS inputs have been validated.
-$tlsCert = (Read-Host "TLS 证书 PEM 路径（没有证书请直接回车，使用 HTTP）").Trim().Trim('"')
-$tlsKey = ""
-if ($tlsCert) {
-    $tlsKey = (Read-Host "TLS 私钥 PEM 路径").Trim().Trim('"')
-    if (-not $tlsKey -or -not (Test-Path -LiteralPath $tlsCert -PathType Leaf) -or
-        -not (Test-Path -LiteralPath $tlsKey -PathType Leaf)) {
-        Write-Host "TLS 证书和私钥必须同时存在，已停止。" -ForegroundColor Red
-        exit 1
-    }
-}
-$bytes = New-Object byte[] 32
-$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
-$token = [Convert]::ToBase64String($bytes)
-$env:MOBILE_STUDIO_TOKEN = $token
-$env:MOBILE_STUDIO_HOST = $bindIp
-Write-Host ""
-Write-Host "访问令牌（只显示这一次，请勿截图或转发）：" -ForegroundColor Yellow
-Write-Host $token
-$scheme = if ($tlsCert) { "https" } else { "http" }
-Write-Host "手机连接 WireGuard 后访问：" -ForegroundColor Green
-Write-Host ("{0}://{1}:8788/mobile/" -f $scheme, $bindIp)
-if ($tlsCert) {
-    Write-Host "TLS 已启用。手机必须信任该证书，且证书 SAN 必须包含上述 WireGuard IP。" -ForegroundColor Yellow
-}
-Write-Host "在页面中输入上面的令牌。按 Ctrl+C 可停止移动端网关。"
-Write-Host "本脚本不会自动开放 Windows 防火墙；请只允许 WireGuard 接口访问 TCP 8788。"
-Write-Host ""
-$gatewayArgs = @("--host", $bindIp, "--port", "8788", "--upstream-port", [string]$upstreamPort)
-if ($tlsCert) {
-    $gatewayArgs += @("--tls-cert", $tlsCert, "--tls-key", $tlsKey)
-}
-& $python $gateway @gatewayArgs
-$exitCode = $LASTEXITCODE
-Remove-Item Env:\MOBILE_STUDIO_TOKEN -ErrorAction SilentlyContinue
-Remove-Item Env:\MOBILE_STUDIO_HOST -ErrorAction SilentlyContinue
 exit $exitCode
