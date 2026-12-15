@@ -117,7 +117,8 @@
     historyItems.slice(0, historyLimit).forEach(item => {
       const row = document.createElement("div");
       row.className = "history-item";
-      addRow(row, item.output_name || item.id, dateText(item.finished_at || item.created_at), item.status);
+      addRow(row, item.output_name || item.id,
+        [dateText(item.finished_at || item.created_at), item.error].filter(Boolean).join(" · "), item.status);
       if (item.has_video && item.status === "done" && item.id) {
         const video = document.createElement("video");
         video.className = "history-video";
