@@ -128,3 +128,12 @@ textarea:focus, select:focus {
   gap: 4px 12px;
 }
 .job-grid > div { min-width: 0; }
+
+
+.cancel-button {
+  min-height: 32px;
+  padding: 0 10px;
+  flex: none;
+  font-size: 11px;
+  white-space: nowrap;
+}
