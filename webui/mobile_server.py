@@ -344,7 +344,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeError, ValueError):
             return self.send_json({"ok": False, "error": "请求 JSON 格式无效"}, 400)
-        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "video_options", "audio_reference_ids", "audio_mode", "audio_window", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "dials", "refmods", "sampler", "cfg", "prompt_neg", "window_frames", "reference_image_size", "person_prompt_only_ids", "autofix", "blur"}:
+        if not isinstance(body, dict) or set(body) - {"prompt", "model_id", "seconds", "size", "steps", "seed", "mode", "first_frame_id", "last_frame_id", "lora_id", "lora_strength", "loras", "reference_video_id", "clip_start", "clip_end", "person_image_id", "person_image_ids", "additional_video_ids", "video_options", "audio_reference_ids", "audio_mode", "audio_window", "expand_prompt", "inpaint", "controlnet", "latent", "ups", "dials", "refmods", "sampler", "cfg", "prompt_neg", "window_frames", "reference_image_size", "person_prompt_only_ids", "looks", "autofix", "blur"}:
             return self.send_json({"ok": False, "error": "请求包含不支持的字段"}, 400)
 
         prompt = body.get("prompt")
@@ -509,6 +509,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                 request_data["window_blend"] = "pin"
         payload_trim = None
         payload_cut = round(float(seconds), 3)
+        mobile_looks = []
         if mode == "ref":
             video_id = body.get("reference_video_id")
             clip_start = body.get("clip_start")
@@ -613,6 +614,33 @@ class MobileHandler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 return self.send_json({"ok": False, "error": str(exc)}, 400)
 
+            raw_looks = body.get("looks", [])
+            if not isinstance(raw_looks, list) or len(raw_looks) > 12:
+                return self.send_json({"ok": False, "error": "参考图外观 / 环境描述列表无效"}, 400)
+            if raw_looks and len(raw_looks) != len(person_ids):
+                return self.send_json({"ok": False, "error": "每张参考图都必须对应一个描述项"}, 400)
+            look_fields = {"who", "hair", "hairColor", "top", "bottom", "acc", "other",
+                           "place", "time", "weather", "light", "mood", "envOther", "scene"}
+            for index, item in enumerate(raw_looks):
+                if item is None:
+                    mobile_looks.append(None)
+                    continue
+                if not isinstance(item, dict) or set(item) - look_fields:
+                    return self.send_json({"ok": False, "error": "参考图描述包含不支持的字段"}, 400)
+                clean = {}
+                for key, value in item.items():
+                    if key == "scene":
+                        if not isinstance(value, bool):
+                            return self.send_json({"ok": False, "error": "场景图标记必须为布尔值"}, 400)
+                        if index == 0 and value:
+                            return self.send_json({"ok": False, "error": "第一张参考图固定作为人物图，不能标记为场景图"}, 400)
+                        clean[key] = value
+                    else:
+                        if not isinstance(value, str) or len(value) > 80:
+                            return self.send_json({"ok": False, "error": "参考图描述每项不能超过 80 个字符"}, 400)
+                        clean[key] = re.sub(r"[<>\\r\\n（）()]+", " ", value).strip()
+                mobile_looks.append(clean or None)
+
             image_size = body.get("reference_image_size", "")
             if image_size not in ("", "max"):
                 return self.send_json({"ok": False, "error": "参考图片尺寸选项无效"}, 400)
@@ -672,7 +700,7 @@ class MobileHandler(BaseHTTPRequestHandler):
 
         if mode == "ref" and (body.get("first_frame_id") or body.get("last_frame_id")):
             return self.send_json({"ok": False, "error": "参考视频模式不能携带首尾帧素材"}, 400)
-        if mode != "ref" and (body.get("reference_video_id") or body.get("clip_start") is not None or body.get("clip_end") is not None or body.get("person_image_id") or body.get("person_image_ids") or body.get("additional_video_ids") or body.get("audio_reference_ids") or body.get("audio_mode") is not None or "video_options" in body or body.get("reference_image_size") is not None or body.get("person_prompt_only_ids") is not None or audio_window_spec is not None or "expand_prompt" in body or "autofix" in body or "blur" in body):
+        if mode != "ref" and (body.get("reference_video_id") or body.get("clip_start") is not None or body.get("clip_end") is not None or body.get("person_image_id") or body.get("person_image_ids") or body.get("additional_video_ids") or body.get("audio_reference_ids") or body.get("audio_mode") is not None or "video_options" in body or body.get("reference_image_size") is not None or body.get("person_prompt_only_ids") is not None or body.get("looks") is not None or audio_window_spec is not None or "expand_prompt" in body or "autofix" in body or "blur" in body):
             return self.send_json({"ok": False, "error": "该模式不能携带参考视频参数"}, 400)
 
         mobile_refmods = []
@@ -930,6 +958,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             "request": request_data,
             "profile": {"checkpoint": model["path"], "loras": profile_loras},
             "expand": bool(mode == "ref" and expand_prompt),
+            "looks": mobile_looks if mode == "ref" else None,
             "trim": payload_trim,
             "cut": payload_cut,
             "inpaint": mobile_inpaint,
