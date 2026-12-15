@@ -102,7 +102,7 @@ class MobilePackagingTests(unittest.TestCase):
         self.assertIn('id="job-size-preview"', html)
         self.assertIn('id="job-seconds" type="range" min="1" max="60"', html)
         self.assertIn('function mobileFramesForSeconds(seconds)', app)
-        self.assertIn('function valid_mobile_size(value)', gateway)
+        self.assertIn('def valid_mobile_size(value)', gateway)
         self.assertIn('max_seconds = 15 if mode == "ref" else 60', gateway)
         self.assertNotIn("renderPromptTemplates();", app[app.index("function updateJobButton()"):app.index("async function loadJobOptions()")])
         self.assertIn('$("job-mode").addEventListener("change", () => { renderPromptTemplates(); updateJobButton(); });', app)
