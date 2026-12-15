@@ -1,0 +1,84 @@
+name: Mobile Studio test package
+
+on:
+  push:
+    branches:
+      - mobile-studio-mvp
+    paths:
+      - "webui/mobile_server.py"
+      - "webui/mobile/**"
+      - "webui/start_mobile_studio.ps1"
+      - ".github/workflows/mobile-studio-package.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate package inputs
+        shell: pwsh
+        run: |
+          $required = @(
+            "webui/mobile_server.py",
+            "webui/start_mobile_studio.ps1",
+            "webui/mobile/index.html",
+            "webui/mobile/app.js",
+            "webui/mobile/style.css",
+            "webui/mobile/manifest.webmanifest",
+            "webui/mobile/sw.js",
+            "webui/mobile/icon.svg"
+          )
+          foreach ($path in $required) {
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+              throw "Missing package input: $path"
+            }
+          }
+          if (-not (Test-Path -LiteralPath "webui/version.json" -PathType Leaf)) {
+            throw "Missing version metadata"
+          }
+      - name: Build overlay ZIP
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP "mobile-studio-overlay"
+          New-Item -ItemType Directory -Force -Path (Join-Path $stage "webui") | Out-Null
+          Copy-Item "webui/mobile_server.py" (Join-Path $stage "webui/")
+          Copy-Item "webui/start_mobile_studio.ps1" (Join-Path $stage "webui/")
+          Copy-Item "webui/mobile" (Join-Path $stage "webui/") -Recurse
+          $version = (Get-Content "webui/version.json" -Raw | ConvertFrom-Json).version
+          @"
+小肥猴 Mobile Studio 独立测试覆盖包
+对应源码版本：$version
+目标：覆盖到现有小肥猴程序根目录，保留原有文件。
+
+安装：
+1. 完全退出小肥猴桌面程序。
+2. 备份原程序目录，至少备份 webui 文件夹。
+3. 解压本 ZIP 到小肥猴程序根目录，保持 ZIP 内 webui 文件夹结构并允许覆盖同名移动端文件。
+4. 确认程序根目录已有 python\python.exe。
+5. 正常启动小肥猴桌面程序。
+6. 在 webui 文件夹空白处打开 PowerShell，运行：
+   powershell -NoProfile -ExecutionPolicy Bypass -File ".\start_mobile_studio.ps1"
+7. 按提示输入本机可被手机访问的 IPv4，在手机浏览器打开显示的 HTTP 地址，输入一次性令牌。
+
+注意：
+- 本覆盖包只包含 Mobile Studio 网关、网页和启动脚本，不包含 Tela 引擎、模型或 Python 运行时。
+- 它针对源码版本 $version；不保证兼容其他旧版本桌面程序。若你的桌面程序不是对应版本，先不要覆盖，先核对版本。
+- 本服务只提供 HTTP；如需 HTTPS，由你已有的反向代理终止 TLS。
+- 不需要配置 WireGuard，也不会修改防火墙或网络设置。
+- 首次验证先使用局域网可信网络；不要将 TCP 8788 暴露到不可信网络。
+- 若启动失败，关闭窗口并恢复备份的 webui 文件夹即可。
+"@ | Set-Content -LiteralPath (Join-Path $stage "安装说明.txt") -Encoding UTF8
+          $out = Join-Path $env:GITHUB_WORKSPACE "Mobile-Studio-$version-test.zip"
+          Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $out -CompressionLevel Optimal
+          Write-Host "Created $out"
+      - name: Upload test package
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-studio-test-package
+          path: Mobile-Studio-*-test.zip
+          if-no-files-found: error
+          retention-days: 14
