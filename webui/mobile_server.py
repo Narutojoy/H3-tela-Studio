@@ -1109,6 +1109,15 @@ class MobileHandler(BaseHTTPRequestHandler):
                 for item in (config.get("dials") or [])
                 if isinstance(item, dict) and item.get("file")
             ]
+            try:
+                refmod_data = self.upstream_json("refmods")
+            except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
+                refmod_data = {"refmods": []}
+            refmods = [
+                {"name": item.get("name"), "kb": item.get("kb")}
+                for item in (refmod_data.get("refmods") or [])
+                if isinstance(item, dict) and item.get("name")
+            ]
             tela = status.get("tela") or {}
             caps = tela.get("caps") or {}
             return self.send_json({"ok": True, "tela_state": tela.get("state"),
@@ -1120,6 +1129,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                                    "supports_pixel_upscale": bool(caps.get("ups")),
                                    "supports_dial": bool(caps.get("dial")),
                                    "supports_audio_window": bool(caps.get("audio_win")),
+                                   "supports_refmods": bool(tela.get("new")),
                                    "checkpoints": checkpoints,
                                    "loras": [{"id": item.get("file"), "name": item.get("name"),
                                               "mb": item.get("mb")}
@@ -1128,7 +1138,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                                    "images": images, "videos": videos, "audios": audios,
                                    "control_assets": control_assets, "controlnets": controlnets,
                                    "latent_upscalers": latent_upscalers, "upscalers": upscalers,
-                                   "dials": dials,
+                                   "dials": dials, "refmods": refmods,
                                    "sizes": sorted(MOBILE_SIZES)})
         if parsed.path == "/m/api/health":
             cookie = ("MOBILE_STUDIO_SESSION=" + self.server.mobile_token +
