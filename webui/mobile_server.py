@@ -449,6 +449,8 @@ class MobileHandler(BaseHTTPRequestHandler):
         tela = status.get("tela") or {}
         if tela.get("state") != "ready":
             return self.send_json({"ok": False, "error": "Tela 引擎尚未就绪，暂不能提交生成任务"}, 409)
+        if remake_preset and not tela.get("new"):
+            return self.send_json({"ok": False, "error": "Viggle Remake 需要新版 Tela 引擎（0.5 及以上）"}, 400)
         if (autofix or blur is not None) and not tela.get("new"):
             return self.send_json({"ok": False, "error": "当前 Tela 引擎版本不支持自动修脸或人脸模糊"}, 400)
 
@@ -1528,6 +1530,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             caps = tela.get("caps") or {}
             return self.send_json({"ok": True, "tela_state": tela.get("state"),
                                    "supports_additional_videos": bool(tela.get("new")),
+                                   "supports_remake": bool(tela.get("new")),
                                    "supports_multi_audio": bool(tela.get("multi_audio")),
                                    "supports_inpaint": bool(tela.get("new")),
                                    "supports_controlnet": bool(caps.get("cn")),
