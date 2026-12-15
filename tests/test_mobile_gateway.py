@@ -100,9 +100,39 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("分辨率", result["error"])
 
-    def test_mobile_i2v_requires_asset_ids_and_never_accepts_paths(self):
-        self.assertIn("first_frame_id", mobile_server.MobileHandler.submit_text_video.__code__.co_consts)
-        self.assertNotIn("first_frame", {"prompt", "model_id", "seconds", "size", "steps", "seed"})
+    def test_mobile_i2v_asset_id_resolves_only_unique_image(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".png") as handle:
+            inputs = {"items": [
+                {"kind": "image", "path": handle.name},
+                {"kind": "video", "path": handle.name},
+            ]}
+            asset_id = Path(handle.name).name
+            self.assertEqual(mobile_server.resolve_image_asset(inputs, asset_id), handle.name)
+            self.assertIsNone(mobile_server.resolve_image_asset(inputs, "../" + asset_id))
+            self.assertIsNone(mobile_server.resolve_image_asset(inputs, "missing.png"))
+            inputs["items"].append({"kind": "image", "path": handle.name})
+            self.assertIsNone(mobile_server.resolve_image_asset(inputs, asset_id))
+
+    def test_mobile_i2v_requires_a_first_frame(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".safetensors") as model:
+            body = json.dumps({"mode": "fl", "prompt": "test", "model_id": "H3/model.safetensors",
+                               "seconds": 5, "size": "640x1152"}).encode()
+            payloads = {
+                "config": {"checkpoints": [{"rel": "H3/model.safetensors", "bad": False,
+                                            "path": model.name, "name": "model.safetensors"}]},
+                "status": {"tela": {"state": "ready"}},
+            }
+            handler = types.SimpleNamespace(
+                headers={"Content-Length": str(len(body)), "Content-Type": "application/json"},
+                rfile=io.BytesIO(body),
+                upstream_json=lambda key: payloads[key],
+                send_json=lambda value, status=200, extra_headers=(): (status, value),
+            )
+            status, result = mobile_server.MobileHandler.submit_text_video(handler)
+            self.assertEqual(status, 400)
+            self.assertIn("首帧", result["error"])
 
     def test_upload_signature_checks_extension_and_content(self):
         self.assertTrue(mobile_server.valid_upload_signature(".png", b"\x89PNG\r\n\x1a\nrest"))
