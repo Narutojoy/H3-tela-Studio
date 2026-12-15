@@ -786,6 +786,10 @@ class MobileGatewayTests(unittest.TestCase):
                 "person_image_ids": ["person-a.png", "person-b.png"],
                 "reference_image_size": "max",
                 "person_prompt_only_ids": ["person-b.png"],
+                "looks": [
+                    {"other": "银白色长发，红白制服", "envOther": "", "scene": False},
+                    {"other": "", "envOther": "黄昏的林间小屋", "scene": True},
+                ],
                 "additional_video_ids": ["extra-a.mp4", "extra-b.mp4"],
                 "audio_reference_ids": ["voice-a.wav", "voice-b.wav"],
                 "audio_mode": "forced",
@@ -852,6 +856,10 @@ class MobileGatewayTests(unittest.TestCase):
             # Desktop switches away from copying original video audio when multiple
             # independent audio references are present.
             self.assertEqual(request["audio"], "generate")
+            self.assertEqual(captured["payload"]["looks"], [
+                {"other": "银白色长发，红白制服", "envOther": "", "scene": False},
+                {"other": "", "envOther": "黄昏的林间小屋", "scene": True},
+            ])
 
             # Reference-image modifiers must be rejected when the installed
             # Tela engine does not advertise the refsz capability.
