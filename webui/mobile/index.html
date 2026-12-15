@@ -300,9 +300,29 @@
         </section>
         <section class="form-group output-group">
           <div class="group-heading"><span class="group-kicker">04 / OUTPUT</span><h3>输出参数</h3><p>确认画幅、时长与采样步数。</p></div>
-        <div class="job-grid">
-          <div><label for="job-size">分辨率</label><select id="job-size"><option value="640x1152">640 × 1152（竖屏）</option><option value="1152x640">1152 × 640（横屏）</option><option value="640x640">640 × 640（方形）</option><option value="832x480">832 × 480（横屏）</option><option value="480x832">480 × 832（竖屏）</option></select></div>
-          <div id="job-seconds-wrap"><label for="job-seconds">时长（秒）</label><input id="job-seconds" type="number" min="1" max="15" step="1" value="6"></div>
+        <div class="job-grid output-controls">
+          <div><label for="job-ratio">画幅比例</label><select id="job-ratio">
+            <option value="auto">跟随素材比例</option>
+            <option value="9:16">9:16 · 竖屏</option><option value="3:4">3:4</option>
+            <option value="1:1">1:1 · 方形</option><option value="4:3">4:3</option>
+            <option value="16:9" selected>16:9 · 横屏</option><option value="21:9">21:9 · 超宽</option>
+            <option value="custom">自定义宽高</option>
+          </select></div>
+          <div id="job-side-wrap"><label for="job-side">分辨率（短边）</label><select id="job-side">
+            <option value="480">480</option><option value="544">544</option><option value="640">640</option>
+            <option value="736" selected>736</option><option value="864">864</option><option value="1088">1088</option>
+          </select></div>
+          <div id="job-custom-size" class="job-grid" hidden>
+            <div><label for="job-width">自定义宽度</label><input id="job-width" type="number" min="256" max="4096" step="32" value="1280"></div>
+            <div><label for="job-height">自定义高度</label><input id="job-height" type="number" min="256" max="4096" step="32" value="544"></div>
+          </div>
+          <p id="job-size-preview" class="muted-text output-size-preview">实际输出：1312 × 736</p>
+          <input id="job-size" type="hidden" value="1312x736">
+          <div id="job-seconds-wrap" class="output-duration">
+            <label for="job-seconds">生成时长 <span id="job-seconds-value" class="muted-text">6 秒 · H3 158 帧，完成后裁回 6 秒</span></label>
+            <input id="job-seconds" type="range" min="1" max="60" step="1" value="6">
+            <p class="muted-text">H3 按 24 fps 和 17k+5 帧规则生成，超过单窗口长度时请在「长视频」中启用分窗口。</p>
+          </div>
           <div><label for="job-steps">采样步数</label><input id="job-steps" type="number" min="1" max="25" step="1" value="6"></div>
           <div><label for="job-seed">随机种子</label><input id="job-seed" type="number" min="-1" max="2147483647" step="1" value="-1"></div>
         </div>
