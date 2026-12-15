@@ -136,8 +136,10 @@ if ($tlsCert) {
 
 $exitCode = 1
 try {
-    # Remove a stale rule left by an interrupted previous run, then create a
-    # temporary allow rule scoped to this local IP, interface, port and VPN source.
+    # Do not remove a rule belonging to a still-running gateway instance.
+    $existingListener = Get-NetTCPConnection -LocalPort 8788 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($existingListener) { throw "TCP 8788 已有程序监听；请先确认旧的 Mobile Studio 网关是否仍在运行。" }
+    # No listener exists, so a same-name rule can only be stale from an interrupted run.
     Get-NetFirewallRule -DisplayName $firewallRuleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
     New-NetFirewallRule -DisplayName $firewallRuleName -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8788 -LocalAddress $bindIp -RemoteAddress $remoteSpec -InterfaceAlias $localMatch.InterfaceAlias -Profile Any -ErrorAction Stop | Out-Null
     $firewallRuleCreated = $true
