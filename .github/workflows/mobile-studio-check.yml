@@ -29,6 +29,8 @@ jobs:
           node-version: "20"
       - name: Compile mobile gateway
         run: python -m py_compile webui/mobile_server.py
+      - name: Test mobile gateway filtering and authentication
+        run: python -m unittest discover -s tests -p "test_mobile*.py"
       - name: Check mobile JavaScript syntax
         run: node --check webui/mobile/app.js
 
