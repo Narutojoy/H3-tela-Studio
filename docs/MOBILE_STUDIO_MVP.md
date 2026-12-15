@@ -34,6 +34,19 @@ This branch adds an independent mobile dashboard beside the existing desktop UI.
 
 4. On the phone, connect WireGuard, open the URL printed by the launcher, and enter the one-time token shown in the PowerShell window.
 
+5. For HTTPS/PWA use, create a PEM certificate and private key outside the repository. The certificate's Subject Alternative Name (SAN) must contain the computer's WireGuard IPv4 address. For example, with OpenSSL (replace the address with the actual WireGuard IP):
+
+   ```powershell
+   openssl req -x509 -newkey rsa:3072 -sha256 -days 365 -nodes `
+     -keyout mobile.key -out mobile.crt -subj "/CN/10.0.0.2" `
+     -addext "subjectAltName=IP:10.0.0.2" `
+     -addext "basicConstraints=critical,CA:TRUE" `
+     -addext "keyUsage=critical,digitalSignature,keyCertSign,cRLSign" `
+     -addext "extendedKeyUsage=serverAuth"
+   ```
+
+   Keep `mobile.key` private and outside the repository. Run the launcher again and provide both PEM paths when prompted. Install/trust the matching certificate on the phone using Android's certificate settings; proceed only when the browser shows a valid secure connection without a certificate warning. If the phone does not trust the certificate, do not bypass the warning; remain on HTTP only inside WireGuard until a trusted certificate is available.
+
 Do not put the token in a URL, source file, screenshot, or chat. The token is held in browser `sessionStorage` for the current tab session. After successful authentication, the gateway also sets an HttpOnly, SameSite=Strict cookie for native video playback; disconnect clears that cookie. Closing the PowerShell process stops the gateway. The launcher does not change Windows Firewall rules.
 
 ## Network safety
@@ -41,7 +54,7 @@ Do not put the token in a URL, source file, screenshot, or chat. The token is he
 - Do not bind this service to `0.0.0.0` or expose it through router port forwarding.
 - Bind only to the PC's WireGuard interface address.
 - Add a Windows Firewall inbound rule limited to the WireGuard interface/profile and the chosen TCP port. Do not create a public-network allow rule.
-- The gateway uses HTTP inside the WireGuard tunnel. This first checkpoint is not yet a fully installable PWA; service-worker installation requires a trusted HTTPS origin.
+- The gateway can run as HTTP (default) or optional HTTPS when both `--tls-cert` and `--tls-key` PEM files are supplied. The Windows launcher prompts for these optional paths; TLS uses TLS 1.2 or newer and adds the Secure attribute to the browser video-session cookie. The certificate SAN must match the WireGuard IP and the phone must trust it.
 - The existing local H3-tela API has no authentication. It remains loopback-only and must never be exposed directly.
 - Authenticated POST routes are `/m/api/upload`, `/m/api/jobs`, and `/m/api/jobs/cancel`. Upload requires a bearer header (cookie-only requests are rejected), a declared content length, a 256 MB maximum, an allowlisted extension, and a matching file signature. It streams data to the loopback backend in chunks.
 - Mobile job submission accepts only strict T2V, first/last-frame I2V, or reference-video fields. The gateway resolves model IDs and optional LoRA IDs against the live model scan, and image/video asset IDs against the current input index. It rejects ambiguous/missing assets, unreadable models, invalid clip ranges, incompatible checkpoint families, unsupported multi-video/audio combinations, and non-ready Tela state. Reference-video jobs use the desktop backend's `tab=ref`, `request.refs`, `trim`, and `cut` structure; H3's required 17k+5 frame count is calculated server-side. It does not accept browser-supplied paths, arbitrary refs, arbitrary tabs, or advanced desktop form fields.
