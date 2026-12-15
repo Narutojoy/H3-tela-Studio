@@ -85,8 +85,8 @@ if ($remoteSpec -notmatch $ipv4Pattern) {
     exit 1
 }
 $remotePrefix = if ($Matches.prefix) { [int]$Matches.prefix } else { 32 }
-if ($remotePrefix -lt 8) {
-    Write-Host "为避免过宽的访问范围，防火墙来源网段不能大于 /8。" -ForegroundColor Red
+if ($remotePrefix -lt 16) {
+    Write-Host "为避免过宽的访问范围，防火墙来源网段不能宽于 /16（前缀长度至少为 16）。" -ForegroundColor Red
     exit 1
 }
 if (-not $remoteSpec.Contains("/")) { $remoteSpec = "$remoteSpec/32" }
