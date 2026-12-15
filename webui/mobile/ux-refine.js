@@ -237,8 +237,16 @@
     });
     const trashPanel = document.querySelector(".mobile-trash-panel");
     const trashRefresh = $("trash-refresh");
+    const trashEmpty = $("trash-empty");
     if (trashPanel) trashPanel.addEventListener("toggle",()=>{if(trashPanel.open)loadMobileTrash();});
     if (trashRefresh) trashRefresh.addEventListener("click",loadMobileTrash);
+    if (trashEmpty) trashEmpty.addEventListener("click",async()=>{
+      const count=Number(trashEmpty.dataset.count||0);
+      if(!count||!window.confirm("确定永久删除回收站中的全部 "+count+" 项素材？此操作无法恢复。"))return;
+      trashEmpty.disabled=true;
+      try{await window.mobileStudioApi("/m/api/trash/empty",{});await loadMobileTrash();}
+      catch(error){window.alert(error.message||"清空回收站失败");trashEmpty.disabled=false;}
+    });
   }
 
   async function loadMobileTrash() {
@@ -249,6 +257,8 @@
       const data=await window.mobileStudioApi("/m/api/trash");
       const items=Array.isArray(data.items)?data.items:[];
       count.textContent=items.length+" 项";
+      const emptyButton=$("trash-empty");
+      if(emptyButton){emptyButton.disabled=items.length===0;emptyButton.dataset.count=String(items.length);}
       root.replaceChildren();
       if(!items.length){root.append(make("p","muted-text","回收站为空"));return;}
       items.forEach(item=>{
