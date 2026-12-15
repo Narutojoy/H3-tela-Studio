@@ -8,6 +8,7 @@ on:
       - "webui/mobile_server.py"
       - "webui/mobile/**"
       - "webui/start_mobile_studio.ps1"
+      - "tests/**"
       - ".github/workflows/mobile-studio-check.yml"
   pull_request:
     paths:
