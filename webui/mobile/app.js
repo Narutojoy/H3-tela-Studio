@@ -118,6 +118,70 @@
     return selectedPersonInputs().map(input => currentLookForRow(input.closest(".person-asset-option")));
   }
 
+  // Persist the user's generation form locally on this browser/device.
+  const JOB_PREFERENCES_KEY = "h3tela-mobile-job-preferences-v1";
+  function jobPreferenceKey(control) {
+    if (control.id) return "id:" + control.id;
+    const data = control.dataset || {};
+    const row = control.closest(".person-asset-option, .video-asset-option, .dial-row");
+    const asset = row && row.querySelector('input[data-asset-group]');
+    const owner = asset ? asset.value : "";
+    for (const key of ["assetGroup","personPromptOnly","personScene","personLookField","videoSize","videoWindows","dialId","dialStrength","dialHold"]) {
+      if (data[key] != null) return key + ":" + (owner ? owner + ":" : "") + data[key];
+    }
+    return "";
+  }
+  function collectJobPreferences() {
+    const values = {};
+    document.querySelectorAll('[id^="job-"], #job-person-images input, #job-extra-videos input, #job-audio input, #job-dials input').forEach(control => {
+      if (!("value" in control) || control.type === "file" || control.type === "submit" || control.id === "job-submit") return;
+      const key = jobPreferenceKey(control);
+      if (!key) return;
+      values[key] = control.type === "checkbox" || control.type === "radio"
+        ? { checked: !!control.checked, value: control.value }
+        : { value: control.value };
+    });
+    return { version: 1, savedAt: Date.now(), values };
+  }
+  function saveJobPreferences() {
+    try { localStorage.setItem(JOB_PREFERENCES_KEY, JSON.stringify(collectJobPreferences())); } catch (_) {}
+  }
+  function restoreJobPreferences() {
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(JOB_PREFERENCES_KEY) || "null"); } catch (_) { return; }
+    if (!saved || saved.version !== 1 || !saved.values) return;
+    document.querySelectorAll('[id^="job-"], #job-person-images input, #job-extra-videos input, #job-audio input, #job-dials input').forEach(control => {
+      if (!("value" in control) || control.type === "file" || control.type === "submit" || control.id === "job-submit") return;
+      const key = jobPreferenceKey(control);
+      const item = key && saved.values[key];
+      if (!item) return;
+      if (control.type === "checkbox" || control.type === "radio") control.checked = !!item.checked;
+      else if (Array.from(control.options || []).length) {
+        if (Array.from(control.options).some(option => option.value === item.value)) control.value = item.value;
+      } else control.value = item.value == null ? "" : String(item.value);
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    document.querySelectorAll(".person-asset-option").forEach(row => {
+      const input = row.querySelector('input[data-asset-group="person"]');
+      if (input) row.classList.toggle("selected", input.checked);
+    });
+    const videoSelect = $("job-reference-video");
+    if (videoSelect) {
+      document.querySelectorAll("#job-reference-video-grid .media-card").forEach(card => {
+        const active = card.dataset.assetId === videoSelect.value;
+        card.classList.toggle("selected", active);
+        card.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+    }
+    updateReferenceSelectionCounts();
+  }
+  document.addEventListener("input", event => {
+    if (event.target && event.target.closest && event.target.closest('[id^="job-"], #job-person-images, #job-extra-videos, #job-audio, #job-dials')) saveJobPreferences();
+  });
+  document.addEventListener("change", event => {
+    if (event.target && event.target.closest && event.target.closest('[id^="job-"], #job-person-images, #job-extra-videos, #job-audio, #job-dials')) saveJobPreferences();
+  });
+
   function text(el, value) { el.textContent = value == null || value === "" ? "—" : String(value); }
   function metricLine(obj) {
     if (!obj || !Object.keys(obj).length) return "暂时没有指标";
@@ -1043,7 +1107,9 @@
       text($("job-status"), data.tela_state === "ready"
         ? (usable.length ? "引擎已就绪。可选择 T2V 或使用素材库图片做首尾帧图生视频。" : "模型库中没有可用的主模型。")
         : "Tela 当前状态：" + (data.tela_state || "未知") + "。请先在电脑端启动并等待引擎就绪。");
+      restoreJobPreferences();
       updateJobButton();
+      saveJobPreferences();
     } catch (error) {
       jobEngineReady = false;
       button.disabled = true;
