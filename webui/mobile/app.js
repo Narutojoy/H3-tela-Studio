@@ -102,6 +102,18 @@
   function selectedPersonInputs() {
     return Array.from($("job-person-images").querySelectorAll('input[data-asset-group="person"]:checked'));
   }
+  function updateReferenceSelectionCounts() {
+    const people = selectedPersonInputs().length;
+    const personCount = $("job-person-image-count");
+    if (personCount) personCount.textContent = "已选 " + people + " 项";
+    const videoCount = $("job-reference-video-count");
+    if (videoCount) {
+      const selected = $("job-reference-video").value;
+      videoCount.textContent = selected ? "已选 1 项" : "未选择";
+      videoCount.classList.toggle("has-selection", !!selected);
+    }
+    if (personCount) personCount.classList.toggle("has-selection", people > 0);
+  }
   function selectedLooks() {
     return selectedPersonInputs().map(input => currentLookForRow(input.closest(".person-asset-option")));
   }
@@ -925,6 +937,7 @@
         });
       }
       paintVideoCards();
+      updateReferenceSelectionCounts();
       function fillFrameCards(container, selectElement, optional) {
         container.replaceChildren();
         if (optional) {
@@ -1521,6 +1534,7 @@
   $("job-model").addEventListener("change", updateJobButton);
   $("job-first-frame").addEventListener("change", updateJobButton);
   $("job-reference-video").addEventListener("change", () => {
+    updateReferenceSelectionCounts();
     $("job-reference-video-grid").querySelectorAll(".media-card").forEach(card => {
       const active = card.dataset.assetId === $("job-reference-video").value;
       card.classList.toggle("selected", active);
@@ -1545,6 +1559,10 @@
       input.checked = false;
       text($("job-status"), "该类参考素材最多选择 " + limit + " 个。");
     }
+    if (group === "person") updateReferenceSelectionCounts();
+  });
+  document.addEventListener("change", event => {
+    if (event.target instanceof HTMLInputElement && event.target.dataset.assetGroup === "person") updateReferenceSelectionCounts();
   });
   $("job-lora").addEventListener("change", () => {
     $("job-lora-strength").disabled = $("job-lora").selectedOptions.length === 0;
