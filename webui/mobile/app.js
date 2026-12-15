@@ -455,6 +455,35 @@
     }
     return 1450;
   }
+  function updateVideoTrimDisplay() {
+    const panel = $("job-video-trim");
+    const selected = $("job-reference-video").selectedOptions[0];
+    const duration = Number(selected && selected.dataset.duration);
+    const visible = $("job-mode").value === "ref" && !!$("job-reference-video").value && Number.isFinite(duration) && duration > 0;
+    panel.hidden = !visible;
+    if (!visible) return;
+    const start = Math.max(0, Math.min(duration, Number($("job-clip-start").value) || 0));
+    const end = Math.max(start, Math.min(duration, Number($("job-clip-end").value) || 0));
+    const length = Math.max(0, end - start);
+    const frames = mobileFramesForSeconds(Math.max(1, length));
+    const track = $("job-video-trim-track");
+    track.dataset.duration = String(duration);
+    $("job-video-total").textContent = "视频总长 " + duration.toFixed(1) + " 秒";
+    $("job-video-trim-selection").style.left = (start / duration * 100) + "%";
+    $("job-video-trim-selection").style.width = (length / duration * 100) + "%";
+    $("job-video-trim-start-handle").style.left = (start / duration * 100) + "%";
+    $("job-video-trim-end-handle").style.left = (end / duration * 100) + "%";
+    $("job-video-trim-readout").textContent = "已选 " + length.toFixed(1) + " 秒 · H3 " + frames + " 帧";
+    $("job-clip-start").max = String(duration);
+    $("job-clip-end").max = String(duration);
+    const note = length > 60
+      ? "所选片段超过 H3 单次 60 秒上限，请拖动时间轴缩短到 60 秒以内。"
+      : "拖动时间轴两端可精确选择片段，也可以直接修改开始和结束时间。";
+    $("job-video-trim-note").textContent = note;
+    $("job-video-trim-note").classList.toggle("error", length > 60);
+    $("job-video-trim-all").disabled = duration > 60;
+    $("job-video-trim-all").textContent = duration > 60 ? "选整段（超过60秒）" : "选整段";
+  }
   function updateOutputControls() {
     const mode = $("job-mode").value;
     if (!$("job-ratio").dataset.userSelected) $("job-ratio").value = mode === "t2v" ? "16:9" : "auto";
@@ -468,6 +497,7 @@
     const size = currentMobileOutputSize();
     $("job-size").value = size;
     text($("job-size-preview"), "实际输出：" + size.replace("x", " × "));
+    updateVideoTrimDisplay();
   }
   function updateJobButton() {
     const buildName = $("job-refmod-new-name").value.trim();
@@ -538,7 +568,7 @@
       ? (remakeMode ? /ref2va|remake/i.test(modelName) : /ref2va/i.test(modelName))
       : /fl2va/i.test(modelName);
     const clipValid = Number.isFinite(start) && Number.isFinite(end) &&
-      start >= 0 && end - start >= 1 && end - start <= 15 &&
+      start >= 0 && end - start >= 1 && end - start <= 60 &&
       (videoDuration === null || end <= videoDuration);
     const maskValid = mode !== "ref" || inpaintMode !== "mask" || !!$("job-mask-asset").value;
     const denoise = Number($("job-inpaint-denoise").value);
@@ -1752,12 +1782,57 @@
     const duration = Number(($("job-reference-video").selectedOptions[0] || {}).dataset.duration);
     if (Number.isFinite(duration) && duration > 0) {
       $("job-clip-start").value = "0";
-      $("job-clip-end").value = String(Math.min(6, duration, 15));
+      $("job-clip-end").value = String(Math.min(6, duration, 60));
     }
     updateJobButton();
   });
   $("job-clip-start").addEventListener("input", updateJobButton);
   $("job-clip-end").addEventListener("input", updateJobButton);
+  $("job-video-trim-all").addEventListener("click", () => {
+    const duration = Number(($("job-reference-video").selectedOptions[0] || {}).dataset.duration);
+    if (!(duration > 0)) return;
+    $("job-clip-start").value = "0";
+    $("job-clip-end").value = String(duration);
+    updateJobButton();
+  });
+  const videoTrimTrack = $("job-video-trim-track");
+  videoTrimTrack.addEventListener("pointerdown", event => {
+    const duration = Number(videoTrimTrack.dataset.duration);
+    if (!(duration > 0)) return;
+    const handle = event.target.closest("[data-trim-handle]");
+    const start = Number($("job-clip-start").value), end = Number($("job-clip-end").value);
+    const rect = videoTrimTrack.getBoundingClientRect();
+    const timeAt = clientX => Math.max(0, Math.min(duration, (clientX - rect.left) / rect.width * duration));
+    let mode = handle ? handle.dataset.trimHandle : "end";
+    if (!handle) {
+      const time = timeAt(event.clientX);
+      mode = Math.abs(time - start) <= Math.abs(time - end) ? "start" : "end";
+    }
+    const initialTime = timeAt(event.clientX);
+    const initialStart = start, initialEnd = end;
+    videoTrimTrack.setPointerCapture(event.pointerId);
+    const move = moveEvent => {
+      const time = timeAt(moveEvent.clientX);
+      if (mode === "start") $("job-clip-start").value = String(Math.min(time, Number($("job-clip-end").value) - 1));
+      else if (mode === "end") $("job-clip-end").value = String(Math.max(time, Number($("job-clip-start").value) + 1));
+      else {
+        const delta = time - initialTime, length = initialEnd - initialStart;
+        const nextStart = Math.max(0, Math.min(duration - length, initialStart + delta));
+        $("job-clip-start").value = String(nextStart);
+        $("job-clip-end").value = String(nextStart + length);
+      }
+      updateJobButton();
+    };
+    const finish = () => {
+      videoTrimTrack.removeEventListener("pointermove", move);
+      videoTrimTrack.removeEventListener("pointerup", finish);
+      videoTrimTrack.removeEventListener("pointercancel", finish);
+    };
+    videoTrimTrack.addEventListener("pointermove", move);
+    videoTrimTrack.addEventListener("pointerup", finish);
+    videoTrimTrack.addEventListener("pointercancel", finish);
+    event.preventDefault();
+  });
   document.addEventListener("change", event => {
     const input = event.target;
     if (!(input instanceof HTMLInputElement) || input.type !== "checkbox" || !input.dataset.assetGroup || !input.checked) return;
