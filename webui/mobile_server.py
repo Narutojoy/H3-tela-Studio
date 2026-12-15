@@ -634,33 +634,6 @@ class MobileHandler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 return self.send_json({"ok": False, "error": str(exc)}, 400)
 
-            raw_looks = body.get("looks", [])
-            if not isinstance(raw_looks, list) or len(raw_looks) > 12:
-                return self.send_json({"ok": False, "error": "参考图外观 / 环境描述列表无效"}, 400)
-            if raw_looks and len(raw_looks) != len(person_ids):
-                return self.send_json({"ok": False, "error": "每张参考图都必须对应一个描述项"}, 400)
-            look_fields = {"who", "hair", "hairColor", "top", "bottom", "acc", "other",
-                           "place", "time", "weather", "light", "mood", "envOther", "scene"}
-            for index, item in enumerate(raw_looks):
-                if item is None:
-                    mobile_looks.append(None)
-                    continue
-                if not isinstance(item, dict) or set(item) - look_fields:
-                    return self.send_json({"ok": False, "error": "参考图描述包含不支持的字段"}, 400)
-                clean = {}
-                for key, value in item.items():
-                    if key == "scene":
-                        if not isinstance(value, bool):
-                            return self.send_json({"ok": False, "error": "场景图标记必须为布尔值"}, 400)
-                        if index == 0 and value:
-                            return self.send_json({"ok": False, "error": "第一张参考图固定作为人物图，不能标记为场景图"}, 400)
-                        clean[key] = value
-                    else:
-                        if not isinstance(value, str) or len(value) > 80:
-                            return self.send_json({"ok": False, "error": "参考图描述每项不能超过 80 个字符"}, 400)
-                        clean[key] = re.sub(r"[<>\\r\\n（）()]+", " ", value).strip()
-                mobile_looks.append(clean or None)
-
             image_size = body.get("reference_image_size", "")
             if image_size not in ("", "max"):
                 return self.send_json({"ok": False, "error": "参考图片尺寸选项无效"}, 400)
@@ -978,7 +951,6 @@ class MobileHandler(BaseHTTPRequestHandler):
             "request": request_data,
             "profile": {"checkpoint": model["path"], "loras": profile_loras},
             "expand": bool(mode == "ref" and expand_prompt),
-            "looks": mobile_looks if mode == "ref" else None,
             "trim": payload_trim,
             "cut": payload_cut,
             "inpaint": mobile_inpaint,
