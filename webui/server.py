@@ -50,7 +50,8 @@ OWN_TELA = TELA_HOME / "bin" / "tela.exe"
 
 DEFAULT_SETTINGS = {
     "tela_exe": "",       # 留空 = 项目自带的 bin/tela.exe
-    "models_dir": "",     # 旧版单目录设置，保留兼容\n    "model_dirs": [],     # 多模型根目录，按优先级排列
+    "models_dir": "",     # 旧版单目录设置，保留兼容
+    "model_dirs": [],     # 多模型根目录，按优先级排列
     "tela_port": 8765,
     "webui_port": 8770,
     "vram_budget": "auto",
@@ -1817,8 +1818,8 @@ class TelaServe:
             self.opts = tela_opts()
             roots = model_roots()
             env = dict(os.environ, NO_COLOR="1")
-            env["TELA_MODELS"] = ascii_path(roots[0])
-            env["TELA_MODEL_PATHS"] = "\\n".join(ascii_path(x) for x in roots[1:])
+            env["TELA_MODELS"] = ascii_path(mdir if mdir != models_dir() else roots[0])
+            env["TELA_MODEL_PATHS"] = "\n".join(ascii_path(x) for x in roots[1:])
             cmd = [ascii_path(tela_exe()), "serve",
                    "--checkpoint", ascii_path(checkpoint), "--lora", "none"]
             enc = self.opts[1]
