@@ -116,6 +116,25 @@ def copy_mobile_assets(webui_src: Path, webui_dest: Path):
     copy_tree(mobile, webui_dest / "mobile")
 
 
+def copy_ffmpeg_assets(ffmpeg_bin: Path, destination: Path):
+    """复制 FFmpeg 可执行文件及 shared build 所需的同目录 DLL。"""
+    destination.mkdir(parents=True, exist_ok=True)
+    for name in ("ffmpeg.exe", "ffprobe.exe"):
+        source = ffmpeg_bin / name
+        if not source.is_file():
+            raise FileNotFoundError(f"FFmpeg 目录缺少 {name}：{source}")
+        shutil.copy2(source, destination / name)
+    for dll in ffmpeg_bin.glob("*.dll"):
+        if dll.is_file():
+            shutil.copy2(dll, destination / dll.name)
+    for name, output in (("LICENSE", "LICENSE.txt"), ("README.txt", "README.txt")):
+        source = ffmpeg_bin.parent / name
+        if source.is_file():
+            shutil.copy2(source, destination / output)
+        else:
+            print(f"提示：{source} 不在，FFmpeg 的许可或来源说明没带上")
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("output", type=Path)
@@ -150,14 +169,7 @@ def main():
     if o.no_ffmpeg:
         o.ffmpeg = None
     if o.ffmpeg:
-        (dest / "ffmpeg").mkdir(exist_ok=True)
-        for n in ("ffmpeg.exe", "ffprobe.exe"):
-            shutil.copy2(o.ffmpeg / n, dest / "ffmpeg" / n)
-        for n, out in (("LICENSE", "LICENSE.txt"), ("README.txt", "README.txt")):      # GPL：许可和来源说明跟着走
-            if (o.ffmpeg.parent / n).is_file():
-                shutil.copy2(o.ffmpeg.parent / n, dest / "ffmpeg" / out)
-            else:
-                print(f"提示：{o.ffmpeg.parent / n} 不在，ffmpeg 的许可文件没带上")
+        copy_ffmpeg_assets(o.ffmpeg, dest / "ffmpeg")
     if (dest / "bin").is_dir():
         shutil.copy2(ROOT / "third_party" / "tela-LICENSE.txt", dest / "bin" / "LICENSE-tela.txt")
         if (ROOT / "third_party" / "tela-THIRD_PARTY_NOTICES.txt").is_file():      # 0.5 以后的引擎带的第三方库声明
