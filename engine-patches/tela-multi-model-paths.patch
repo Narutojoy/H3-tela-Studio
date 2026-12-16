@@ -1,24 +1,17 @@
 diff --git a/native/src/core/parse.h b/native/src/core/parse.h
-index 92c89ca7..00000000 100644
 --- a/native/src/core/parse.h
 +++ b/native/src/core/parse.h
-@@ -1,4 +1,4 @@
--#pragma once
-+#pragma once
- 
- #include "core/fetch.h"
- #include "core/log.h"
-@@ -155,6 +155,22 @@ inline std::vector<ModelRoot> model_search_roots(const std::filesystem::path& e
+@@ -374,5 +374,21 @@ inline std::vector<ModelRoot> model_search_roots(const std::filesystem::path& explicit_dir = {}) {
    namespace fs = std::filesystem;
    if (!explicit_dir.empty()) return {{explicit_dir, "explicit"}};
    std::vector<ModelRoot> candidates = {{writable_models_dir(), "tela"}};
 +
 +  // Additional read-only model roots supplied by the embedding application.
-+  // Use one path per line: unlike PATH-style separators, newlines are safe for
-+  // Windows drive letters (for example, C:\\AI\\models).
++  // Use one path per line: PATH-style separators are ambiguous on Windows
++  // because drive letters contain colons.
 +  const std::string extra_raw = os::env_var("TELA_MODEL_PATHS");
 +  for (std::size_t start = 0; start < extra_raw.size();) {
-+    const std::size_t end = extra_raw.find('\\n', start);
++    const std::size_t end = extra_raw.find('\n', start);
 +    const std::string_view line = trim_env_value(
 +        std::string_view(extra_raw).substr(start, end == std::string::npos ? end : end - start));
 +    if (!line.empty()) {
@@ -31,5 +24,3 @@ index 92c89ca7..00000000 100644
 +  }
 +
    const std::string comfy_raw = os::env_var("COMFYUI_MODELS");
-   const std::string_view comfy_sv = trim_env_value(comfy_raw);
-   const std::string comfy_low = ascii_lower(comfy_sv);
