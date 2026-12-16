@@ -95,9 +95,15 @@ jobs:
           cmake --build tela-src/build --parallel --target tela tela_w4a4 tela-cli tela-validate tela-bench "${cpu_targets[@]}"
 
       - name: Run CPU tests
-        shell: bash
+        shell: pwsh
         run: |
-          set -euo pipefail
+          $ErrorActionPreference = "Stop"
+          # Tela's shared DLLs are emitted in the build root, while CTest
+          # launches test executables from subdirectories. Add runtime DLL
+          # locations to this step's process PATH (not the machine PATH).
+          $buildRoot = (Resolve-Path "tela-src\\build").Path
+          $buildBin = Join-Path $buildRoot "bin"
+          $env:PATH = "$buildRoot;$buildBin;$env:CUDA_PATH\\bin;$env:PATH"
           ctest --test-dir tela-src/build -L cpu --output-on-failure
 
       - name: Package patched engine
