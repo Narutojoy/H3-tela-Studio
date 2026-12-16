@@ -15,6 +15,7 @@ on:
       - "tools/make_release.py"
       - "tools/build_update.py"
       - "tests/**"
+      - "README.md"
       - ".github/workflows/mobile-studio-check.yml"
   pull_request:
     paths:
