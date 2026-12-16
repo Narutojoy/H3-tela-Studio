@@ -169,25 +169,100 @@ jobs:
           path: dist/tela-windows-x86_64-cu134-minimal-multipath.zip
           if-no-files-found: error
 
-      - name: Package minimal Studio overlay
+      - name: Stage patched engine into Studio source tree
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $overlay = Join-Path $PWD "minimal-multipath-overlay"
-          New-Item -ItemType Directory -Force -Path $overlay, "$overlay\webui\static", dist | Out-Null
           foreach ($dir in @("bin", "lib", "assets", "presets", "include")) {
-            $source = Join-Path "tela-src\stage" $dir
-            if (Test-Path $source) { Copy-Item $source $overlay -Recurse -Force }
+            $source = Join-Path "tela-src\\stage" $dir
+            if (-not (Test-Path -LiteralPath $source)) { throw "Engine install output missing: $source" }
+            Copy-Item -LiteralPath $source -Destination $PWD -Recurse -Force
           }
-          Copy-Item "tela-src\stage\LICENSE", "tela-src\stage\THIRD_PARTY_NOTICES.txt" $overlay -Force
-          Copy-Item "webui\server.py" "$overlay\webui\server.py" -Force
-          Copy-Item "webui\static\app.js" "$overlay\webui\static\app.js" -Force
-          Compress-Archive -Path "$overlay\*" -DestinationPath "dist\H3-tela-Studio-2.0-minimal-multipath-overlay.zip" -Force
-          Get-FileHash "dist\H3-tela-Studio-2.0-minimal-multipath-overlay.zip" -Algorithm SHA256
+          Copy-Item "tela-src\\stage\\LICENSE" "third_party\\tela-LICENSE.txt" -Force
+          Copy-Item "tela-src\\stage\\THIRD_PARTY_NOTICES.txt" "third_party\\tela-THIRD_PARTY_NOTICES.txt" -Force
+          foreach ($required in @("bin\\tela.exe", "bin\\tela.dll", "bin\\tela_w4a4.dll")) {
+            if (-not (Test-Path -LiteralPath $required)) { throw "Required engine file missing: $required" }
+          }
 
-      - name: Upload minimal Studio overlay
+      - name: Prepare portable Python runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pythonDir = Join-Path $PWD "python"
+          New-Item -ItemType Directory -Force -Path $pythonDir | Out-Null
+          $pythonZip = Join-Path $env:RUNNER_TEMP "python-3.11.9-embed-amd64.zip"
+          Invoke-WebRequest "https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip" -OutFile $pythonZip
+          Expand-Archive -LiteralPath $pythonZip -DestinationPath $pythonDir -Force
+          $pth = Join-Path $pythonDir "python311._pth"
+          if (-not (Test-Path -LiteralPath $pth)) { throw "Embedded Python path configuration missing." }
+          $pthText = Get-Content -LiteralPath $pth -Raw
+          if ($pthText -notmatch '(?m)^Lib\\site-packages\\?$') { Add-Content -LiteralPath $pth -Value "Lib\\site-packages" -Encoding ascii }
+          if ($pthText -notmatch '(?m)^import site$') { Add-Content -LiteralPath $pth -Value "import site" -Encoding ascii }
+          $site = Join-Path $pythonDir "Lib\\site-packages"
+          New-Item -ItemType Directory -Force -Path $site | Out-Null
+          $getPip = Join-Path $env:RUNNER_TEMP "get-pip.py"
+          Invoke-WebRequest "https://bootstrap.pypa.io/get-pip.py" -OutFile $getPip
+          & (Join-Path $pythonDir "python.exe") $getPip --no-warn-script-location
+          if ($LASTEXITCODE -ne 0) { throw "Portable Python pip bootstrap failed." }
+          & (Join-Path $pythonDir "python.exe") -m pip install --disable-pip-version-check --no-warn-script-location --target $site "numpy==1.26.4" "onnxruntime==1.20.1"
+          if ($LASTEXITCODE -ne 0) { throw "Portable Python dependencies installation failed." }
+          & (Join-Path $pythonDir "python.exe") -c "import sys,numpy,onnxruntime; print(sys.version); print('numpy',numpy.__version__); print('onnxruntime',onnxruntime.__version__)"
+          if ($LASTEXITCODE -ne 0) { throw "Portable Python dependency import test failed." }
+
+      - name: Build complete Studio release package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ffmpeg = (Get-Command ffmpeg.exe -ErrorAction Stop).Source
+          $ffmpegDir = Split-Path -Parent $ffmpeg
+          $releaseRoot = Join-Path $PWD "dist\\full-release"
+          python tools/make_release.py $releaseRoot --zip --ffmpeg $ffmpegDir
+          if ($LASTEXITCODE -ne 0) { throw "Official make_release.py failed." }
+          $releaseDir = Get-ChildItem -LiteralPath $releaseRoot -Directory | Select-Object -First 1
+          if (-not $releaseDir) { throw "Release version directory missing." }
+          $app = Join-Path $releaseDir.FullName "小肥猴H3-tela Studio"
+          $required = @(
+            "小肥猴H3-tela Studio.exe",
+            "desktop\\lib\\Microsoft.Web.WebView2.Core.dll",
+            "desktop\\lib\\Microsoft.Web.WebView2.WinForms.dll",
+            "desktop\\lib\\WebView2Loader.dll",
+            "python\\python.exe",
+            "python\\python311.dll",
+            "python\\Lib\\site-packages\\numpy\\__init__.py",
+            "python\\Lib\\site-packages\\onnxruntime\\__init__.py",
+            "webui\\server.py",
+            "webui\\mcp_server.py",
+            "webui\\face_blur.py",
+            "webui\\updater.py",
+            "webui\\static\\index.html",
+            "bin\\tela.exe",
+            "bin\\tela.dll",
+            "bin\\tela_w4a4.dll",
+            "ffmpeg\\ffmpeg.exe",
+            "ffmpeg\\ffprobe.exe",
+            "models\\把模型包解压到这里.txt"
+          )
+          foreach ($rel in $required) {
+            $p = Join-Path $app $rel
+            if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { throw "Full Studio package missing required file: $rel" }
+          }
+          # This is an isolated test build: do not let it query the production update channel.
+          Set-Content -LiteralPath (Join-Path $app "webui\\update-sources.json") -Value '{"sources":[]}' -Encoding utf8
+          $python = Join-Path $app "python\\python.exe"
+          & $python -c "import numpy,onnxruntime; print('portable Python OK')"
+          if ($LASTEXITCODE -ne 0) { throw "Packaged Python runtime failed its import test." }
+          $zip = Get-ChildItem -LiteralPath $releaseDir.FullName -Filter "*-full.zip" | Select-Object -First 1
+          if (-not $zip) { throw "Full release ZIP was not generated." }
+          $hash = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "FULL_RELEASE_ZIP=$($zip.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "FULL_RELEASE_SHA256=$hash" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Full Studio package: $($zip.FullName)"
+          Write-Host "SHA256: $hash"
+          Write-Host "Required full-package file audit passed."
+
+      - name: Upload complete Studio test package
         uses: actions/upload-artifact@v4
         with:
-          name: H3-tela-Studio-2.0-minimal-multipath-overlay
-          path: dist/H3-tela-Studio-2.0-minimal-multipath-overlay.zip
+          name: H3-tela-Studio-2.0-full-multipath-test
+          path: ${{ env.FULL_RELEASE_ZIP }}
           if-no-files-found: error
