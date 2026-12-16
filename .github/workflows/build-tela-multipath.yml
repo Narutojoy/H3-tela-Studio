@@ -98,13 +98,29 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          # Tela's shared DLLs are emitted in the build root, while CTest
-          # launches test executables from subdirectories. Add runtime DLL
-          # locations to this step's process PATH (not the machine PATH).
-          $buildRoot = (Resolve-Path "tela-src\\build").Path
-          $buildBin = Join-Path $buildRoot "bin"
-          $env:PATH = "$buildRoot;$buildBin;$env:CUDA_PATH\\bin;$env:PATH"
+          # Test executables live in nested build directories and may depend
+          # on DLLs emitted into several different build subdirectories.
+          # Discover every DLL directory and add it only to this process PATH.
+          $buildRoot = (Resolve-Path "tela-src\build").Path
+          $dllDirs = @(
+            Get-ChildItem -LiteralPath $buildRoot -Filter "*.dll" -File -Recurse |
+              Select-Object -ExpandProperty DirectoryName -Unique
+          )
+          $cudaBin = Join-Path $env:CUDA_PATH "bin"
+          $pathEntries = @($dllDirs) + @($cudaBin) + @($env:PATH -split ";")
+          $env:PATH = (($pathEntries |
+            Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } |
+            Select-Object -Unique) -join ";")
+          Write-Host "Discovered $($dllDirs.Count) build directories containing DLLs."
+          $dllDirs | ForEach-Object { Write-Host "DLL directory: $_" }
+          Write-Host "CUDA runtime directory: $cudaBin"
           ctest --test-dir tela-src/build -L cpu --output-on-failure
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::group::Verbose rerun of failed tests"
+            ctest --test-dir tela-src/build -L cpu --rerun-failed -VV
+            Write-Host "::endgroup::"
+            exit 1
+          }
 
       - name: Package patched engine
         shell: pwsh
