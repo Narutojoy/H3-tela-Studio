@@ -8,6 +8,7 @@ on:
       - "tools/make_release.py"
       - "webui/model_paths.py"
       - "tests/test_mobile_packaging.py"
+      - "webui/static/app.js"
       - ".github/workflows/build-complete-multipath.yml"
   workflow_dispatch:
 
