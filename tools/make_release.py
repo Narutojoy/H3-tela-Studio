@@ -12,6 +12,7 @@
 每个发过的版本的发布目录都要留着，下次做更新包要拿它当基线。
 """
 import argparse
+import hashlib
 import json
 import shutil
 import sys
@@ -103,6 +104,21 @@ def require_bundled_python(root: Path):
     return executable
 
 
+FACE_MODEL_RELATIVE = Path("assets") / "face" / "face_detection_yunet_2023mar.onnx"
+FACE_MODEL_SHA256 = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+
+
+def require_face_model(root: Path):
+    """Fail release packaging if the YuNet model is missing or is an LFS pointer/corrupt file."""
+    model = root / FACE_MODEL_RELATIVE
+    if not model.is_file():
+        raise FileNotFoundError(f"缺少脸部模糊所需的 YuNet 模型：{model}")
+    digest = hashlib.sha256(model.read_bytes()).hexdigest()
+    if digest != FACE_MODEL_SHA256:
+        raise ValueError(f"YuNet 人脸检测模型校验失败：{model}（SHA256={digest}）")
+    return model
+
+
 def copy_mobile_assets(webui_src: Path, webui_dest: Path):
     """把移动网关和独立页面带入完整 Windows 发布目录。"""
     webui_dest.mkdir(parents=True, exist_ok=True)
@@ -145,6 +161,7 @@ def main():
     a.add_argument("--no-engine", action="store_true")
     o = a.parse_args()
     require_bundled_python(ROOT)
+    require_face_model(ROOT)
     version = json.loads((ROOT / "webui" / "version.json").read_text(encoding="utf-8-sig"))["version"]
     sv = short(version)
     dest = o.output.resolve() / sv / NAME
