@@ -1,5 +1,5 @@
 """Pure path-selection helpers for multi-root model compatibility links."""
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 
 
 def compatibility_link_path(source, roots, subdirectory, filename, supports_multiple_roots):
@@ -20,4 +20,4 @@ def compatibility_link_path(source, roots, subdirectory, filename, supports_mult
                       if source_path == root or root in source_path.parents), None)
         if owner is not None:
             destination = owner / subdirectory / filename
-    return destination
+    return Path(str(destination))
