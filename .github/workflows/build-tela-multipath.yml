@@ -106,14 +106,24 @@ jobs:
             Get-ChildItem -LiteralPath $buildRoot -Filter "*.dll" -File -Recurse |
               Select-Object -ExpandProperty DirectoryName -Unique
           )
-          $cudaBin = Join-Path $env:CUDA_PATH "bin"
-          $pathEntries = @($dllDirs) + @($cudaBin) + @($env:PATH -split ";")
+          $cudaRoot = (Resolve-Path $env:CUDA_PATH).Path
+          $cudaDllFiles = @(
+            Get-ChildItem -LiteralPath $cudaRoot -Filter "*.dll" -File -Recurse
+          )
+          $cudaDllDirs = @($cudaDllFiles | Select-Object -ExpandProperty DirectoryName -Unique)
+          foreach ($requiredDll in @("cudart64_13.dll", "cublasLt64_13.dll", "cublas64_13.dll")) {
+            $matches = @($cudaDllFiles | Where-Object { $_.Name -ieq $requiredDll })
+            if ($matches.Count -eq 0) { throw "Required CUDA runtime DLL missing from $cudaRoot: $requiredDll" }
+            $matches | ForEach-Object { Write-Host "CUDA DLL found: $($_.FullName)" }
+          }
+          $pathEntries = @($dllDirs) + @($cudaDllDirs) + @($env:PATH -split ";")
           $env:PATH = (($pathEntries |
             Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } |
             Select-Object -Unique) -join ";")
-          Write-Host "Discovered $($dllDirs.Count) build directories containing DLLs."
-          $dllDirs | ForEach-Object { Write-Host "DLL directory: $_" }
-          Write-Host "CUDA runtime directory: $cudaBin"
+          Write-Host "Discovered $($dllDirs.Count) build DLL directories."
+          $dllDirs | ForEach-Object { Write-Host "Build DLL directory: $_" }
+          Write-Host "Discovered $($cudaDllDirs.Count) CUDA DLL directories."
+          $cudaDllDirs | ForEach-Object { Write-Host "CUDA DLL directory: $_" }
           $probeExe = Join-Path $buildRoot "test_cli_combinations.exe"
           if (-not (Test-Path -LiteralPath $probeExe)) { throw "Diagnostic probe executable missing: $probeExe" }
           $dumpbin = Get-Command dumpbin.exe -ErrorAction Stop
@@ -124,6 +134,7 @@ jobs:
           where.exe vcruntime140.dll
           where.exe msvcp140.dll
           where.exe cudart64_13.dll
+          where.exe cublasLt64_13.dll
           where.exe cublas64_13.dll
           ctest --test-dir tela-src/build -L cpu --output-on-failure
           if ($LASTEXITCODE -ne 0) {
