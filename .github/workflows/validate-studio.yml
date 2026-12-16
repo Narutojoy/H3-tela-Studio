@@ -1,0 +1,22 @@
+name: Validate Studio multi-model changes
+
+on:
+  push:
+    branches:
+      - feature/multi-model-paths
+    paths:
+      - "webui/server.py"
+      - "webui/static/app.js"
+      - ".github/workflows/validate-studio.yml"
+  workflow_dispatch:
+
+jobs:
+  syntax:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Studio
+        uses: actions/checkout@v4
+      - name: Check Python syntax
+        run: python -m py_compile webui/server.py
+      - name: Check JavaScript syntax
+        run: node --check webui/static/app.js
