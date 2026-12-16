@@ -110,7 +110,7 @@ jobs:
           $help = (& .\tela-src\stage\bin\tela.exe --help 2>&1 | Out-String)
           if ($help -notmatch "usage:") { throw "Patched tela.exe --help failed" }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path tela-src\stage\bin, tela-src\stage\lib, tela-src\stage\assets, tela-src\stage\presets, tela-src\stage\include, tela-src\stage\LICENSE, tela-src\stage\THIRD_PARTY_NOTICES.txt -DestinationPath dist\tela-windows-x86_64-cu134-multipath.zip -Force
+          Compress-Archive -Path tela-src\stage\bin, tela-src\stage\lib, tela-src\stage\assets, tela-src\stage\presets, tela-src\stage\include, tela-src\stage\LICENSE, tela-src\stage\THIRD_PARTY_NOTICES.txt -DestinationPath dist\tela-windows-x86_64-cu134-minimal-multipath.zip -Force
 
       - name: Upload patched engine artifact
         uses: actions/upload-artifact@v4
