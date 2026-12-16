@@ -1,4 +1,4 @@
-name: Build minimal multi-path Tela (Windows CUDA 13.4)
+name: Build minimal multi-path Tela (Windows CUDA 13.4) # includes Mobile Studio gateway
 
 on:
   push:
