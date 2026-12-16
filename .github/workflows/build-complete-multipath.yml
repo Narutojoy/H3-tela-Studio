@@ -6,6 +6,7 @@ on:
       - integration/mobile-multipath
     paths:
       - "tools/make_release.py"
+      - "tools/requirements-bundled-python.txt"
       - "webui/model_paths.py"
       - "tests/test_mobile_packaging.py"
       - "webui/static/app.js"
@@ -57,6 +58,19 @@ jobs:
           Write-Host "Verified patched engine: $version"
           Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256 | Format-List
 
+      - name: Download YuNet face detection model
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $faceDir = Join-Path $env:GITHUB_WORKSPACE "assets\face"
+          New-Item -ItemType Directory -Force -Path $faceDir | Out-Null
+          $model = Join-Path $faceDir "face_detection_yunet_2023mar.onnx"
+          Invoke-WebRequest -Uri "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx" -OutFile $model
+          $hash = (Get-FileHash -LiteralPath $model -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4") { throw "YuNet model checksum mismatch: $hash" }
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/opencv/opencv_zoo/main/LICENSE" -OutFile (Join-Path $faceDir "LICENSE-OpenCV-Zoo.txt")
+          Write-Host "Verified YuNet face model: $hash"
+
       - name: Prepare bundled Python 3.10 runtime
         shell: pwsh
         run: |
@@ -79,6 +93,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+
+      - name: Install face blur dependencies into bundled Python
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $site = Join-Path $env:GITHUB_WORKSPACE "python\Lib\site-packages"
+          New-Item -ItemType Directory -Force -Path $site | Out-Null
+          python -m pip install --disable-pip-version-check --no-warn-script-location --only-binary=:all: --target $site -r tools/requirements-bundled-python.txt
+          if ($LASTEXITCODE -ne 0) { throw "Bundled Python dependency installation failed." }
+          $pth = Join-Path $env:GITHUB_WORKSPACE "python\python310._pth"
+          Set-Content -LiteralPath $pth -Value @("python310.zip", ".", "Lib\site-packages", "import site") -Encoding ASCII
+          & (Join-Path $env:GITHUB_WORKSPACE "python\python.exe") -c "import numpy, onnxruntime; print('Bundled face blur dependencies OK:', numpy.__version__, onnxruntime.__version__)"
+          if ($LASTEXITCODE -ne 0) { throw "Bundled Python cannot import face blur dependencies." }
 
       - name: Run source tests and syntax checks
         shell: pwsh
@@ -110,6 +137,9 @@ jobs:
             "bin\cudart64_12.dll",
             "bin\cublasLt64_12.dll",
             "python\python.exe",
+            "python\Lib\site-packages\numpy\__init__.py",
+            "python\Lib\site-packages\onnxruntime\__init__.py",
+            "assets\face\face_detection_yunet_2023mar.onnx",
             "webui\server.py",
             "webui\mobile_server.py",
             "webui\mobile\index.html",
@@ -119,7 +149,7 @@ jobs:
           }
           & (Join-Path $app.FullName "bin\tela.exe") --version
           if ($LASTEXITCODE -ne 0) { throw "Packaged Tela engine failed its version check." }
-          & (Join-Path $app.FullName "python\python.exe") -c "import http.server, ssl, json; print('Packaged Python runtime OK')"
+          & (Join-Path $app.FullName "python\python.exe") -c "import http.server, ssl, json, numpy, onnxruntime; print('Packaged Python + face blur runtime OK', numpy.__version__, onnxruntime.__version__)"
           if ($LASTEXITCODE -ne 0) { throw "Packaged Python runtime failed its smoke test." }
           Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256 | Format-List
 
