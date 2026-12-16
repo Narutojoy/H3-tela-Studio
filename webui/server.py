@@ -3710,6 +3710,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        stop_mobile_gateway()
         TELA.stop()
 
 
