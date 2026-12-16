@@ -18,6 +18,8 @@ permissions:
 jobs:
   build-complete-windows:
     runs-on: windows-2022
+    env:
+      PYTHONUTF8: "1"
     timeout-minutes: 45
     steps:
       - name: Checkout integrated Studio source
