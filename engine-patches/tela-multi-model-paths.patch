@@ -1,7 +1,7 @@
 diff --git a/native/src/core/parse.h b/native/src/core/parse.h
 --- a/native/src/core/parse.h
 +++ b/native/src/core/parse.h
-@@ -374,5 +374,21 @@ inline std::vector<ModelRoot> model_search_roots(const std::filesystem::path& explicit_dir = {}) {
+@@ -374,5 +374,23 @@ inline std::vector<ModelRoot> model_search_roots(const std::filesystem::path& explicit_dir = {}) {
    namespace fs = std::filesystem;
    if (!explicit_dir.empty()) return {{explicit_dir, "explicit"}};
    std::vector<ModelRoot> candidates = {{writable_models_dir(), "tela"}};
