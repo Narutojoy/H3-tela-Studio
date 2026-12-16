@@ -252,17 +252,7 @@ jobs:
           & $python -c "import numpy,onnxruntime; print('portable Python OK')"
           if ($LASTEXITCODE -ne 0) { throw "Packaged Python runtime failed its import test." }
           $zipPath = Join-Path $releaseDir.FullName "H3-tela-Studio-Win-2.0-full-multipath-test.zip"
-          $zipScript = @'
-import pathlib, sys, zipfile
-root = pathlib.Path(sys.argv[1])
-dest = pathlib.Path(sys.argv[2])
-with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED, compresslevel=5, allowZip64=True) as z:
-    for p in root.rglob("*"):
-        if p.is_file():
-            z.write(p, f"{root.name}/{p.relative_to(root).as_posix()}")
-    z.writestr(f"{root.name}/models/", "")
-'@
-          python -c $zipScript $app $zipPath
+          Compress-Archive -LiteralPath $app -DestinationPath $zipPath -CompressionLevel Optimal -Force
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $zipPath)) { throw "Full Studio ZIP creation failed." }
           $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
           "FULL_RELEASE_ZIP=$zipPath" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
