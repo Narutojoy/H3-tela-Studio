@@ -437,13 +437,22 @@ def tela_models():
                 _mkjunction(source_dir, sh / sub)
         if te_src:
             (sh / "text_encoders").mkdir(exist_ok=True)
-            if (m / "text_encoders" / "qwen2-tokenizer").is_dir():
-                _mkjunction(m / "text_encoders" / "qwen2-tokenizer", sh / "text_encoders" / "qwen2-tokenizer")
+            tokenizer = next((root / "text_encoders" / "qwen2-tokenizer" for root in model_roots()
+                              if (root / "text_encoders" / "qwen2-tokenizer").is_dir()), None)
+            if tokenizer:
+                _mkjunction(tokenizer, sh / "text_encoders" / "qwen2-tokenizer")
             _hardlink(te_src, sh / "text_encoders" / TE_NAME)
         if vae_src:
             (sh / "vae").mkdir(exist_ok=True)
-            for f in (m / "vae").iterdir():              # 其余的 VAE（音频、生图、另一种精度的视频 VAE）照原样带过去
-                if f.is_file() and f.suffix == ".safetensors" and f.name != VAE_NAMES[kind]:
+            # 其余根目录中的 VAE（音频、生图、另一种精度的视频 VAE）也带入影子目录；
+            # 同名文件按根目录优先级保留第一份，不复制或移动用户文件。
+            seen_vae = {VAE_NAMES[kind].casefold()}
+            for root in model_roots():
+                for f in (root / "vae").glob("*.safetensors") if (root / "vae").is_dir() else ():
+                    key = f.name.casefold()
+                    if key in seen_vae:
+                        continue
+                    seen_vae.add(key)
                     _hardlink(f, sh / "vae" / f.name)
             _hardlink(vae_src, sh / "vae" / VAE_NAMES[kind])
         if not (sh / "diffusion_models").exists():
@@ -1279,14 +1288,23 @@ def ckpt_unreadable(path):
 
 
 def refmod_dir():
+    """新建的 RefMod 默认保存到优先级最高的模型根目录。"""
     return models_dir() / "refmods"
 
 
 def list_refmods():
-    d = refmod_dir()
-    if not d.is_dir():
-        return []
-    return [{"name": f.stem, "kb": round(f.stat().st_size / 1024)} for f in sorted(d.glob("*.safetensors"), key=lambda x: x.name.lower())]
+    out, seen = [], set()
+    for root in model_roots():
+        d = root / "refmods"
+        if not d.is_dir():
+            continue
+        for f in sorted(d.glob("*.safetensors"), key=lambda x: x.name.lower()):
+            key = str(f.resolve()).casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({"name": f.stem, "kb": round(f.stat().st_size / 1024), "file": str(f), "source": str(root)})
+    return out
 
 
 def build_refmod(name, refs, size="1.0mp", concept="", description=""):
@@ -1305,13 +1323,15 @@ def build_refmod(name, refs, size="1.0mp", concept="", description=""):
     for r in refs:
         cmd += ["--ref", f"{ascii_path(r)}:{size}"]
     # 写到完整路径，模型目录也换成英文路径：目录里有中文时 tela 读不了
-    cmd += ["-o", ascii_path(refmod_dir() / f"{name}.safetensors"), "--models", ascii_path(models_dir())]
+    cmd += ["-o", ascii_path(refmod_dir() / f"{name}.safetensors")]
     if concept in ("character", "object", "style", "scene"):
         cmd += ["--concept", concept]
     if description.strip():
         cmd += ["--description", description.strip()[:300]]
     log(f"制作 RefMod：{name}（{len(refs)} 张图，{size}）")
-    r = run(cmd, timeout=900)
+    env = dict(os.environ, TELA_MODELS=ascii_path(model_roots()[0]),
+               TELA_MODEL_PATHS="\\n".join(ascii_path(x) for x in model_roots()[1:]))
+    r = subprocess.run(cmd, capture_output=True, timeout=900, env=env, creationflags=NOFLAGS)
     out = refmod_dir() / f"{name}.safetensors"
     if r.returncode != 0 or not out.is_file():
         tail = ((r.stderr or b"") + (r.stdout or b"")).decode("utf-8", "replace").strip().splitlines()[-3:]
@@ -1414,28 +1434,29 @@ def _seedvr2_ok(f):
 
 
 def ups_files(m=None):
-    """在 models 里找各个超分模型的主模型和 VAE，子目录也找。
-    返回 {名字: {"dit": Path|None, "dit_top": 主模型是否在第一层, "vae": Path|None, "vae_top": ...}}。
-    同一种有好几个文件时：先 fp16、再 fp32、再 fp8、再其它；第一层的优先。7B sharp 单独算一种。"""
-    m = m or models_dir()
+    """在一个或全部模型根目录中找超分模型主模型和 VAE，子目录也找。
+    不传 m 时按 model_roots() 优先级扫描所有根；传 m 时保留单根扫描行为。"""
+    roots = [Path(m)] if m is not None else model_roots()
     dits, vaes = {}, {}
-    for d in UPS_DIRS:
-        base = m / d
+    for root_index, root in enumerate(roots):
+        for d in UPS_DIRS:
+            base = root / d
+            if base.is_dir():
+                for f in base.rglob("*.safetensors"):
+                    k, role = _ups_kind(f.name)
+                    if role == "dit" and (not k.startswith("seedvr2") or _seedvr2_ok(f)):
+                        dits.setdefault(k, []).append((f, f.parent == base, root_index))
+        base = root / "vae"
         if base.is_dir():
             for f in base.rglob("*.safetensors"):
                 k, role = _ups_kind(f.name)
-                if role == "dit" and (not k.startswith("seedvr2") or _seedvr2_ok(f)):
-                    dits.setdefault(k, []).append((f, f.parent == base))
-    if (m / "vae").is_dir():
-        for f in (m / "vae").rglob("*.safetensors"):
-            k, role = _ups_kind(f.name)
-            if role == "vae":
-                vaes.setdefault(k, []).append((f, f.parent == m / "vae"))
+                if role == "vae":
+                    vaes.setdefault(k, []).append((f, f.parent == base, root_index))
     def best(lst):
         if not lst:
             return None, False
-        rank = lambda x: (not x[1], 0 if "fp16" in x[0].name.lower() else 1 if "fp32" in x[0].name.lower() else 2 if "fp8" in x[0].name.lower() else 3, x[0].name.lower())
-        f, top = sorted(lst, key=rank)[0]
+        rank = lambda x: (x[2], not x[1], 0 if "fp16" in x[0].name.lower() else 1 if "fp32" in x[0].name.lower() else 2 if "fp8" in x[0].name.lower() else 3, x[0].name.lower())
+        f, top, _ = sorted(lst, key=rank)[0]
         return f, top
     out = {}
     for name, vk in (("relayvsr", "relayvsr"), ("relayvsr-x4", "relayvsr-x4"), ("seedvr2", "seedvr2-vae"), ("seedvr2-7b", "seedvr2-vae"),
