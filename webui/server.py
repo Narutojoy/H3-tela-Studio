@@ -432,8 +432,9 @@ def tela_models():
     try:
         sh.mkdir(parents=True, exist_ok=True)
         for sub in ("diffusion_models", "loras", "refmods") + (() if te_src else ("text_encoders",)) + (() if vae_src else ("vae",)):
-            if (m / sub).is_dir():
-                _mkjunction(m / sub, sh / sub)
+            source_dir = next((root / sub for root in model_roots() if (root / sub).is_dir()), None)
+            if source_dir:
+                _mkjunction(source_dir, sh / sub)
         if te_src:
             (sh / "text_encoders").mkdir(exist_ok=True)
             if (m / "text_encoders" / "qwen2-tokenizer").is_dir():
@@ -458,8 +459,8 @@ def tela_models():
 
 def models_note():
     """设置里模型目录下面的提示。没问题返回空串。"""
-    if not (models_dir() / "diffusion_models").is_dir():
-        return "这个目录里还没有 diffusion_models 文件夹，模型列表会是空的"
+    if not any((root / "diffusion_models").is_dir() for root in model_roots()):
+        return "已配置的模型目录中都没有 diffusion_models 文件夹，模型列表会是空的"
     try:
         return "；".join(support_models(False)[1])
     except Exception:
