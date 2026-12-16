@@ -195,17 +195,23 @@ TE_NAME = "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
 
 def text_encoders():
     """text_encoders 里的文件。ok = 名字看起来是 tela 能用的（Qwen3-VL 32B 的 int8 版）。"""
-    d = models_dir() / "text_encoders"
-    out = []
-    if d.is_dir():
+    out, seen = [], set()
+    for root_index, root in enumerate(model_roots()):
+        d = root / "text_encoders"
+        if not d.is_dir():
+            continue
         for f in sorted(d.rglob("*.safetensors"), key=lambda x: x.name.lower()):
             try:
                 if f.stat().st_size < 2**20:
                     continue
             except OSError:
                 continue
+            path = str(f.resolve())
+            if path.casefold() in seen:
+                continue
+            seen.add(path.casefold())
             lv, why = check_text_encoder(f)
-            out.append({"name": f.relative_to(d).as_posix(), "default": f.name == TE_NAME, "level": lv, "why": why, "ok": lv == "ok"})
+            out.append({"name": path, "label": f"{f.name} · {root}", "default": f.name == TE_NAME, "level": lv, "why": why, "ok": lv == "ok", "source": str(root), "root_index": root_index})
     return out
 
 
@@ -247,17 +253,23 @@ def check_video_vae(path):
 
 def video_vaes():
     """模型目录 vae 文件夹里的文件，逐个检测能不能当视频 VAE。"""
-    d = models_dir() / "vae"
-    out = []
-    if d.is_dir():
+    out, seen = [], set()
+    for root_index, root in enumerate(model_roots()):
+        d = root / "vae"
+        if not d.is_dir():
+            continue
         for f in sorted(d.rglob("*.safetensors"), key=lambda x: x.name.lower()):
             try:
                 if f.stat().st_size < 2**20:
                     continue
             except OSError:
                 continue
+            path = str(f.resolve())
+            if path.casefold() in seen:
+                continue
+            seen.add(path.casefold())
             lv, kind, why = check_video_vae(f)
-            out.append({"name": f.relative_to(d).as_posix(), "level": lv, "kind": kind, "why": why})
+            out.append({"name": path, "label": f"{f.name} · {root}", "level": lv, "kind": kind, "why": why, "source": str(root), "root_index": root_index})
     return out
 
 
@@ -266,7 +278,11 @@ def picked_vae():
     vf = str(SETTINGS.get("vae_file") or "")
     if not vf:
         return None, ""
-    f = models_dir() / "vae" / vf
+    candidate = Path(vf)
+    if candidate.is_absolute():
+        f = candidate
+    else:
+        f = next((root / "vae" / candidate for root in model_roots() if (root / "vae" / candidate).is_file()), model_roots()[0] / "vae" / candidate)
     if not f.is_file():
         return None, ""
     lv, kind, _ = check_video_vae(f)
@@ -347,16 +363,20 @@ def gpu_cc():
 
 def vae_info():
     """视频 VAE 的两种精度各自能不能选。"""
-    v = models_dir() / "vae"
+    vs = [root / "vae" for root in model_roots()]
 
     def has(name, dtype):
-        h = st_header(v / name) if (v / name).is_file() else None
-        return bool(h) and any(isinstance(x, dict) and x.get("dtype") == dtype for x in h.values())
+        for v in vs:
+            f = v / name
+            h = st_header(f) if f.is_file() else None
+            if h and any(isinstance(x, dict) and x.get("dtype") == dtype for x in h.values()):
+                return True
+        return False
     cc = gpu_cc()
     pk = picked_vae()[1]
     return {"int8": pk == "int8" or has("minimax_h3_video_vae_int8_convrot.safetensors", "I8"), "fp16": pk == "fp16" or has("minimax_h3_video_vae_fp16.safetensors", "F16"),
             "files": video_vaes(), "picked": pk,
-            "fp16_file": "minimax_h3_video_vae_fp16.safetensors", "dir": str(v), "cc": cc, "int4": None if cc is None else cc < 90}
+            "fp16_file": "minimax_h3_video_vae_fp16.safetensors", "dir": " / ".join(str(v) for v in vs), "cc": cc, "int4": None if cc is None else cc < 90}
 
 
 def _mkjunction(target: Path, link: Path):
@@ -394,7 +414,8 @@ def tela_models():
     te = tela_opts()[0]
     if os.name != "nt":
         return m, ""
-    te_src = m / "text_encoders" / te if te else None
+    te_candidate = Path(te) if te else None
+    te_src = (te_candidate if te_candidate.is_absolute() else next((root / "text_encoders" / te_candidate for root in model_roots() if (root / "text_encoders" / te_candidate).is_file()), m / "text_encoders" / te_candidate)) if te_candidate else None
     if te_src and not te_src.is_file():
         log(f"设置里选的文本编码器不在了：{te}，改用默认的")
         te_src = None
@@ -1883,7 +1904,8 @@ class TelaServe:
                     cmd += ["--gpu-limit", self.opts[4]]
                 if self.opts[5] in ("int8", "w4a8", "nvfp4a8"):
                     cmd += ["--quant", f"text={self.opts[5]}"]
-                te_pick = models_dir() / "text_encoders" / self.opts[0] if self.opts[0] else None
+                te_candidate = Path(self.opts[0]) if self.opts[0] else None
+                te_pick = (te_candidate if te_candidate.is_absolute() else next((root / "text_encoders" / te_candidate for root in model_roots() if (root / "text_encoders" / te_candidate).is_file()), models_dir() / "text_encoders" / te_candidate)) if te_candidate else None
                 if te_pick and te_pick.is_file():
                     cmd += ["--text-encoder", ascii_path(te_pick)]   # 自选的文本编码器直接指给 tela，格式由它自己认
             extra = (SETTINGS.get("extra_args") or "").split()
