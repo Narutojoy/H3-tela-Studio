@@ -136,46 +136,53 @@ SUPPORT_MODELS = [
 
 
 def support_models(fix=False):
-    """查配套模型齐不齐。fix=True 时给名字不标准的建硬链接。
-    返回 (linked, missing)：linked = [(说明, 原文件名, 标准名)]；missing = [给用户看的一句话]（只含必需的）。"""
-    m = models_dir()
+    """检查所有模型根目录中的必需配套模型；不跨盘复制或移动用户文件。"""
+    roots = model_roots()
     linked, missing = [], []
     for label, sub, name, dirs, pat, prefer, required in SUPPORT_MODELS:
-        dst = m / sub / name
-        if dst.exists():
+        # 标准文件名只要存在于任一根目录，就算已满足。
+        exact = [root / sub / name for root in roots if (root / sub / name).is_file()]
+        if exact:
             continue
         cands = []
-        for d in dirs:
-            if (m / d).is_dir():
-                for f in (m / d).rglob("*.safetensors"):
+        for root in roots:
+            for d in dirs:
+                base = root / d
+                if not base.is_dir():
+                    continue
+                for f in base.rglob("*.safetensors"):
                     try:
                         if re.search(pat, f.name, re.I) and f.stat().st_size > 2**20 and not (sub == "text_encoders" and check_text_encoder(f)[0] == "no"):
                             cands.append(f)
                     except OSError:
                         pass
-        # 名字最接近标准名的优先：先看有没有指定的精度，再挑名字最短的
-        cands.sort(key=lambda f: (0 if (prefer and prefer in f.name.lower()) else 1, len(f.name), f.name.lower()))
+        cands.sort(key=lambda f: (0 if (prefer and prefer in f.name.lower()) else 1, len(f.name), f.name.lower(), str(f).lower()))
         if not cands and sub == "text_encoders" and tela_caps()["new"]:
-            # 新引擎自己认官方的 4bit 编码器（int4 / nvfp4_awq），只有这种也能跑
             if any(re.search(r"qwen3vl[_-]?32b.*minimax[_-]?h3.*(int4|nvfp4)", f.name, re.I)
-                   for d in dirs if (m / d).is_dir() for f in (m / d).rglob("*.safetensors")):
+                   for root in roots for d in dirs if (root / d).is_dir() for f in (root / d).rglob("*.safetensors")):
                 continue
         if not cands:
             if required:
-                missing.append(f"缺少{label}：把 {name} 放到 {m / sub}")
+                missing.append(f"缺少{label}：需要 {name}，请放在任一已配置模型目录的 {sub} 文件夹")
             continue
         src = cands[0]
+        # 旧机制只在主目录创建硬链接；跨盘不复制。只有同盘时才允许建立兼容链接。
+        dst = roots[0] / sub / name
         if not fix:
-            continue                                  # 有可以代用的，启动时会自动处理，不算缺
+            continue
+        if src.anchor.casefold() != dst.anchor.casefold():
+            if required:
+                missing.append(f"{label}找到了替代文件 {src.name}，但它位于另一个磁盘，不能自动建立跨盘硬链接；请保留原文件并使用标准文件名 {name}")
+            continue
         try:
             dst.parent.mkdir(parents=True, exist_ok=True)
-            os.link(src, dst)
-            linked.append((label, src.name, name))
-            log(f"{label}：{src.name} 不是 tela 认的名字，已建立同名链接 {name}（不占空间，原文件没动）")
+            if not dst.exists():
+                os.link(src, dst)
+                linked.append((label, src.name, name))
+                log(f"{label}：已在主目录建立同盘硬链接，原文件未移动")
         except OSError as e:
             if required:
-                missing.append(f"{label}找到了 {src.name}，但 tela 只认 {name}，自动建链接又失败了（{e.strerror or e}）。"
-                               f"请把它复制一份，改名为 {name}，放到 {m / sub}")
+                missing.append(f"{label}找到了 {src.name}，但兼容硬链接失败：{e.strerror or e}")
     return linked, missing
 
 
