@@ -1,0 +1,34 @@
+name: Validate minimal multi-path Studio
+
+on:
+  push:
+    branches:
+      - feature/minimal-multipath
+    paths:
+      - "webui/server.py"
+      - "webui/static/app.js"
+      - ".github/workflows/validate-minimal-multipath.yml"
+  pull_request:
+    paths:
+      - "webui/server.py"
+      - "webui/static/app.js"
+      - ".github/workflows/validate-minimal-multipath.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  source-checks:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Compile Studio backend
+        run: python -m py_compile webui/server.py
+      - name: Check Studio frontend
+        run: node --check webui/static/app.js
