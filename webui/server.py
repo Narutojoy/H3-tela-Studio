@@ -440,8 +440,10 @@ def tela_models():
     try:
         sh.mkdir(parents=True, exist_ok=True)
         for sub in ("diffusion_models", "loras", "refmods") + (() if shadow_te_src else ("text_encoders",)) + (() if vae_src else ("vae",)):
-            source_dir = next((root / sub for root in roots if (root / sub).is_dir()), None)
-            if source_dir:
+            # 影子目录只代理其所属根目录；其他根目录由 TELA_MODEL_PATHS 明确提供，
+            # 避免把已移除的旧根目录留在影子目录的 junction 中。
+            source_dir = shadow_owner / sub
+            if source_dir.is_dir():
                 _mkjunction(source_dir, sh / sub)
         if shadow_te_src:
             (sh / "text_encoders").mkdir(exist_ok=True)
@@ -457,8 +459,6 @@ def tela_models():
                 if f.name.casefold() != VAE_NAMES[kind].casefold():
                     _hardlink(f, sh / "vae" / f.name)
             _hardlink(vae_src, sh / "vae" / VAE_NAMES[kind])
-        if not (sh / "diffusion_models").exists():
-            raise OSError("目录链接没建成")
     except OSError as e:
         raise RuntimeError(f"换模型文件失败：建链接时出错（{e.strerror or e}）。可以在设置里把文本编码器、视频 VAE 改回默认 / 自动")
     if shadow_te_src:
