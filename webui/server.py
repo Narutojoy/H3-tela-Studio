@@ -29,6 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # 自带的精简版 Python 不会自动把脚本目录加进来
 import updater
 import tela_errors
+from model_paths import compatibility_link_path
 
 ROOT = Path(__file__).resolve().parent            # .../H3-tela/webui
 TELA_HOME = ROOT.parent                           # .../H3-tela
@@ -200,7 +201,7 @@ def support_models(fix=False):
             continue
         src = cands[0]
         # 旧机制只在主目录创建硬链接；跨盘不复制。只有同盘时才允许建立兼容链接。
-        dst = roots[0] / sub / name
+        dst = compatibility_link_path(src, roots, sub, name, supports_multiple_roots=tela_caps()["new"])
         if not fix:
             continue
         if src.anchor.casefold() != dst.anchor.casefold():
