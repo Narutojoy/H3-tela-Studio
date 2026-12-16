@@ -216,7 +216,7 @@ jobs:
           $ffmpeg = (Get-Command ffmpeg.exe -ErrorAction Stop).Source
           $ffmpegDir = Split-Path -Parent $ffmpeg
           $releaseRoot = Join-Path $PWD "dist\\full-release"
-          python tools/make_release.py $releaseRoot --zip --ffmpeg $ffmpegDir
+          python tools/make_release.py $releaseRoot --ffmpeg $ffmpegDir
           if ($LASTEXITCODE -ne 0) { throw "Official make_release.py failed." }
           $releaseDir = Get-ChildItem -LiteralPath $releaseRoot -Directory | Select-Object -First 1
           if (-not $releaseDir) { throw "Release version directory missing." }
@@ -251,12 +251,23 @@ jobs:
           $python = Join-Path $app "python\\python.exe"
           & $python -c "import numpy,onnxruntime; print('portable Python OK')"
           if ($LASTEXITCODE -ne 0) { throw "Packaged Python runtime failed its import test." }
-          $zip = Get-ChildItem -LiteralPath $releaseDir.FullName -Filter "*-full.zip" | Select-Object -First 1
-          if (-not $zip) { throw "Full release ZIP was not generated." }
-          $hash = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          "FULL_RELEASE_ZIP=$($zip.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          $zipPath = Join-Path $releaseDir.FullName "H3-tela-Studio-Win-2.0-full-multipath-test.zip"
+          $zipScript = @'
+import pathlib, sys, zipfile
+root = pathlib.Path(sys.argv[1])
+dest = pathlib.Path(sys.argv[2])
+with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED, compresslevel=5, allowZip64=True) as z:
+    for p in root.rglob("*"):
+        if p.is_file():
+            z.write(p, f"{root.name}/{p.relative_to(root).as_posix()}")
+    z.writestr(f"{root.name}/models/", "")
+'@
+          python -c $zipScript $app $zipPath
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $zipPath)) { throw "Full Studio ZIP creation failed." }
+          $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "FULL_RELEASE_ZIP=$zipPath" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "FULL_RELEASE_SHA256=$hash" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          Write-Host "Full Studio package: $($zip.FullName)"
+          Write-Host "Full Studio package: $zipPath"
           Write-Host "SHA256: $hash"
           Write-Host "Required full-package file audit passed."
 
