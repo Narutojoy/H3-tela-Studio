@@ -26,7 +26,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          git clone https://github.com/sfumato-ai/tela.git tela-src
+          git clone https://github.com/Narutojoy/tela.git tela-src
           git -C tela-src checkout cc5d5f24ebac0077712c8d3ba6ff5618a2f9e614
           git -C tela-src rev-parse HEAD
           if ((git -C tela-src rev-parse HEAD).Trim() -ne "cc5d5f24ebac0077712c8d3ba6ff5618a2f9e614") { throw "Unexpected Tela revision." }
