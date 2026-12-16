@@ -583,7 +583,7 @@ function renderAssets() {
     let body = '';
     if (sl.plain) {
       const x = items[0];
-      body = x ? `<div class="alist" data-drop="${sl.key}"><div class="acard vref" title="${esc(x.label || x.name)}"><div class="ic pv">${x.kind === 'image' || x.poster ? `<img src="${fileUrl(x.poster || x.path)}" alt="">` : ic('video')}</div><div class="t"><b>${esc(x.name)}</b><span>${sl.plain}${x.kind === 'video' && x.meta && x.meta.duration ? ' · ' + secs(x.meta.duration) : ''}</span></div><button class="mini-x" data-rm="${sl.key}:0">${ic('x', 's')}</button></div></div>`
+      body = x ? `<div class="alist" data-drop="${sl.key}"><div class="acard vref" title="${esc(x.name)}"><div class="ic pv">${x.kind === 'image' || x.poster ? `<img src="${fileUrl(x.poster || x.path)}" alt="">` : ic('video')}</div><div class="t"><b>${esc(x.name)}</b><span>${sl.plain}${x.kind === 'video' && x.meta && x.meta.duration ? ' · ' + secs(x.meta.duration) : ''}</span></div><button class="mini-x" data-rm="${sl.key}:0">${ic('x', 's')}</button></div></div>`
         : ups.length ? `<div class="drop" style="min-height:72px"><b>上传中 ${ups[0].pct}%</b></div>` : dropHtml(sl, true);
     } else if (sl.kind === 'image' && sl.multi) {
       if (!items.length && !ups.length) body = dropHtml(sl);
@@ -2694,12 +2694,12 @@ async function openSettings() {
       <div class="ctl"><div class="seg" id="s_tq">${[['auto', '自动'], ['int8', 'int8'], ['w4a8', '4 位 w4a8'], ['nvfp4a8', 'NVFP4 · 50 系']].map(([v, n]) => `<button data-v="${v}" class="${(s.text_quant || 'auto') === v ? 'on' : ''}">${n}</button>`).join('')}</div></div></div>` : ''}
     <div class="set-col"><b>文本编码器</b><span>tela 只能加载 Qwen3-VL 32B 的 int8 版。这里列出 models\\text_encoders 里的文件，并按文件内容检测过：✓ 能用，？ 格式有差别、没验证过，✗ 用不了</span>
       <select class="inp" id="s_te">${(() => { const L = r.text_encoders || [], cur = s.text_encoder || '';
-        return `<option value="">默认（${esc(r.te_default || '')}）</option>` + L.filter(x => !x.default).map(x => `<option value="${esc(x.name)}" ${cur === x.name ? 'selected' : ''}>${{ ok: '✓ ', maybe: '？ ', no: '✗ ' }[x.level] || ''}${esc(x.name)}${{ ok: '', maybe: '（没验证过）', no: '（用不了）' }[x.level] || ''}</option>`).join('')
+        return `<option value="">默认（${esc(r.te_default || '')}）</option>` + L.filter(x => !x.default).map(x => `<option value="${esc(x.name)}" ${cur === x.name ? 'selected' : ''}>${{ ok: '✓ ', maybe: '？ ', no: '✗ ' }[x.level] || ''}${esc(x.label || x.name)}${{ ok: '', maybe: '（没验证过）', no: '（用不了）' }[x.level] || ''}</option>`).join('')
           + (cur && !L.some(x => x.name === cur) ? `<option value="${esc(cur)}" selected>${esc(cur)}（文件不在了）</option>` : ''); })()}</select></div>
     <div class="hint" id="s_teNote"></div>
     <div class="set-col"><b>视频 VAE 文件</b><span>默认自动扫描模型目录的 vae 文件夹。文件改过名、扫不出来时在这里手动选；按文件内容检测，不看文件名。fp16 的文件只用来读参考素材，出片仍然要 int8 版</span>
       <select class="inp" id="s_vaeF">${(() => { const L = (r.vae && r.vae.files) || [], cur = s.vae_file || '';
-        return `<option value="">自动扫描（默认）</option>` + L.map(x => `<option value="${esc(x.name)}" ${cur === x.name ? 'selected' : ''}>${x.level === 'no' ? '✗ ' : '✓ '}${esc(x.name)}${x.level === 'no' ? '（用不了）' : '（' + x.kind + '）'}</option>`).join('')
+        return `<option value="">自动扫描（默认）</option>` + L.map(x => `<option value="${esc(x.name)}" ${cur === x.name ? 'selected' : ''} >${x.level === 'no' ? '✗ ' : '✓ '}${esc(x.label || x.name)}${x.level === 'no' ? '（用不了）' : '（' + x.kind + '）'}</option>`).join('')
           + (cur && !L.some(x => x.name === cur) ? `<option value="${esc(cur)}" selected>${esc(cur)}（文件不在了）</option>` : ''); })()}</select></div>
     <div class="set-row"><div class="t"><b>视频 VAE 编码</b><span>读参考视频、参考图用的精度。fp16 更准，但要有 minimax_h3_video_vae_fp16 这个文件，也更占显存</span></div>
       <div class="ctl"><div class="seg" id="s_vaeE">${[['auto', '默认'], ['int8', 'int8'], ['fp16', 'fp16']].map(([v, n]) => `<button data-v="${v}" data-miss="${v !== 'auto' && r.vae && !r.vae[v] ? 1 : ''}" class="${(s.vae_enc || 'auto') === v ? 'on' : ''}">${n}${v !== 'auto' && r.vae && !r.vae[v] ? ' ✗' : ''}</button>`).join('')}</div></div></div>
