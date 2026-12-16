@@ -49,6 +49,23 @@ class MobilePackagingTests(unittest.TestCase):
             self.assertTrue((destination / "mobile" / "icon.svg").is_file())
             self.assertFalse((destination / "start_mobile_studio.ps1").exists())
 
+    def test_ffmpeg_shared_runtime_dlls_are_copied_with_executables(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            ffbin = root / "ffmpeg" / "bin"
+            ffbin.mkdir(parents=True)
+            (ffbin / "ffmpeg.exe").write_bytes(b"ffmpeg")
+            (ffbin / "ffprobe.exe").write_bytes(b"ffprobe")
+            (ffbin / "avcodec-63.dll").write_bytes(b"codec")
+            (root / "ffmpeg" / "LICENSE").write_text("license", encoding="utf-8")
+            destination = root / "package" / "ffmpeg"
+            make_release.copy_ffmpeg_assets(ffbin, destination)
+            self.assertEqual((destination / "ffmpeg.exe").read_bytes(), b"ffmpeg")
+            self.assertEqual((destination / "ffprobe.exe").read_bytes(), b"ffprobe")
+            self.assertEqual((destination / "avcodec-63.dll").read_bytes(), b"codec")
+            self.assertEqual((destination / "LICENSE.txt").read_text(encoding="utf-8"), "license")
+
     def test_packaged_readme_describes_integrated_qr_pairing(self):
         readme = make_release.README
         self.assertIn("扫描二维码", readme)
