@@ -114,6 +114,17 @@ jobs:
           Write-Host "Discovered $($dllDirs.Count) build directories containing DLLs."
           $dllDirs | ForEach-Object { Write-Host "DLL directory: $_" }
           Write-Host "CUDA runtime directory: $cudaBin"
+          $probeExe = Join-Path $buildRoot "test_cli_combinations.exe"
+          if (-not (Test-Path -LiteralPath $probeExe)) { throw "Diagnostic probe executable missing: $probeExe" }
+          $dumpbin = Get-Command dumpbin.exe -ErrorAction Stop
+          Write-Host "=== Imports of representative failed test ==="
+          & $dumpbin.Source /nologo /dependents $probeExe
+          if ($LASTEXITCODE -ne 0) { throw "dumpbin dependency inspection failed" }
+          Write-Host "=== Runtime DLL search locations ==="
+          where.exe vcruntime140.dll
+          where.exe msvcp140.dll
+          where.exe cudart64_13.dll
+          where.exe cublas64_13.dll
           ctest --test-dir tela-src/build -L cpu --output-on-failure
           if ($LASTEXITCODE -ne 0) {
             Write-Host "::group::Verbose rerun of failed tests"
