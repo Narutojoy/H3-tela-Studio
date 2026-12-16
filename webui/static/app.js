@@ -500,6 +500,8 @@ function ckptOf(t = tab) {
 }
 const presetOf = (t = tab) => TABS[t].presets.find(p => p.id === ST[t].preset) || TABS[t].presets[0];
 const baseName = p => (p || '').split(/[\\/]/).pop();
+const pathNorm = p => String(p || '').replace(/\\\\/g, '/');
+const pathDir = p => pathNorm(p).split('/').slice(0, -1).join('/');
 const allLoras = () => [...CFG.loras, ...(CFG.loras_more || [])];
 const loraByName = f => { const a = allLoras(); return (a.find(l => l.file === f) || a.find(l => baseName(l.file) === baseName(f)) || {}).file; };
 const LMODE = { '': '自动', fold: '融合', branch: '分支', ref: '仅参考' };
@@ -1274,12 +1276,12 @@ function renderInspector() {
   let h = '';
   // —— 模型
   h += `<div class="sec" data-s="model">
-    <div class="f"><button class="picker" id="pkCkpt"><div class="t"><b>${esc(ck ? shortName(ck.name) : '没有找到主模型')}</b><span>${ck ? `${ck.gb} GB · ${esc(ck.rel.split('/').slice(0, -1).join('/') || 'diffusion_models')}` : '检查设置里的模型目录'}</span></div>${ic('chevD')}</button></div>
+    <div class="f"><button class="picker" id="pkCkpt"><div class="t"><b>${esc(ck ? shortName(ck.name) : '没有找到主模型')}</b><span>${ck ? `${ck.gb} GB · ${esc(ck.source || 'models')} · ${esc(ck.rel.split('/').slice(0, -1).join('/') || 'diffusion_models')}` : '检查设置里的模型目录'}</span></div>${ic('chevD')}</button></div>
     <div class="f"><div class="lb">采样预设</div><div class="presets">${T.presets.filter(p => !p.needNew || isNew() || p.id === pr.id).map(p => `
       <button class="preset ${p.id === pr.id ? 'on' : ''}" data-preset="${p.id}"><span class="rd"></span><span><b>${p.name}${p.tag ? `<span class="tagx">${p.tag}</span>` : ''}</b><span>${p.desc}</span></span>${p.pika ? `<span class="pika-sw ${s.pika ? 'on' : ''}" data-pika="1" role="switch" aria-checked="${!!s.pika}" title="${s.pika ? 'pika 已开：用 pika flex LoRA，6 步 sigma。点一下关掉，回到 turbo 8 步' : '打开后换成 pika flex LoRA，用它的 6 步 sigma'}"><em>pika</em><i></i></span>` : ''}</button>`).join('')}</div></div>
     <div class="f"><div class="lb">LoRA<span class="val num">${(pr.loras || []).length + s.loras.length || ''}</span></div>
       ${presetLoras().map((l, i) => `<div class="lora"><div class="lora-top"><b data-ppick="${i}" title="${esc(l.file || l.want)} · 点击选择文件">${esc(shortName(l.file || l.want))}</b><span class="fixed">${l.file ? (l.picked ? '已换文件' : '预设自带') : '<em style="color:var(--warn);font-style:normal">没找到，点左边选</em>'}</span>${+l.strength !== +l.def ? `<button class="mini-x" data-pstr-reset="${i}" title="权重恢复成预设的 ${l.def}">${ic('redo', 's')}</button>` : ''}</div>
-        <div class="lora-path" data-ppick="${i}">${l.file ? esc('loras/' + l.file) : '模型目录里没有 ' + esc(baseName(l.want))}</div>
+        <div class="lora-path" data-ppick="${i}">${l.file ? esc(pathNorm(l.file)) : '模型目录里没有 ' + esc(baseName(l.want))}</div>
         <div class="rng"><input type="range" min="-1" max="2" step="0.05" value="${l.strength}" data-pstr="${i}"><output class="num">${(+l.strength).toFixed(2)}</output></div></div>`).join('')}
       ${s.loras.map((l, i) => `<div class="lora"><div class="lora-top"><b data-lpick="${i}" title="${esc(l.file)}">${l.file ? esc(shortName(l.file)) : '选择 LoRA…'}</b><button class="lmode" data-lmode="${i}" title="LoRA 的挂载方式：自动（4 位量化的主模型用分支，其余由 tela 决定）、融合 fold（并进权重，不占运行时间）、分支 branch（运行时旁路，不重新量化）、仅参考 ref">${LMODE[l.mode || '']}</button><button class="mini-x" data-ldel="${i}">${ic('x', 's')}</button></div>
         <div class="rng"><input type="range" min="-1" max="2" step="0.05" value="${l.strength}" data-lstr="${i}"><output class="num">${(+l.strength).toFixed(2)}</output></div></div>`).join('')}
@@ -1530,7 +1532,7 @@ function sheetBtn() { $('#bReset').innerHTML = sheetKey === 'model' ? ic('redo',
 async function pickCkpt(anchor) {
   await refreshModels(true);
   const re = TABS[tab].rec || TABS[tab].ckpt;
-  const items = CFG.checkpoints.map(c => ({ value: c.path, title: shortName(c.name), sub: `${c.gb} GB · ${c.rel}`, bad: !!c.bad }))
+  const items = CFG.checkpoints.map(c => ({ value: c.path, title: shortName(c.name), sub: `${c.gb} GB · ${c.source || 'models'} · ${c.rel}`, bad: !!c.bad }))
     .sort((a, b) => (a.bad - b.bad) || a.title.localeCompare(b.title, 'en', { sensitivity: 'base', numeric: true }));
   const nb = items.filter(i => i.bad).length;
   items.forEach(i => i.group = i.bad ? `不支持 · ${nb} 个（未剪枝，tela 加载不了）` : `支持 · ${items.length - nb} 个`);
@@ -1543,7 +1545,7 @@ async function pickRefmod(anchor, idx) {
   const r = await api('/api/refmods'); const L = (r && r.refmods) || [];
   if (!L.length) return toast('models/refmods 里还没有 RefMod。先放几张人物图，点「人物图存成 RefMod」做一个', 'info', 5200);
   const s = S(); s.refmods = s.refmods || [];
-  popover(anchor, { items: L.map(x => ({ value: x.name, title: x.name, sub: `${x.kb} KB · refmods` })), value: idx === null ? null : s.refmods[idx].name, placeholder: `搜索 ${L.length} 个 RefMod`,
+  popover(anchor, { items: L.map(x => ({ value: x.name, title: x.name, sub: `${x.kb} KB · ${x.source || 'refmods'}` })), value: idx === null ? null : s.refmods[idx].name, placeholder: `搜索 ${L.length} 个 RefMod`,
     onPick: v => { if (idx === null) s.refmods.push({ name: v, strength: 1, copies: 1 }); else s.refmods[idx].name = v; save(); renderInspector(); } });
 }
 async function makeRefmod() {
@@ -1560,7 +1562,7 @@ async function makeRefmod() {
 async function pickLora(anchor, idx, pi) {
   await refreshModels(true);
   const cur = pi !== undefined ? presetLoras()[pi].file : idx === null ? null : S().loras[idx].file;
-  const row = l => ({ value: l.file, title: l.name, sub: `${l.mb} MB · ${l.file.split('/').slice(0, -1).join('/') || 'loras'}`, group: l.file.includes('/') ? l.file.split('/')[0] : 'loras' });
+  const row = l => ({ value: l.file, title: l.name, sub: `${l.mb} MB · ${l.source || pathDir(l.file) || 'loras'}`, group: l.source || 'loras' });
   const items = CFG.loras.map(row), extra = (CFG.loras_more || []).map(row);
   popover(anchor, {
     items, value: cur, placeholder: `搜索 ${items.length + extra.length} 个 LoRA`,
@@ -1915,7 +1917,7 @@ async function pickDial(anchor, idx) {
   const L = CFG.dials || [];
   if (!L.length) return toast('模型目录里还没有 dial 文件。放进 models/dials（或 models/loras/dials）后再点', 'info', 5200);
   const s = S();
-  popover(anchor, { items: L.map(x => ({ value: x.file, title: x.name, sub: `${x.mb} MB · ${x.file.split('/').slice(0, -1).join('/')}` })), value: idx === null ? null : s.dials[idx].file, placeholder: `搜索 ${L.length} 个 dial`,
+  popover(anchor, { items: L.map(x => ({ value: x.file, title: x.name, sub: `${x.mb} MB · ${x.source || pathDir(x.file)}` })), value: idx === null ? null : s.dials[idx].file, placeholder: `搜索 ${L.length} 个 dial`,
     onPick: v => { if (idx === null) s.dials.push({ file: v, strength: 1, hold: false }); else s.dials[idx].file = v; save(); renderInspector(); } });
 }
 const cnBlocked = (s = S()) => s.winOn && refFrames() > +s.winFrames ? '开了长视频分窗口，tela 的 ControlNet 不支持分窗口。关掉分窗口，或把时长缩到一个窗口以内' : inpMode() ? '开了局部重绘，tela 的 ControlNet 不能和它一起用' : '';
@@ -1926,7 +1928,7 @@ function cnSec() {
   h += `<div class="hint" style="margin:-6px 0 10px">用深度图、骨骼图或边缘线稿控制画面结构和动作（Fun ControlNet-Union v2）。多占约 4 GB 显存。</div>`;
   const bl = C.on ? cnBlocked() : '';
   h += `${bl ? `<div class="hint warn">${bl}。</div>` : ''}<div class="sec-body ${C.on ? '' : 'dim'}">
-    <div class="f"><button class="picker" id="cnPick"><div class="t"><b>${f ? esc(f.name) : '没有 ControlNet 模型'}</b><span>${f ? `${f.mb} MB · ${esc(f.file.split('/').slice(0, -1).join('/'))}` : '放进 models/model_patches：minimax_h3_fun_controlnet_union_2.0_pruned（int8 或 bf16）'}</span></div>${ic('chevD')}</button></div>
+    <div class="f"><button class="picker" id="cnPick"><div class="t"><b>${f ? esc(f.name) : '没有 ControlNet 模型'}</b><span>${f ? `${f.mb} MB · ${esc(f.source || pathDir(f.file))}` : '放进 models/model_patches：minimax_h3_fun_controlnet_union_2.0_pruned（int8 或 bf16）'}</span></div>${ic('chevD')}</button></div>
     ${tab === 'ref' ? `<div class="f"><div class="lb">控制素材</div><div class="seg">${[['edges', '参考视频的边缘'], ['file', '自己放']].map(([v, n]) => `<button data-cnsrc="${v}" class="${C.src === v ? 'on' : ''}">${n}</button>`).join('')}</div>
       <div class="hint">${C.src === 'edges' ? '生成前自动把截好的参考片段转成边缘线稿（近似 Canny），人物轮廓和镜头构图会跟原片走。' : '在左边「ControlNet 控制素材」里放深度、骨骼或边缘的图片 / 视频。'}</div></div>` : `<div class="hint">在左边「ControlNet 控制素材」里放深度、骨骼或边缘的图片 / 视频。</div>`}
     <div class="f"><div class="lb">强度<span class="val num" id="cnSV">${(+C.strength).toFixed(2)}</span></div><input type="range" min="0" max="2" step="0.05" value="${C.strength}" id="cnS"></div>
@@ -2017,7 +2019,7 @@ async function pickLup(anchor) {
   await refreshModels(true);
   const L = CFG.latent_upscalers || [];
   if (!L.length) return toast('models/latent_upscale_models 里没有 H3 的 latent 放大模型', 'info', 5200);
-  popover(anchor, { items: L.map(x => ({ value: x.file, title: x.name, sub: `${x.mb} MB` })), value: S().up.file, placeholder: '搜索放大模型', onPick: v => { S().up.file = v; save(); renderInspector(); } });
+  popover(anchor, { items: L.map(x => ({ value: x.file, title: x.name, sub: `${x.mb} MB · ${x.source || pathDir(x.file)}` })), value: S().up.file, placeholder: '搜索放大模型', onPick: v => { S().up.file = v; save(); renderInspector(); } });
 }
 // 生成时带给后台的新功能参数（后台换成完整路径再交给 tela）
 function extrasOf(s = S(), pr = presetOf()) {
