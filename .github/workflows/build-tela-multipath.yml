@@ -121,3 +121,26 @@ jobs:
           name: tela-windows-x86_64-cu134-minimal-multipath
           path: dist/tela-windows-x86_64-cu134-minimal-multipath.zip
           if-no-files-found: error
+
+      - name: Package minimal Studio overlay
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $overlay = Join-Path $PWD "minimal-multipath-overlay"
+          New-Item -ItemType Directory -Force -Path $overlay, "$overlay\webui\static", dist | Out-Null
+          foreach ($dir in @("bin", "lib", "assets", "presets", "include")) {
+            $source = Join-Path "tela-src\stage" $dir
+            if (Test-Path $source) { Copy-Item $source $overlay -Recurse -Force }
+          }
+          Copy-Item "tela-src\stage\LICENSE", "tela-src\stage\THIRD_PARTY_NOTICES.txt" $overlay -Force
+          Copy-Item "webui\server.py" "$overlay\webui\server.py" -Force
+          Copy-Item "webui\static\app.js" "$overlay\webui\static\app.js" -Force
+          Compress-Archive -Path "$overlay\*" -DestinationPath "dist\H3-tela-Studio-2.0-minimal-multipath-overlay.zip" -Force
+          Get-FileHash "dist\H3-tela-Studio-2.0-minimal-multipath-overlay.zip" -Algorithm SHA256
+
+      - name: Upload minimal Studio overlay
+        uses: actions/upload-artifact@v4
+        with:
+          name: H3-tela-Studio-2.0-minimal-multipath-overlay
+          path: dist/H3-tela-Studio-2.0-minimal-multipath-overlay.zip
+          if-no-files-found: error
