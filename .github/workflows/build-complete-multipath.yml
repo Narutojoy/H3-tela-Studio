@@ -1,0 +1,128 @@
+name: Build complete multi-path Mobile Studio package
+
+on:
+  push:
+    branches:
+      - integration/mobile-multipath
+    paths:
+      - "tools/make_release.py"
+      - "tests/test_mobile_packaging.py"
+      - ".github/workflows/build-complete-multipath.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build-complete-windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Checkout integrated Studio source
+        uses: actions/checkout@v4
+
+      - name: Download verified patched Tela engine artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tela-windows-x86_64-cu128-multipath
+          path: ${{ runner.temp }}/engine-artifact
+          repository: ${{ github.repository }}
+          run-id: 49712447429
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Stage patched Tela engine into release source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $archive = Get-ChildItem -LiteralPath "$env:RUNNER_TEMP\engine-artifact" -Filter "*.zip" -Recurse | Select-Object -First 1
+          if (-not $archive) { throw "Patched Tela engine ZIP was not downloaded." }
+          $engine = Join-Path $env:RUNNER_TEMP "patched-tela"
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath $engine -Force
+          foreach ($name in @("bin", "lib", "assets", "presets", "include")) {
+            $source = Join-Path $engine $name
+            if (-not (Test-Path -LiteralPath $source -PathType Container)) { throw "Engine package is missing $name." }
+            Copy-Item -LiteralPath $source -Destination (Join-Path $env:GITHUB_WORKSPACE $name) -Recurse -Force
+          }
+          foreach ($name in @("LICENSE", "THIRD_PARTY_NOTICES.txt")) {
+            if (-not (Test-Path -LiteralPath (Join-Path $engine $name) -PathType Leaf)) { throw "Engine package is missing $name." }
+          }
+          $exe = Join-Path $env:GITHUB_WORKSPACE "bin\tela.exe"
+          $version = (& $exe --version 2>&1 | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch "0\.5\.22") { throw "Unexpected patched Tela engine version: $version" }
+          Write-Host "Verified patched engine: $version"
+          Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256 | Format-List
+
+      - name: Prepare bundled Python 3.10 runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $archive = Join-Path $env:RUNNER_TEMP "python-3.10.11-embed-amd64.zip"
+          Invoke-WebRequest -Uri "https://www.python.org/ftp/python/3.10.11/python-3.10.11-embed-amd64.zip" -OutFile $archive
+          $pythonDir = Join-Path $env:GITHUB_WORKSPACE "python"
+          New-Item -ItemType Directory -Force -Path $pythonDir | Out-Null
+          Expand-Archive -LiteralPath $archive -DestinationPath $pythonDir -Force
+          $pth = Join-Path $pythonDir "python310._pth"
+          if (-not (Test-Path -LiteralPath $pth -PathType Leaf)) { throw "Embedded Python path configuration is missing." }
+          Set-Content -LiteralPath $pth -Value @("python310.zip", ".", "import site") -Encoding ASCII
+          & (Join-Path $pythonDir "python.exe") -c "import http.server, ssl, json, pathlib, urllib.request; print('Embedded Python runtime OK')"
+          if ($LASTEXITCODE -ne 0) { throw "Embedded Python smoke test failed." }
+
+      - name: Set up build Python and Node
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run source tests and syntax checks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m py_compile webui/server.py webui/mobile_server.py webui/updater.py webui/tela_errors.py
+          python -m unittest discover -s tests -p "test_mobile*.py"
+          if ($LASTEXITCODE -ne 0) { throw "Mobile tests failed." }
+          node --check webui/static/app.js
+          node --check webui/static/qrcode.js
+          node --check webui/mobile/app.js
+          node --check webui/mobile/ux-refine.js
+          node --check webui/mobile/sw.js
+
+      - name: Build complete Windows application ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python tools/make_release.py "$env:RUNNER_TEMP\complete-release" --zip --no-ffmpeg
+          if ($LASTEXITCODE -ne 0) { throw "Full release packaging failed." }
+          $zip = Get-ChildItem -LiteralPath "$env:RUNNER_TEMP\complete-release" -Filter "*-full.zip" -Recurse | Select-Object -First 1
+          if (-not $zip) { throw "Full application ZIP was not created." }
+          $smoke = Join-Path $env:RUNNER_TEMP "full-package-smoke"
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $smoke -Force
+          $app = Get-ChildItem -LiteralPath $smoke -Directory | Select-Object -First 1
+          foreach ($relative in @(
+            "bin\tela.exe",
+            "bin\tela.dll",
+            "bin\cudart64_12.dll",
+            "bin\cublasLt64_12.dll",
+            "python\python.exe",
+            "webui\server.py",
+            "webui\mobile_server.py",
+            "webui\mobile\index.html",
+            "webui\static\qrcode.js"
+          )) {
+            if (-not (Test-Path -LiteralPath (Join-Path $app.FullName $relative) -PathType Leaf)) { throw "Package is missing $relative" }
+          }
+          & (Join-Path $app.FullName "bin\tela.exe") --version
+          if ($LASTEXITCODE -ne 0) { throw "Packaged Tela engine failed its version check." }
+          & (Join-Path $app.FullName "python\python.exe") -c "import http.server, ssl, json; print('Packaged Python runtime OK')"
+          if ($LASTEXITCODE -ne 0) { throw "Packaged Python runtime failed its smoke test." }
+          Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256 | Format-List
+
+      - name: Upload complete test package
+        uses: actions/upload-artifact@v4
+        with:
+          name: complete-multipath-mobile-studio-test
+          path: ${{ runner.temp }}/complete-release/**/*.zip
+          if-no-files-found: error
+          retention-days: 14
