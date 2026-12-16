@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/multi-model-paths
+      - integration/mobile-multipath
     paths:
       - "webui/server.py"
       - "webui/static/app.js"
