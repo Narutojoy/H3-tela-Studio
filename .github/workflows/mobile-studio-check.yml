@@ -7,6 +7,7 @@ on:
     paths:
       - "webui/mobile_server.py"
       - "webui/server.py"
+      - "webui/model_paths.py"
       - "webui/mobile/**"
       - "webui/static/app.js"
       - "webui/static/index.html"
@@ -43,7 +44,7 @@ jobs:
         with:
           node-version: "20"
       - name: Compile mobile gateway and desktop worker
-        run: python -m py_compile webui/mobile_server.py webui/server.py
+        run: python -m py_compile webui/mobile_server.py webui/server.py webui/model_paths.py
       - name: Test mobile gateway filtering and authentication
         run: python -m unittest discover -s tests -p "test_mobile*.py"
       - name: Check mobile JavaScript syntax
