@@ -2603,18 +2603,19 @@ def run_job(job):
             raise RuntimeError("局部重绘：没有底片可以改")
         req = apply_inpaint(job, req, inp, canvas, trim)
     if tela_caps()["new"]:
-        have = {x["name"] for x in list_refmods()}
+        available = list_refmods()
         for rm in job.get("refmods") or []:
             nm = str(rm.get("name") or "")
-            if nm not in have:
+            found = next((x for x in available if x["name"] == nm), None)
+            if not found:
                 raise RuntimeError(f"RefMod 不在了：{nm}。在右边「RefMod」里去掉它，或重新做一个")
             try:
                 st, cp = max(0.0, min(1.0, float(rm.get("strength", 1)))), max(1, min(10, int(rm.get("copies", 1))))
             except (TypeError, ValueError):
                 st, cp = 1.0, 1
             req.setdefault("options", [])
-            # 一律给完整文件路径（中文换成英文的）：按名字找时 tela 只看启动那会儿的模型目录，之后新做的会找不到
-            tgt = ascii_path(refmod_dir() / f"{nm}.safetensors")
+            # 使用扫描到的真实文件路径，允许 RefMod 存在任一模型根目录。
+            tgt = ascii_path(found["file"])
             req["options"] = list(req["options"]) + [f"refmod={tgt}:{st:g}:{cp}"]
     if job.get("extras"):
         req = apply_extras(job, req, inp)
