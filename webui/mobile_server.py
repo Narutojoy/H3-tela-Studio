@@ -1,9 +1,10 @@
 """Mobile Studio gateway for H3-tela Studio.
 
-The gateway binds to one explicit IP address, keeps the original H3-tela
-server on 127.0.0.1, and requires a bearer token. It exposes allowlisted
-status reads, history-ID video playback, bounded uploads, and constrained
-T2V, I2V, and reference-video job submission.
+The integrated desktop service binds only to detected private IPv4 interface
+addresses (never a wildcard address), keeps the original H3-tela server on
+127.0.0.1, and requires a bearer token. It exposes allowlisted status reads,
+history-ID video playback, bounded uploads, and constrained T2V, I2V, and
+reference-video job submission.
 """
 from __future__ import annotations
 
