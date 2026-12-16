@@ -7,6 +7,7 @@ on:
       - integration/mobile-multipath
     paths:
       - "webui/server.py"
+      - "webui/model_paths.py"
       - "webui/static/app.js"
       - ".github/workflows/validate-studio.yml"
   workflow_dispatch:
@@ -18,6 +19,6 @@ jobs:
       - name: Checkout Studio
         uses: actions/checkout@v4
       - name: Check Python syntax
-        run: python -m py_compile webui/server.py
+        run: python -m py_compile webui/server.py webui/model_paths.py
       - name: Check JavaScript syntax
         run: node --check webui/static/app.js
