@@ -123,7 +123,21 @@ jobs:
             $imports = (& dumpbin.exe /nologo /dependents $probeExe 2>&1 | Out-String)
             Write-Host $imports
             $searchDirs = @($env:PATH -split ";" | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) })
-            $depNames = [regex]::Matches($imports, '(?im)^\\s*([A-Za-z0-9_.+-]+\\.dll)\\s*
+            $depNames = @()
+            foreach ($line in ($imports -split "`r?`n")) {
+              $name = $line.Trim()
+              if ($name -match '^[A-Za-z0-9_.+-]+\.dll$') { $depNames += $name }
+            }
+            foreach ($dep in ($depNames | Select-Object -Unique)) {
+              $found = $false
+              foreach ($dir in $searchDirs) {
+                if (Test-Path -LiteralPath (Join-Path $dir $dep)) { $found = $true; break }
+              }
+              if (-not $found) { Write-Host "UNRESOLVED IMPORT: $dep" }
+            }
+            Write-Host "::endgroup::"
+          }
+          ctest --test-dir tela-src/build -L cpu --output-on-failure
           if ($LASTEXITCODE -ne 0) {
             Write-Host "::group::Verbose rerun of failed tests"
             ctest --test-dir tela-src/build -L cpu --rerun-failed -VV
