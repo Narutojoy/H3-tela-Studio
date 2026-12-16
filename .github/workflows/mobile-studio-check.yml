@@ -1,0 +1,87 @@
+name: Mobile Studio source checks
+
+on:
+  push:
+    branches:
+      - mobile-studio-mvp
+    paths:
+      - "webui/mobile_server.py"
+      - "webui/server.py"
+      - "webui/mobile/**"
+      - "webui/static/app.js"
+      - "webui/static/index.html"
+      - "webui/static/qrcode.js"
+      - "webui/static/qrcode-LICENSE.txt"
+      - "tools/make_release.py"
+      - "tools/build_update.py"
+      - "tests/**"
+      - ".github/workflows/mobile-studio-check.yml"
+  pull_request:
+    paths:
+      - "webui/mobile_server.py"
+      - "webui/server.py"
+      - "webui/mobile/**"
+      - "webui/static/app.js"
+      - "webui/static/index.html"
+      - "webui/static/qrcode.js"
+      - "webui/static/qrcode-LICENSE.txt"
+      - "tools/make_release.py"
+      - "tools/build_update.py"
+      - "tests/**"
+      - ".github/workflows/mobile-studio-check.yml"
+
+jobs:
+  python-and-javascript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Compile mobile gateway and desktop worker
+        run: python -m py_compile webui/mobile_server.py webui/server.py
+      - name: Test mobile gateway filtering and authentication
+        run: python -m unittest discover -s tests -p "test_mobile*.py"
+      - name: Check mobile JavaScript syntax
+        run: |
+          node --check webui/static/app.js
+          node --check webui/static/qrcode.js
+          node -e "const qrcode=require('./webui/static/qrcode.js');const q=qrcode(0,'M');q.addData('http://127.0.0.1:8788/mobile/#token=test');q.make();if(!q.createSvgTag(5,8).includes('<svg'))process.exit(1)"
+          node --check webui/mobile/app.js
+          node --check webui/mobile/ux-refine.js
+          node --check webui/mobile/sw.js
+
+  package-overlay:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stage mobile overlay
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP "mobile-studio-overlay"
+          $webui = Join-Path $stage "webui"
+          New-Item -ItemType Directory -Force -Path $webui | Out-Null
+          Copy-Item "webui/mobile_server.py" $webui
+          Copy-Item "webui/server.py" $webui
+          Copy-Item "webui/mobile" $webui -Recurse
+          $static = Join-Path $webui "static"
+          New-Item -ItemType Directory -Force -Path $static | Out-Null
+          Copy-Item "webui/static/index.html" $static
+          Copy-Item "webui/static/app.js" $static
+          Copy-Item "webui/static/qrcode.js" $static
+          Copy-Item "webui/static/qrcode-LICENSE.txt" $static
+          Copy-Item "docs/MOBILE_STUDIO_INSTALL.txt" (Join-Path $stage "INSTALL.txt")
+          $version = (Get-Content "webui/version.json" -Raw | ConvertFrom-Json).version
+          $out = Join-Path $env:GITHUB_WORKSPACE "Mobile-Studio-$version-test.zip"
+          Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $out -CompressionLevel Optimal
+          if (-not (Test-Path -LiteralPath $out -PathType Leaf)) { throw "ZIP was not created" }
+      - name: Upload test package
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-studio-test-package
+          path: Mobile-Studio-*-test.zip
+          if-no-files-found: error
+          retention-days: 14

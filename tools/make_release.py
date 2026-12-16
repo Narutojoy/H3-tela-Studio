@@ -37,6 +37,12 @@ README = """小肥猴 H3-tela Studio
    已经有 ComfyUI 的话，也可以不解压：打开软件 → 右上角设置 → 模型目录，填 ComfyUI 的 models 文件夹。
 2. 双击「小肥猴H3-tela Studio.exe」。关掉窗口，后台和 tela 会一起停。
 
+手机端 Mobile Studio（实验版）
+手机网关随桌面程序自动启动和退出。点击桌面顶部的「手机控制」图标，用手机相机扫描二维码即可打开手机网页并自动登录，不需要单独运行脚本或手动输入令牌。
+二维码在本机生成，不会向第三方二维码服务发送令牌。二维码本身包含一次性登录令牌，请勿公开分享。每次启动桌面程序都会生成新令牌。
+本服务只提供 HTTP。如需 HTTPS，请使用已有反向代理终止 TLS；证书由反向代理管理。普通 HTTP 下浏览器可能不启用 PWA 安装和离线缓存。
+不要把手机服务端口暴露到不可信网络。PWA 只缓存网页静态外壳，不缓存 API、历史视频或生成结果。远程网络接入由用户现有网络自行负责，软件不配置或检测任何 VPN。详细说明见项目源码仓库的 docs/MOBILE_STUDIO_MVP.md。
+
 更新
 设置 → 软件更新 → 检查更新。只更新程序文件，models、素材、成片和设置都不会动。
 没有网络时，可以在同一个地方选「从本地更新包安装」。
@@ -85,6 +91,30 @@ def copy_tree(src: Path, dst: Path, skip=()):
             shutil.copy2(p, dst / rel)
 
 
+def require_bundled_python(root: Path):
+    """Fail early rather than creating a release missing its documented Python runtime."""
+    executable = root / "python" / "python.exe"
+    if not executable.is_file():
+        raise FileNotFoundError(
+            f"缺少随包发布的 Python 运行时：{executable}。"
+            "请先准备 python\\python.exe，再执行完整发布打包。"
+        )
+    return executable
+
+
+def copy_mobile_assets(webui_src: Path, webui_dest: Path):
+    """把移动网关和独立页面带入完整 Windows 发布目录。"""
+    webui_dest.mkdir(parents=True, exist_ok=True)
+    gateway = webui_src / "mobile_server.py"
+    if not gateway.is_file():
+        raise FileNotFoundError(f"缺少移动端网关：{gateway}")
+    shutil.copy2(gateway, webui_dest / gateway.name)
+    mobile = webui_src / "mobile"
+    if not mobile.is_dir():
+        raise FileNotFoundError(f"缺少移动端页面目录：{mobile}")
+    copy_tree(mobile, webui_dest / "mobile")
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("output", type=Path)
@@ -94,6 +124,7 @@ def main():
     a.add_argument("--refresh", action="store_true", help="这个版本还没发出去、想重做时用：在原目录上覆盖")
     a.add_argument("--no-engine", action="store_true")
     o = a.parse_args()
+    require_bundled_python(ROOT)
     version = json.loads((ROOT / "webui" / "version.json").read_text(encoding="utf-8-sig"))["version"]
     sv = short(version)
     dest = o.output.resolve() / sv / NAME
@@ -109,6 +140,7 @@ def main():
         if not (web / extra.name).exists():
             shutil.copy2(extra, web / extra.name)
     copy_tree(ROOT / "webui" / "static", web / "static")
+    copy_mobile_assets(ROOT / "webui", web)
     for d in ("python", "assets", "presets", "lib", "include") + (() if o.no_engine else ("bin",)):
         if (ROOT / d).is_dir():
             copy_tree(ROOT / d, dest / d)

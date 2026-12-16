@@ -2855,6 +2855,44 @@ addEventListener('message', e => {
 });
 function renderThemeBtn() { $('#bTheme').innerHTML = ic(document.documentElement.classList.contains('theme-dark') ? 'sun' : 'moon'); }
 
+async function openMobileAccess() {
+  let access;
+  try { access = await api('/api/mobile/access'); }
+  catch (_) { toast('读取手机控制状态失败', 'err'); return; }
+  if (!access || !access.enabled) {
+    openDrawer('手机控制', `<div class="set-col"><b>手机服务暂不可用</b><span>${esc(access && access.error || '请确认电脑已连接局域网后重启小肥猴。')}</span></div>`);
+    return;
+  }
+  const urls = Array.isArray(access.urls) && access.urls.length ? access.urls : [access.url];
+  const options = urls.map((url, i) => `<option value="${esc(url)}">${esc(url)}</option>`).join('');
+  openDrawer('手机控制', `
+    <div class="set-col"><b>扫码连接手机</b><span>用手机相机扫描二维码即可打开手机控制页面并自动登录。二维码在本机生成，包含本次运行的访问令牌，只扫描你自己的设备，不要公开分享。</span></div>
+    <div id="mobileQr" style="display:flex;justify-content:center;align-items:center;padding:18px;background:#fff;border-radius:14px;margin:8px auto 18px;width:260px;min-height:260px;box-sizing:border-box"></div>
+    <div class="set-col"><b>选择手机可访问的网络地址</b><select id="mobileAddress">${options}</select></div>
+    <div class="set-col"><b>手机访问地址</b><input id="mobileAccessUrl" readonly><button class="btn" id="mobileCopyUrl">复制地址</button></div>
+    <div class="set-col"><b>首次登录令牌</b><input id="mobileAccessToken" readonly value="${esc(access.token)}"><button class="btn" id="mobileCopyToken">复制令牌</button><span>令牌每次启动小肥猴时重新生成，关闭桌面端后失效。</span></div>
+  `);
+  const renderPairingQr = () => {
+    const url = $('#mobileAddress').value;
+    $('#mobileAccessUrl').value = url;
+    try {
+      if (typeof qrcode !== 'function') throw new Error('二维码组件未加载');
+      const qr = qrcode(0, 'M');
+      qr.addData(url + '#token=' + encodeURIComponent(access.token));
+      qr.make();
+      $('#mobileQr').innerHTML = qr.createSvgTag(5, 8);
+      const svg = $('#mobileQr').querySelector('svg');
+      if (svg) { svg.style.width = '224px'; svg.style.height = '224px'; svg.style.maxWidth = '100%'; }
+    } catch (_) {
+      $('#mobileQr').textContent = '二维码暂时无法生成，请复制地址和令牌手动登录。';
+    }
+  };
+  renderPairingQr();
+  $('#mobileAddress').onchange = renderPairingQr;
+  $('#mobileCopyUrl').onclick = async () => { try { await navigator.clipboard.writeText($('#mobileAccessUrl').value); toast('手机地址已复制', 'ok'); } catch (_) { toast('请手动复制地址', 'info'); } };
+  $('#mobileCopyToken').onclick = async () => { try { await navigator.clipboard.writeText(access.token); toast('登录令牌已复制', 'ok'); } catch (_) { toast('请手动复制令牌', 'info'); } };
+}
+
 async function init() {
   loadState();
   $('#bLib').innerHTML = ic('layers'); $('#bLog').innerHTML = ic('terminal'); $('#bFree').innerHTML = ic('zap'); $('#bFree').onclick = e => { e.stopPropagation(); freeMenu(); }; $('#bSet').innerHTML = ic('sliders'); renderThemeBtn();
@@ -2863,6 +2901,8 @@ async function init() {
   renderTabs();
   try { [CFG, SETTINGS] = await Promise.all([api('/api/config'), api('/api/settings').then(r => { APP_VER = vs(r.version || ''); return r.settings; })]); } catch (e) { toast('读取模型列表失败', 'err'); }
   bindAssets(); bindComposer(); bindInspector(); bindDock();
+  $('#bMobile').innerHTML = ic('smartphone');
+  $('#bMobile').onclick = openMobileAccess;
   $('#bLib').onclick = () => openLib(); $('#bLib2').onclick = () => openLib();
   $('#bLog').onclick = openLog; $('#bSet').onclick = openSettings;
   $('#status').onclick = statusMenu;

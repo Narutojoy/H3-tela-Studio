@@ -1,0 +1,21 @@
+{
+  "id": "/mobile/",
+  "name": "小肥猴 Mobile Studio",
+  "short_name": "小肥猴",
+  "description": "H3-tela Studio 手机工作台",
+  "lang": "zh-CN",
+  "start_url": "/mobile/",
+  "scope": "/mobile/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#10131a",
+  "theme_color": "#10131a",
+  "icons": [
+    {
+      "src": "/mobile/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
