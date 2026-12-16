@@ -47,7 +47,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $installer)) { throw "CUDA 13.4.3 installer download failed." }
           $installerHash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($installerHash -ne "35296d52a972c931a70cf8084120e3a0f0479de13f12527fcebfe8fbcaf5399c") { throw "CUDA 13.4.3 installer checksum mismatch: $installerHash" }
-          $p = Start-Process -FilePath $installer -ArgumentList "-s crt_13.4 cccl_13.4 nvcc_13.4 nvvm_13.4 nvptxcompiler_13.4 nvjitlink_13.4 nvrtc_13.4 cudart_13.4 cublas_13.4 cublas_dev_13.4 nvml_dev_13.4" -Wait -PassThru
+          $p = Start-Process -FilePath $installer -ArgumentList "-s crt_13.4 nvcc_13.4 nvvm_13.4 nvptxcompiler_13.4 nvjitlink_13.4 nvrtc_13.4 cudart_13.4 cublas_13.4 cublas_dev_13.4 nvml_dev_13.4" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "CUDA 13.4.3 installer failed: $($p.ExitCode)" }
           $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4"
           if (-not (Test-Path "$cudaPath\bin\nvcc.exe")) { throw "nvcc.exe missing" }
