@@ -35,6 +35,7 @@ README = """小肥猴 H3-tela Studio
      models\\loras\\...              LoRA
      models\\text_encoders\\... 、models\\vae\\... 等
    已经有 ComfyUI 的话，也可以不解压：打开软件 → 右上角设置 → 模型目录，填 ComfyUI 的 models 文件夹。
+   也可以在「模型目录」里每行填写一个完整路径，配置多个硬盘上的模型根目录；按填写顺序搜索，不需要复制或移动模型。
 2. 双击「小肥猴H3-tela Studio.exe」。关掉窗口，后台和 tela 会一起停。
 
 手机端 Mobile Studio（实验版）
