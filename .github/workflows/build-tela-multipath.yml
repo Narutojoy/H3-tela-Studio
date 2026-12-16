@@ -42,12 +42,13 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $installer = "$env:RUNNER_TEMP\cuda_cu134_windows_network.exe"
-          curl.exe -fsSL "https://developer.download.nvidia.com/compute/cuda/13.4.1/network_installers/cuda_13.4.3_windows_x86_64.exe" -o $installer
-          $p = Start-Process -FilePath $installer -ArgumentList "-s crt_13.4 nvcc_13.4 cudart_13.4 cublas_13.4 cublas_dev_13.4 nvml_dev_13.4" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "CUDA 13.4.3 installer failed: $($p.ExitCode)" }
+          $installer = "$env:RUNNER_TEMP\cuda_13.4.3_windows_x86_64.exe"
+          curl.exe -fsSL "https://developer.download.nvidia.com/compute/cuda/13.4.3/local_installers/cuda_13.4.3_windows_x86_64.exe" -o $installer
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $installer)) { throw "CUDA 13.4.3 installer download failed." }
           $installerHash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($installerHash -ne "35296d52a972c931a70cf8084120e3a0f0479de13f12527fcebfe8fbcaf5399c") { throw "CUDA 13.4.3 installer checksum mismatch: $installerHash" }
+          $p = Start-Process -FilePath $installer -ArgumentList "-s crt_13.4 nvcc_13.4 cudart_13.4 cublas_13.4 cublas_dev_13.4 nvml_dev_13.4" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "CUDA 13.4.3 installer failed: $($p.ExitCode)" }
           $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4"
           if (-not (Test-Path "$cudaPath\bin\nvcc.exe")) { throw "nvcc.exe missing" }
           "CUDA_PATH=$cudaPath" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
