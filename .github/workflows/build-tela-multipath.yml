@@ -115,26 +115,11 @@ jobs:
           $dllDirs | ForEach-Object { Write-Host "DLL directory: $_" }
           Write-Host "CUDA runtime directory: $cudaBin"
 
-          # Diagnose Windows loader failures before running the suite. A 0xc0000135
-          # exit means the process loader could not resolve a dependent DLL.
+          # Print the direct DLL imports of a representative failing executable.
           $probeExe = Join-Path $buildRoot "test_cli_combinations.exe"
           if (Test-Path -LiteralPath $probeExe) {
             Write-Host "::group::DLL imports for failing test executable"
-            $imports = (& dumpbin.exe /nologo /dependents $probeExe 2>&1 | Out-String)
-            Write-Host $imports
-            $searchDirs = @($env:PATH -split ";" | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) })
-            $depNames = @()
-            foreach ($line in ($imports -split "`r?`n")) {
-              $name = $line.Trim()
-              if ($name -match '^[A-Za-z0-9_.+-]+\.dll$') { $depNames += $name }
-            }
-            foreach ($dep in ($depNames | Select-Object -Unique)) {
-              $found = $false
-              foreach ($dir in $searchDirs) {
-                if (Test-Path -LiteralPath (Join-Path $dir $dep)) { $found = $true; break }
-              }
-              if (-not $found) { Write-Host "UNRESOLVED IMPORT: $dep" }
-            }
+            dumpbin.exe /nologo /dependents $probeExe
             Write-Host "::endgroup::"
           }
           ctest --test-dir tela-src/build -L cpu --output-on-failure
