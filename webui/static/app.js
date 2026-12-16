@@ -583,7 +583,7 @@ function renderAssets() {
     let body = '';
     if (sl.plain) {
       const x = items[0];
-      body = x ? `<div class="alist" data-drop="${sl.key}"><div class="acard vref" title="${esc(x.name)}"><div class="ic pv">${x.kind === 'image' || x.poster ? `<img src="${fileUrl(x.poster || x.path)}" alt="">` : ic('video')}</div><div class="t"><b>${esc(x.name)}</b><span>${sl.plain}${x.kind === 'video' && x.meta && x.meta.duration ? ' · ' + secs(x.meta.duration) : ''}</span></div><button class="mini-x" data-rm="${sl.key}:0">${ic('x', 's')}</button></div></div>`
+      body = x ? `<div class="alist" data-drop="${sl.key}"><div class="acard vref" title="${esc(x.label || x.name)}"><div class="ic pv">${x.kind === 'image' || x.poster ? `<img src="${fileUrl(x.poster || x.path)}" alt="">` : ic('video')}</div><div class="t"><b>${esc(x.name)}</b><span>${sl.plain}${x.kind === 'video' && x.meta && x.meta.duration ? ' · ' + secs(x.meta.duration) : ''}</span></div><button class="mini-x" data-rm="${sl.key}:0">${ic('x', 's')}</button></div></div>`
         : ups.length ? `<div class="drop" style="min-height:72px"><b>上传中 ${ups[0].pct}%</b></div>` : dropHtml(sl, true);
     } else if (sl.kind === 'image' && sl.multi) {
       if (!items.length && !ups.length) body = dropHtml(sl);
