@@ -56,8 +56,8 @@ class MultiModelPathTests(unittest.TestCase):
             self.assertEqual({Path(x["file"]).parent for x in result["loras"]}, {root_a / "loras", root_b / "loras"})
             self.assertEqual({x["source"] for x in result["checkpoints"]}, {str(root_a), str(root_b)})
             self.assertEqual(
-                Path(server.extra_path("latent_upscale_models/latent_upscaler.safetensors")),
-                root_a / "latent_upscale_models" / "latent_upscaler.safetensors",
+                Path(server.extra_path("latent_upscale_models/latent_upscaler.safetensors")).resolve(),
+                (root_a / "latent_upscale_models" / "latent_upscaler.safetensors").resolve(),
             )
 
 
