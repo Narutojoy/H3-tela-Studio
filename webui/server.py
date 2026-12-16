@@ -1657,7 +1657,10 @@ def scan_extras_all():
             merged[k].extend(data.get(k, []))
         for k, v in data.get("upscalers", {}).items():
             ups[k] = ups.get(k, False) or v
-    merged["upscalers"] = ups
+    # 超分主模型和 VAE 可以分散在不同根目录；统一用全局扫描结果判断是否齐全。
+    all_ups = ups_files()
+    merged["upscalers"] = {("relayvsr-x2" if k == "relayvsr" else k): bool(v["dit"] and v["vae"])
+                           for k, v in all_ups.items()}
     return merged
 
 
