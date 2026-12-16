@@ -113,7 +113,7 @@ jobs:
           $cudaDllDirs = @($cudaDllFiles | Select-Object -ExpandProperty DirectoryName -Unique)
           foreach ($requiredDll in @("cudart64_13.dll", "cublasLt64_13.dll", "cublas64_13.dll")) {
             $matches = @($cudaDllFiles | Where-Object { $_.Name -ieq $requiredDll })
-            if ($matches.Count -eq 0) { throw "Required CUDA runtime DLL missing from $cudaRoot: $requiredDll" }
+            if ($matches.Count -eq 0) { throw ("Required CUDA runtime DLL missing from {0}: {1}" -f $cudaRoot, $requiredDll) }
             $matches | ForEach-Object { Write-Host "CUDA DLL found: $($_.FullName)" }
           }
           $pathEntries = @($dllDirs) + @($cudaDllDirs) + @($env:PATH -split ";")
