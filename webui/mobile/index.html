@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#10131a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/mobile/manifest.webmanifest">
+  <link rel="icon" href="/mobile/icon.svg" type="image/svg+xml">
+  <title>小肥猴 Mobile Studio</title>
+  <link rel="stylesheet" href="/mobile/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">H3-TELA STUDIO</p>
+      <h1>Mobile Studio</h1>
+    </div>
+    <div class="topbar-actions">
+      <button id="theme-toggle" class="secondary theme-toggle" type="button" aria-label="切换外观">外观：跟随系统</button>
+      <button id="install-app" class="secondary" type="button" hidden>安装到手机</button>
+      <span id="connection" class="pill muted">未连接</span>
+    </div>
+  </header>
+
+  <main>
+    <section id="login-panel" class="panel login-panel">
+      <h2>连接电脑工作台</h2>
+      <p class="muted-text">输入在电脑上配置的 Mobile Studio 访问令牌。令牌只保存在当前浏览器会话中。</p>
+      <label for="token">访问令牌</label>
+      <input id="token" type="password" autocomplete="current-password" placeholder="粘贴访问令牌">
+      <button id="connect" class="primary">连接</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </section>
+
+    <section id="dashboard" hidden>
+      <div class="section-heading">
+        <div><p class="eyebrow">H3 VIDEO WORKSPACE</p><h2>视频创作</h2></div>
+        <button id="refresh" class="secondary">刷新</button>
+      </div>
+      <section class="tab-panel" data-tab-panel="create">
+      <section class="panel">
+        <div class="section-heading compact"><h2>生成任务</h2><span class="muted-text">T2V · 首尾帧 · 参考视频</span></div>
+        <section class="form-group mode-group">
+          <div class="group-heading"><span class="group-kicker">01 / MODE</span><h3>选择生成方式</h3><p>先选择任务类型，再填写对应素材。</p></div>
+        <div class="mode-switch" role="group" aria-label="生成模式">
+          <button type="button" class="mode-card active" data-mode="t2v" aria-pressed="true"><strong>文生视频</strong><small>文字描述直接生成</small></button>
+          <button type="button" class="mode-card" data-mode="fl" aria-pressed="false"><strong>首尾帧</strong><small>用图片控制画面起止</small></button>
+          <button type="button" class="mode-card" data-mode="ref" aria-pressed="false"><strong>参考生视频</strong><small>参考动作与镜头</small></button>
+        </div>
+        <select id="job-mode" class="visually-hidden" aria-hidden="true" tabindex="-1"><option value="t2v">文本转视频（T2V）</option><option value="fl">首尾帧图生视频（I2V）</option><option value="ref">参考视频生成（动作/镜头参考）</option></select>
+        <div id="job-frame-assets" hidden>
+          <label>首帧图片（必选）</label>
+          <div id="job-first-frame-grid" class="media-card-grid"></div>
+          <select id="job-first-frame" class="visually-hidden"><option value="">读取素材库中…</option></select>
+          <label>尾帧图片（可选）</label>
+          <div id="job-last-frame-grid" class="media-card-grid"></div>
+          <select id="job-last-frame" class="visually-hidden"><option value="">不指定尾帧</option></select>
+        </div>
+        <div id="job-ref-assets" hidden>
+          <label for="job-ref-preset">参考视频预设</label>
+          <select id="job-ref-preset"><option value="default">标准参考视频</option><option value="remake">Viggle Remake（6 步 / CFG 1）</option></select>
+          <p class="muted-text">Remake 会自动将参考视频排在人物图之前，并使用桌面端同款 Sigma 和参数。需要主参考视频，以及至少一张人物图或一个 RefMod。</p>
+          <div class="asset-picker-heading"><button id="job-assets-refresh" type="button" class="text-button">刷新素材</button></div>
+          <div id="job-reference-video-grid" class="media-card-grid video-card-grid"><p class="muted-text">正在读取视频素材…</p></div>
+          <select id="job-reference-video" class="visually-hidden"><option value="">正在读取素材库…</option></select>
+          <p id="job-video-status" class="field-status" role="status">正在读取视频素材列表…</p>
+          <div id="job-video-trim" class="video-trim-panel" hidden>
+            <div class="video-preview-heading"><strong>参考视频预览</strong><button id="job-video-preview-expand" type="button" class="secondary">放大预览</button></div>
+            <div id="job-video-preview-stage" class="video-preview-stage">
+              <video id="job-video-preview" playsinline preload="metadata"></video>
+              <button id="job-video-preview-close" type="button" class="secondary video-preview-close" hidden>收起预览</button>
+            </div>
+            <div class="video-preview-controls">
+              <div class="video-preview-time"><span id="job-video-current-time">00:00.00</span><span id="job-video-duration-label">00:00.00</span></div>
+              <input id="job-video-seek" type="range" min="0" max="1" step="0.0416667" value="0" aria-label="视频播放进度">
+              <div class="video-frame-controls">
+                <button id="job-video-frame-back" type="button" class="secondary">上一帧</button>
+                <button id="job-video-play-toggle" type="button" class="secondary">播放</button>
+                <button id="job-video-frame-forward" type="button" class="secondary">下一帧</button>
+              </div>
+              <div class="video-mark-controls">
+                <button id="job-video-mark-start" type="button" class="secondary">设为截取开始点</button>
+                <button id="job-video-mark-end" type="button" class="secondary">设为截取结束点</button>
+              </div>
+              <p class="muted-text">拖动进度条可定位画面；上一帧 / 下一帧按约 1/24 秒微调。播放预览不会改变截取范围。</p>
+            </div>
+            <div class="video-trim-heading">
+              <div><strong>截取片段</strong><span id="job-video-total" class="muted-text">视频总长 —</span></div>
+              <button id="job-video-trim-all" type="button" class="secondary video-trim-all">选整段</button>
+            </div>
+            <div id="job-video-trim-track" class="video-trim-track" data-duration="0" aria-label="拖动两端选择参考视频片段">
+              <div id="job-video-trim-selection" class="video-trim-selection"></div>
+              <div id="job-video-trim-start-handle" class="video-trim-handle" data-trim-handle="start" role="slider" tabindex="0" aria-label="截取开始位置"></div>
+              <div id="job-video-trim-end-handle" class="video-trim-handle" data-trim-handle="end" role="slider" tabindex="0" aria-label="截取结束位置"></div>
+            </div>
+            <p id="job-video-trim-readout" class="video-trim-readout">已选 6.0 秒</p>
+            <div class="job-grid">
+              <div><label for="job-clip-start">开始（秒）</label><input id="job-clip-start" type="number" min="0" step="0.1" value="0"></div>
+              <div><label for="job-clip-end">结束（秒）</label><input id="job-clip-end" type="number" min="1" step="0.1" value="6"></div>
+            </div>
+            <p id="job-video-trim-note" class="muted-text">拖动时间轴两端可精确选择片段，也可以直接修改开始和结束时间。</p>
+          </div>
+          <div class="job-grid video-meta-main">
+            <div>
+              <label for="job-reference-video-size">主参考视频读取大小</label>
+              <select id="job-reference-video-size"><option value="">原大小</option><option value="0.5mp">0.5 MP</option><option value="0.23mp">0.23 MP</option></select>
+            </div>
+            <div>
+              <label for="job-reference-video-windows">只用于窗口（可选）</label>
+              <input id="job-reference-video-windows" type="text" maxlength="80" placeholder="全部窗口，或 0-2、0,2">
+            </div>
+          </div>
+          <p class="muted-text">每段视频可单独降低读取大小，或指定参与哪些分窗口。窗口编号从 0 开始；填写窗口范围前，请先在高级参数中启用分窗口。</p>
+          <label for="job-reference-image-size">参考图片读入大小</label>
+          <select id="job-reference-image-size"><option value="">匹配成片大小（默认）</option><option value="max">最大（短边 2048）</option></select>
+          <p class="muted-text">最大尺寸保留更多细节，但更占显存、处理更慢。每张人物图也可单独设为“仅提示”。</p>
+          <p class="muted-text">每张参考图还可填写外观或环境补充描述；非第一张图片可标记为场景图，供自动扩写使用。</p>
+          <label>人物参考图（可选，最多 12 张，顺序对应 Picture 1、Picture 2…） <span id="job-person-image-count" class="selection-count" aria-live="polite">已选 0 项</span></label>
+          <div id="job-person-images" class="asset-check-list"><p class="muted-text">读取素材库中…</p></div>
+          <label>附加参考视频（可选，最多 3 段，对应 Video 2–4）</label>
+          <div id="job-extra-videos" class="asset-check-list"><p class="muted-text">读取素材库中…</p></div>
+          <p class="muted-text">每段附加视频可单独设置读入尺寸；启用长视频分窗口时，还可限定它参与的窗口（从 0 开始，例如 0、0-2、0,2）。</p>
+          <label>音频参考（可选，最多 3 段，对应 Audio 1–3）</label>
+          <div id="job-audio-references" class="asset-check-list"><p class="muted-text">读取素材库中…</p></div>
+          <details id="job-refmod-settings" class="advanced-options">
+            <summary>RefMod 人物 / 物体特征（可选）</summary>
+            <p class="muted-text">选择电脑端已制作的 RefMod，可重复使用已编码的人物、物体或风格特征。</p>
+            <div id="job-refmods-list" class="asset-check-list"><p class="muted-text">读取 RefMod 列表中…</p></div>
+            <p class="muted-text">每个 RefMod 可单独设置强度和重复次数；最多选择 8 个。</p>
+            <details class="refmod-create">
+              <summary>用素材库图片制作新的 RefMod</summary>
+              <label for="job-refmod-new-name">RefMod 名称</label>
+              <input id="job-refmod-new-name" type="text" maxlength="48" pattern="[A-Za-z0-9_-]+" placeholder="例如 hero_character">
+              <label for="job-refmod-concept">参考类型</label>
+              <select id="job-refmod-concept">
+                <option value="character">人物</option>
+                <option value="object">物体</option>
+                <option value="style">风格</option>
+                <option value="scene">场景</option>
+              </select>
+              <label for="job-refmod-description">补充描述（可选）</label>
+              <input id="job-refmod-description" type="text" maxlength="300" placeholder="最多 300 个字符">
+              <label>选择 1–8 张图片</label>
+              <div id="job-refmod-build-images" class="asset-check-list"><p class="muted-text">读取图片素材中…</p></div>
+              <button id="job-refmod-build" type="button" class="secondary" disabled>制作 RefMod</button>
+              <p class="muted-text">制作会占用显卡，耗时视图片和电脑性能而定。完成后会自动加入本次生成可选列表。</p>
+            </details>
+          </details>
+          <label for="job-audio-mode">声音处理</label>
+          <select id="job-audio-mode"><option value="generate">生成声音</option><option value="forced">沿用参考视频原声</option><option value="none">无声</option></select>
+          <div id="job-audio-window-wrap" hidden>
+            <label class="inline-check"><input id="job-audio-window-enabled" type="checkbox"> 只锁定原片声音的一段区间</label>
+            <div id="job-audio-window-controls" class="job-grid" hidden>
+              <div><label for="job-audio-window-start">声音开始（秒）</label><input id="job-audio-window-start" type="number" min="0" step="0.05" value="0"></div>
+              <div><label for="job-audio-window-end">声音结束（秒）</label><input id="job-audio-window-end" type="number" min="0" step="0.05" placeholder="片段结束"></div>
+            </div>
+            <p class="muted-text">仅在参考视频原声模式下生效；时间相对于当前截取片段。不能与局部重绘或 latent 二采同时使用。</p>
+          </div>
+          <details class="advanced-options">
+            <summary>局部重绘（仅参考视频模式）</summary>
+            <label for="job-inpaint-mode">重绘方式</label>
+            <select id="job-inpaint-mode"><option value="">关闭</option><option value="face">自动找脸（重绘脸部）</option><option value="mask">使用遮罩</option></select>
+            <div id="job-inpaint-controls" hidden>
+              <label for="job-mask-asset">遮罩素材（白色重画、黑色保留）</label>
+              <select id="job-mask-asset"><option value="">请选择图片或遮罩视频</option></select>
+              <div class="job-grid">
+                <div><label for="job-inpaint-denoise">重画强度（0.3–1）</label><input id="job-inpaint-denoise" type="number" min="0.3" max="1" step="0.05" value="0.7"></div>
+                <div><label for="job-mask-grow">遮罩外扩 px</label><input id="job-mask-grow" type="number" min="0" max="256" step="1" value="8"></div>
+                <div><label for="job-mask-feather">边缘羽化 px</label><input id="job-mask-feather" type="number" min="0" max="256" step="1" value="12"></div>
+              </div>
+              <label class="inline-check"><input id="job-mask-invert" type="checkbox"> 反转遮罩</label>
+              <label class="inline-check"><input id="job-facefix" type="checkbox"> 启用 FaceFix 高清修脸（额外增加一次处理）</label>
+            </div>
+            <p class="muted-text">局部重绘以截取的参考视频为底片，只重画遮罩区域；不能与 ControlNet 同时使用。</p>
+          </details>
+          <label class="inline-check"><input id="job-expand-prompt" type="checkbox" checked> 自动扩写人物替换提示词（推荐；已有六段式提示词不会改写）</label>
+          <label class="inline-check"><input id="job-autofix" type="checkbox"> 出片后自动修脸（额外增加一次处理）</label>
+          <label for="job-face-blur">参考视频人脸模糊</label>
+          <select id="job-face-blur"><option value="">关闭</option><option value="auto">自动检测</option><option value="1">等级 1</option><option value="2">等级 2</option><option value="3">等级 3</option><option value="4">等级 4</option><option value="5">等级 5</option></select>
+          <p class="muted-text">自动修脸和人脸模糊只适用于普通参考视频生成；局部重绘时会禁用。两项都会增加处理时间。</p>
+          <p class="muted-text">参考视频截取区间必须在 1–15 秒内。人物参考图用于身份/外观参考。</p>
+        </div>
+        </section>
+      </section>
+      </section>
+      <section class="tab-panel" data-tab-panel="enhance" hidden>
+      <section class="panel">
+        <section class="form-group enhancement-group">
+          <div class="group-heading"><span class="group-kicker">02 / ENHANCE</span><h3>画面增强与控制</h3><p>按需开启，未使用的功能保持收起。</p></div>
+          <details class="advanced-options">
+            <summary>ControlNet 结构控制</summary>
+            <label class="inline-check"><input id="job-controlnet-enabled" type="checkbox"> 启用 ControlNet（额外占用显存）</label>
+            <div id="job-controlnet-controls" hidden>
+              <label for="job-controlnet-model">ControlNet 模型</label>
+              <select id="job-controlnet-model"><option value="">读取模型列表中…</option></select>
+              <label for="job-controlnet-source">控制素材来源</label>
+              <select id="job-controlnet-source"><option value="asset">选择控制图片 / 视频</option><option value="edges">从参考视频自动提取边缘（仅参考视频模式）</option></select>
+              <div id="job-controlnet-media-wrap">
+                <label for="job-controlnet-media">控制图片 / 视频</label>
+                <select id="job-controlnet-media"><option value="">请选择控制素材</option></select>
+              </div>
+              <div class="job-grid">
+                <div><label for="job-controlnet-strength">强度（0–3）</label><input id="job-controlnet-strength" type="number" min="0" max="2" step="0.05" value="1.5"></div>
+                <div><label for="job-controlnet-start">开始进度</label><input id="job-controlnet-start" type="number" min="0" max="1" step="0.05" value="0"></div>
+                <div><label for="job-controlnet-end">结束进度</label><input id="job-controlnet-end" type="number" min="0" max="1" step="0.05" value="0.75"></div>
+              </div>
+            </div>
+            <p class="muted-text">ControlNet 不能与局部重绘或超出单窗口长度的长视频分段同时使用。参考视频模式可自动提取边缘线稿。</p>
+          </details>
+        <details class="advanced-options">
+          <summary>latent 二采放大</summary>
+          <label class="inline-check"><input id="job-latent-enabled" type="checkbox"> 启用 latent 二采（先小图采样，再放大 latent 继续采样）</label>
+          <div id="job-latent-controls" hidden>
+            <label for="job-latent-model">latent 放大模型</label>
+            <select id="job-latent-model"><option value="">正在读取模型列表…</option></select>
+            <p id="job-latent-status" class="field-status" role="status">正在检查 Tela 内核能力和 latent 模型…</p>
+            <div class="job-grid">
+              <div><label for="job-latent-scale">放大倍数（1–4）</label><input id="job-latent-scale" type="number" min="1" max="4" step="0.05" value="1.5"></div>
+              <div><label for="job-latent-mode">二采方式</label><select id="job-latent-mode"><option value="split">分段续采（推荐）</option><option value="refine">整片重采</option><option value="up">只放大，不二采</option></select></div>
+            </div>
+            <div id="job-latent-split">
+              <div class="job-grid">
+                <div><label for="job-latent-s1">一采步数（小图）</label><input id="job-latent-s1" type="number" min="1" max="25" step="1" value="5"></div>
+                <div><label for="job-latent-s2">二采步数（大图）</label><input id="job-latent-s2" type="number" min="1" max="25" step="1" value="1"></div>
+              </div>
+              <p class="muted-text">例如 5+1：前 5 步在原分辨率采样，放大 latent 后再跑 1 步。总步数由这两项决定。</p>
+            </div>
+            <div id="job-latent-refine" hidden>
+              <label for="job-latent-denoise">重采强度（0.2–0.9）</label>
+              <input id="job-latent-denoise" type="number" min="0.2" max="0.9" step="0.05" value="0.55">
+            </div>
+          </div>
+          <p class="muted-text">需要 Tela 支持 latent-upscaler 的新内核及 models/latent_upscale_models 中的模型。长视频分窗口与 latent 二采尚未充分验证。</p>
+        </details>
+        <details class="advanced-options">
+          <summary>像素超分（RelayVSR / SeedVR2）</summary>
+          <label class="inline-check"><input id="job-upscale-enabled" type="checkbox"> 启用像素超分（单独使用时生成后放大；同时启用 latent 时，会在二采完成后自动超分）</label>
+          <div id="job-upscale-controls" hidden>
+            <label for="job-upscale-model">超分模型</label>
+            <select id="job-upscale-model"><option value="">读取模型列表中…</option></select>
+            <div id="job-upscale-relay-controls">
+              <label for="job-upscale-detail">细节强度（RelayVSR 0–1）</label>
+              <input id="job-upscale-detail" type="number" min="0" max="1" step="0.05" value="1">
+              <label for="job-upscale-interval">关键帧间隔（留空使用默认 15）</label>
+              <input id="job-upscale-interval" type="number" min="1" max="120" step="1" placeholder="默认 15">
+            </div>
+            <div id="job-upscale-seed-controls" hidden>
+              <label for="job-upscale-cfix">颜色校正（SeedVR2）</label>
+              <select id="job-upscale-cfix"><option value="lab">Lab（默认）</option><option value="wavelet">小波</option><option value="adain">AdaIN</option><option value="off">关闭</option></select>
+              <label for="job-upscale-tile">分块解码</label>
+              <select id="job-upscale-tile"><option value="0">自动</option><option value="512">512</option><option value="768">768</option><option value="1024">1024</option></select>
+            </div>
+          </div>
+          <p class="muted-text">像素超分在视频生成完成后由 Tela 执行；需要模型及对应 VAE 都已安装。移动端暂不支持 latent 二采后自动串联像素超分。</p>
+        </details>
+        <details id="job-longvideo-settings" class="advanced-options">
+          <summary>长视频分窗口</summary>
+          <label for="job-window-frames">分窗口长度</label>
+          <select id="job-window-frames">
+            <option value="">关闭</option>
+            <option value="141">标准 · 6 秒（141/39 帧）</option>
+            <option value="243">中 · 10 秒（243/39 帧）</option>
+            <option value="362">大 · 15 秒（362/39 帧）</option>
+            <option value="481">特大 · 20 秒（481/39 帧）</option>
+          </select>
+          <p class="muted-text">分窗口重叠固定为 39 帧；窗口长度超过设定值时，Tela 会按分窗口规则处理 CFG。参考视频与附加视频的窗口范围也在生成素材区设置。</p>
+        </details>
+        <details id="job-dial-settings" class="advanced-options">
+          <summary>Dial 风格引导</summary>
+          <p class="muted-text">选择一个或多个 Dial，把提示词理解方向往特定风格推。强度可正可负；锁定后，其他 Dial 会避开这个方向。</p>
+          <div id="job-dials-list" class="asset-check-list"><p class="muted-text">读取 Dial 模型中…</p></div>
+          <p class="muted-text">最多选择 8 个；需要 Tela 支持 Dial 的新内核。</p>
+        </details>
+        </section>
+      </section>
+      </section>
+      <section class="tab-panel" data-tab-panel="params" hidden>
+      <section class="panel">
+        <section class="form-group prompt-group">
+          <div class="group-heading"><span class="group-kicker">03 / PROMPT & MODEL</span><h3>提示词与模型</h3><p>描述画面内容，选择 H3 主模型及 LoRA。</p></div>
+        <label for="job-prompt">提示词</label>
+        <textarea id="job-prompt" rows="5" maxlength="8000" placeholder="描述你希望生成的视频画面、动作和镜头。"></textarea>
+        <div class="prompt-toolbox">
+          <div class="prompt-tool-row">
+            <label for="job-template">小肥猴提示词模板</label>
+            <select id="job-template"><option value="">选择一个内置模板…</option></select>
+            <button id="job-template-apply" type="button" class="secondary" disabled>套用模板</button>
+            <button id="job-template-save" type="button" class="secondary">保存为我的模板</button>
+          </div>
+          <div class="prompt-tool-row prompt-actions">
+            <button id="job-prompt-preview" type="button" class="secondary">预览最终提示词</button>
+            <span id="job-prompt-hint" class="muted-text">参考生视频可预览自动扩写后的六段式提示词。</span>
+          </div>
+        </div>
+        <label for="job-model">主模型</label>
+        <select id="job-model"><option value="">读取模型列表中…</option></select>
+        <label for="job-lora">LoRA（可多选，最多 8 个）</label>
+        <select id="job-lora" multiple size="4"></select>
+        <p class="muted-text">可同时选择多个 LoRA；下方强度会应用到所有已选 LoRA。</p>
+        <label for="job-lora-strength">统一 LoRA 强度</label>
+        <input id="job-lora-strength" type="number" min="0" max="2" step="0.05" value="1" disabled>
+        <details class="advanced-options">
+          <summary>高级 H3 参数</summary>
+          <label for="job-sampler">采样器</label>
+          <select id="job-sampler">
+            <option value="">跟随预设（euler）</option>
+            <option value="euler">Euler</option>
+            <option value="lcm">LCM</option>
+            <option value="piflow">PiFlow</option>
+            <option value="euler_ancestral">Euler Ancestral</option>
+            <option value="res_2s">Res 2S</option>
+            <option value="res_multistep">Res Multistep</option>
+            <option value="dpmpp_2m">DPM++ 2M</option>
+            <option value="dpmpp_2m_sde">DPM++ 2M SDE</option>
+            <option value="er_sde">ER SDE</option>
+            <option value="dpmpp_3m_sde">DPM++ 3M SDE</option>
+          </select>
+          <label for="job-cfg">CFG</label>
+          <input id="job-cfg" type="number" min="0" max="10" step="0.1" value="1.5" placeholder="默认 1.5">
+          <div class="job-grid">
+            <div><label for="job-shift-video">视频 Sigma 偏移</label><input id="job-shift-video" type="number" min="0.1" max="100" step="0.1" placeholder="默认 12"></div>
+            <div><label for="job-shift-audio">音频 Sigma 偏移</label><input id="job-shift-audio" type="number" min="0.1" max="100" step="0.1" placeholder="默认 3"></div>
+          </div>
+          <p id="job-sigma-hint" class="muted-text">需要新版 Tela。留空分别使用默认偏移 12 / 3；音频偏移会影响声音相对画面的定型节奏。</p>
+          <label for="job-negative">负面提示词（可选）</label>
+          <textarea id="job-negative" rows="2" maxlength="4000" placeholder="不希望出现的内容"></textarea>
+
+        </details>
+        </section>
+        <section class="form-group output-group">
+          <div class="group-heading"><span class="group-kicker">04 / OUTPUT</span><h3>输出参数</h3><p>确认画幅、时长与采样步数。</p></div>
+        <div class="job-grid output-controls">
+          <div id="job-seconds-wrap" class="output-duration">
+            <label for="job-seconds">成片时长（1–60 秒） <span id="job-seconds-value" class="muted-text">6 秒 · H3 158 帧，完成后裁回 6 秒</span></label>
+            <input id="job-seconds" type="range" min="1" max="60" step="1" value="6">
+            <p class="muted-text">H3 按 24 fps 和 17k+5 帧规则生成，超过单窗口长度时请在「长视频」中启用分窗口。</p>
+          </div>
+          <div><label for="job-ratio">画幅比例</label><select id="job-ratio">
+            <option value="auto">跟随素材比例</option>
+            <option value="9:16">9:16 · 竖屏</option><option value="3:4">3:4</option>
+            <option value="1:1">1:1 · 方形</option><option value="4:3">4:3</option>
+            <option value="16:9" selected>16:9 · 横屏</option><option value="21:9">21:9 · 超宽</option>
+            <option value="custom">自定义宽高</option>
+          </select></div>
+          <div id="job-side-wrap"><label for="job-side">分辨率（短边）</label><select id="job-side">
+            <option value="480">480</option><option value="544">544</option><option value="640">640</option>
+            <option value="736" selected>736</option><option value="864">864</option><option value="1088">1088</option>
+          </select></div>
+          <div id="job-custom-size" class="job-grid" hidden>
+            <div><label for="job-width">自定义宽度</label><input id="job-width" type="number" min="256" max="4096" step="32" value="1280"></div>
+            <div><label for="job-height">自定义高度</label><input id="job-height" type="number" min="256" max="4096" step="32" value="544"></div>
+          </div>
+          <p id="job-size-preview" class="muted-text output-size-preview">实际输出：1312 × 736</p>
+          <input id="job-size" type="hidden" value="1312x736">
+          <div><label for="job-steps">采样步数</label><input id="job-steps" type="number" min="1" max="25" step="1" value="6"></div>
+          <div><label for="job-seed">随机种子</label><input id="job-seed" type="number" min="-1" max="2147483647" step="1" value="-1"></div>
+        </div>
+        <button id="job-submit" class="primary" disabled>提交生成任务</button>
+        <p id="job-status" class="muted-text" role="status">连接后读取可用模型。提交前会再次检查 Tela 是否就绪。</p>
+        </section>
+      </section>
+      </section>
+
+      <section class="tab-panel" data-tab-panel="tasks" hidden>
+      <div class="cards">
+        <article class="panel stat-card">
+          <span class="muted-text">Tela 引擎</span>
+          <strong id="tela-state">—</strong>
+          <small id="tela-detail" class="muted-text">等待数据</small>
+        </article>
+        <article class="panel stat-card">
+          <span class="muted-text">GPU</span>
+          <strong id="gpu-name">—</strong>
+          <small id="gpu-detail" class="muted-text">等待数据</small>
+        </article>
+        <article class="panel stat-card">
+          <span class="muted-text">系统内存</span>
+          <strong id="system-name">系统状态</strong>
+          <small id="system-detail" class="muted-text">等待数据</small>
+        </article>
+        <article class="panel stat-card">
+          <span class="muted-text">当前任务</span>
+          <strong id="job-stage">空闲</strong>
+          <small id="job-detail" class="muted-text">没有正在执行的任务</small>
+          <button id="cancel-current" class="secondary cancel-button" hidden>取消当前任务</button>
+        </article>
+        <article class="panel stat-card">
+          <span class="muted-text">排队任务</span>
+          <strong id="queue-count">0</strong>
+          <small class="muted-text">等待执行</small>
+        </article>
+      </div>
+
+      <section class="panel">
+        <div class="section-heading compact"><h2>排队任务</h2><span id="queue-count-label" class="muted-text"></span></div>
+        <div id="queue" class="simple-list"><p class="muted-text">尚未读取</p></div>
+      </section>
+      <section class="panel">
+        <div class="section-heading compact"><h2>历史记录</h2><span id="history-count" class="muted-text"></span></div>
+        <label for="history-filter">筛选历史</label>
+        <select id="history-filter">
+          <option value="all">全部记录</option>
+          <option value="star">只看收藏</option>
+          <option value="fail">失败 / 未完成</option>
+        </select>
+        <div id="history" class="simple-list"><p class="muted-text">尚未读取</p></div>
+        <button id="history-more" class="secondary history-more" type="button" hidden>再显示 8 条</button>
+      </section>
+
+      </section>
+
+      <section class="tab-panel" data-tab-panel="assets" hidden>
+      <section class="panel">
+        <div class="section-heading compact"><h2>模型库</h2><span id="model-count" class="muted-text"></span></div>
+        <div id="models" class="simple-list"><p class="muted-text">尚未读取</p></div>
+      </section>
+
+      <section class="panel">
+        <div class="section-heading compact"><h2>上传素材</h2><span class="muted-text">单个文件最大 256 MB</span></div>
+        <input id="upload-files" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.bmp,.mp4,.mov,.webm,.mkv,.avi,.m4v,.wav,.mp3,.flac,.m4a,.ogg,.aac">
+        <button id="upload-start" class="primary">上传到素材库</button>
+        <p id="upload-status" class="muted-text" role="status">支持图片、视频和音频文件。</p>
+      </section>
+
+      <section class="panel asset-library-panel">
+        <div class="section-heading compact"><h2>素材库</h2><span id="input-count" class="muted-text"></span></div>
+        <div class="asset-library-toolbar">
+          <input id="asset-search" type="search" placeholder="搜索素材名称" aria-label="搜索素材名称">
+          <div class="asset-library-filters" role="group" aria-label="素材类型">
+            <button type="button" class="active" data-asset-filter="all">全部</button>
+            <button type="button" data-asset-filter="image">图片</button>
+            <button type="button" data-asset-filter="video">视频</button>
+            <button type="button" data-asset-filter="audio">音频</button>
+          </div>
+          <label class="asset-sort-label">排序
+            <select id="asset-sort">
+              <option value="newest">最近添加</option>
+              <option value="oldest">最早添加</option>
+              <option value="name">名称 A–Z</option>
+            </select>
+          </label>
+        </div>
+        <div id="inputs" class="asset-library-grid"><p class="muted-text">尚未读取</p></div>
+        <p class="muted-text asset-library-note">删除会将素材移入小肥猴回收站，可在此恢复，不会直接永久删除。</p>
+        <details class="mobile-trash-panel">
+          <summary>回收站 <span id="trash-count" class="muted-text">尚未读取</span></summary>
+          <div class="trash-toolbar"><button id="trash-empty" type="button" class="danger" disabled>清空回收站</button><button id="trash-refresh" type="button" class="secondary">刷新回收站</button></div>
+          <div id="trash-items" class="trash-list"><p class="muted-text">展开后读取</p></div>
+        </details>
+      </section>
+      </section>
+
+      <div class="footer-actions">
+        <span id="updated" class="muted-text">尚未更新</span>
+        <button id="disconnect" class="secondary">断开连接</button>
+      </div>
+      <section id="prompt-preview-modal" class="prompt-preview-modal" hidden aria-modal="true" role="dialog" aria-labelledby="prompt-preview-title">
+        <div class="prompt-preview-sheet">
+          <div class="prompt-preview-head"><div><p class="eyebrow">PROMPT INSPECTOR</p><h2 id="prompt-preview-title">最终提示词预览</h2></div><button id="prompt-preview-close" class="secondary" type="button">关闭</button></div>
+          <p id="prompt-preview-note" class="muted-text"></p>
+          <pre id="prompt-preview-text" class="prompt-preview-text"></pre>
+          <div class="prompt-preview-actions"><button id="prompt-preview-copy" class="secondary" type="button">复制提示词</button></div>
+        </div>
+      </section>
+      <nav class="mobile-tabbar" aria-label="主导航">
+        <button type="button" data-tab="create" class="active" aria-current="page"><span class="tab-icon">✦</span><span>创作</span></button>
+        <button type="button" data-tab="enhance" aria-current="false"><span class="tab-icon">✧</span><span>增强</span></button>
+        <button type="button" data-tab="params" aria-current="false"><span class="tab-icon">☷</span><span>参数</span></button>
+        <button type="button" data-tab="assets" aria-current="false"><span class="tab-icon">▧</span><span>素材</span></button>
+        <button type="button" data-tab="tasks" aria-current="false"><svg class="tab-icon tab-icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="4" width="14" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 4.5V3h6v1.5M8.5 10h7M8.5 14h7M8.5 18h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>任务</span></button>
+      </nav>
+    </section>
+    <p id="page-error" class="error" role="alert"></p>
+  </main>
+  <script src="/mobile/app.js" defer></script>
+  <script src="/mobile/ux-refine.js" defer></script>
+</body>
+</html>

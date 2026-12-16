@@ -4,6 +4,9 @@
 启停 tela serve、素材上传与素材库、视频截取与截帧、任务队列、进度、历史、设置、GPU 状态。
 """
 import hashlib
+import socket
+import secrets
+import ipaddress
 import json
 import mimetypes
 import os
@@ -3018,6 +3021,8 @@ class Handler(BaseHTTPRequestHandler):
             if p:
                 return self.send_file(p, download=q.get("dl", ["0"])[0] == "1")
             return self.send_json({"ok": False, "error": "not found"}, 404)
+        if path == "/api/mobile/access":
+            return self.send_json(dict(MOBILE_ACCESS))
         if path == "/api/config":
             return self.send_json({"ok": True, "models_dir": str(models_dir()), "model_dirs": [str(x) for x in model_roots()], **scan_models()})
         if path == "/api/settings":
@@ -3616,6 +3621,68 @@ class Handler(BaseHTTPRequestHandler):
 UPDATER = updater.Updater()
 
 
+
+# ---------------------------------------------------------------- 手机控制服务：随桌面端同进程启动，桌面退出时自动停止
+MOBILE_ACCESS = {"ok": False, "enabled": False, "url": "", "urls": [], "token": "", "error": ""}
+MOBILE_HTTPDS = []
+
+
+def start_mobile_gateway(upstream_port):
+    """在本机检测到的私有 IPv4 接口启动令牌保护的手机网关。"""
+    global MOBILE_HTTPDS
+    try:
+        import mobile_server
+        candidates = []
+        for item in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET, socket.SOCK_STREAM):
+            address = item[4][0]
+            try:
+                ip = ipaddress.ip_address(address)
+                if ip.version == 4 and ip.is_private and not ip.is_loopback and not ip.is_link_local:
+                    candidates.append(address)
+            except ValueError:
+                continue
+        candidates = list(dict.fromkeys(candidates))
+        if not candidates:
+            raise RuntimeError("没有检测到可供手机访问的局域网 IPv4 地址")
+
+        token = secrets.token_urlsafe(32)
+        servers, urls, failures = [], [], []
+        for bind_ip in candidates:
+            try:
+                httpd = ThreadingHTTPServer((bind_ip, 8788), mobile_server.MobileHandler)
+                httpd.mobile_token = token
+                httpd.upstream = f"http://127.0.0.1:{upstream_port}"
+                thread = threading.Thread(target=httpd.serve_forever,
+                                          name="MobileStudio-" + bind_ip, daemon=True)
+                thread.start()
+                servers.append(httpd)
+                urls.append(f"http://{bind_ip}:{httpd.server_port}/mobile/")
+            except OSError as exc:
+                failures.append(f"{bind_ip}: {exc}")
+        if not servers:
+            raise RuntimeError("手机服务端口 8788 无法监听：" + "; ".join(failures[:3]))
+
+        MOBILE_HTTPDS = servers
+        MOBILE_ACCESS.update(ok=True, enabled=True, url=urls[0], urls=urls, token=token, error="")
+        print("手机控制已启动：" + "；".join(urls))
+        if failures:
+            print("部分网络地址未能监听：" + "; ".join(failures[:3]))
+    except Exception as exc:
+        MOBILE_ACCESS.update(ok=True, enabled=False, url="", urls=[], token="", error=str(exc))
+        print(f"手机控制暂不可用：{exc}")
+
+
+def stop_mobile_gateway():
+    global MOBILE_HTTPDS
+    for httpd in MOBILE_HTTPDS:
+        try:
+            httpd.shutdown()
+            httpd.server_close()
+        except Exception:
+            pass
+    MOBILE_HTTPDS = []
+    MOBILE_ACCESS.update(enabled=False, url="", urls=[], token="")
+
 def main():
     port = int(SETTINGS["webui_port"])
     try:
@@ -3627,6 +3694,7 @@ def main():
         return
     shown = re.sub(r"^(\d+\.\d+)\.0$", r"\1", app_version())                 # 对外只写两段：1.1.0 → 1.1
     print(f"小肥猴 H3-tela Studio v{shown}：http://127.0.0.1:{port}    （关掉这个窗口会同时停止 tela）")
+    start_mobile_gateway(port)
     print(f"模型目录：{models_dir()}" + ("" if (models_dir() / "diffusion_models").is_dir() else "    （里面还没有 diffusion_models，先把模型包解压进去）"))
     updater.cleanup()
     # 启动后悄悄查一次有没有新版本，查不到不打扰

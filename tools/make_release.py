@@ -85,6 +85,19 @@ def copy_tree(src: Path, dst: Path, skip=()):
             shutil.copy2(p, dst / rel)
 
 
+
+def copy_mobile_assets(webui_src: Path, webui_dest: Path):
+    """把移动网关和独立页面带入完整 Windows 发布目录。"""
+    webui_dest.mkdir(parents=True, exist_ok=True)
+    gateway = webui_src / "mobile_server.py"
+    if not gateway.is_file():
+        raise FileNotFoundError(f"缺少移动端网关：{gateway}")
+    shutil.copy2(gateway, webui_dest / gateway.name)
+    mobile = webui_src / "mobile"
+    if not mobile.is_dir():
+        raise FileNotFoundError(f"缺少移动端页面目录：{mobile}")
+    copy_tree(mobile, webui_dest / "mobile")
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("output", type=Path)
@@ -109,6 +122,7 @@ def main():
         if not (web / extra.name).exists():
             shutil.copy2(extra, web / extra.name)
     copy_tree(ROOT / "webui" / "static", web / "static")
+    copy_mobile_assets(ROOT / "webui", web)
     for d in ("python", "assets", "presets", "lib", "include") + (() if o.no_engine else ("bin",)):
         if (ROOT / d).is_dir():
             copy_tree(ROOT / d, dest / d)

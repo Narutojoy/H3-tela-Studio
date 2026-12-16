@@ -148,6 +148,21 @@ jobs:
             exit 1
           }
 
+      - name: Validate Mobile Studio gateway and frontend
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m py_compile webui\server.py webui\mobile_server.py
+          if ($LASTEXITCODE -ne 0) { throw "Mobile Python compile check failed." }
+          python -m unittest discover -s tests -p "test_mobile_gateway.py"
+          if ($LASTEXITCODE -ne 0) { throw "Mobile gateway tests failed." }
+          node --check webui\mobile\app.js
+          if ($LASTEXITCODE -ne 0) { throw "Mobile app JavaScript syntax check failed." }
+          node --check webui\mobile\ux-refine.js
+          if ($LASTEXITCODE -ne 0) { throw "Mobile UX JavaScript syntax check failed." }
+          node --check webui\mobile\sw.js
+          if ($LASTEXITCODE -ne 0) { throw "Mobile service worker syntax check failed." }
+
       - name: Package patched engine
         shell: pwsh
         run: |
@@ -239,6 +254,16 @@ jobs:
             "webui\\face_blur.py",
             "webui\\updater.py",
             "webui\\static\\index.html",
+            "webui\\mobile_server.py",
+            "webui\\mobile\\index.html",
+            "webui\\mobile\\app.js",
+            "webui\\mobile\\style.css",
+            "webui\\mobile\\ux-refine.js",
+            "webui\\mobile\\sw.js",
+            "webui\\mobile\\manifest.webmanifest",
+            "webui\\mobile\\icon.svg",
+            "webui\\static\\qrcode.js",
+            "webui\\static\\qrcode-LICENSE.txt",
             "bin\\tela.exe",
             "bin\\tela.dll",
             "bin\\tela_w4a4.dll",
