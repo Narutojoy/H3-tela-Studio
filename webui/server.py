@@ -42,8 +42,38 @@ HISTORY_FILE = DATA / "history.json"
 INDEX_FILE = DATA / "inputs.json"
 NOFLAGS = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
-# 完整包自带 ffmpeg 时放在 ffmpeg 文件夹里；没有就用系统里装的
+# 完整包自带 ffmpeg 时放在 ffmpeg 文件夹里；没有就用系统里装的。
+# WinGet 的 Links 目录可能是指向共享版 FFmpeg 的符号链接；Windows 加载 DLL 时
+# 不一定会按链接目标目录搜索依赖，因此把实际 exe 所在目录也放到子进程 PATH 前面。
 os.environ["PATH"] = os.pathsep.join([str(TELA_HOME / "ffmpeg"), str(TELA_HOME / "bin"), os.environ.get("PATH", "")])
+
+
+def _prepend_ffmpeg_runtime_dirs():
+    """将 PATH 中 ffmpeg/ffprobe 符号链接的真实目标目录加入 PATH，确保共享 DLL 可加载。"""
+    current = os.environ.get("PATH", "")
+    entries = current.split(os.pathsep) if current else []
+    known = {os.path.normcase(os.path.abspath(p)) for p in entries if p}
+    additions = []
+    for executable in ("ffmpeg.exe", "ffprobe.exe"):
+        located = shutil.which(executable, path=os.pathsep.join(entries))
+        if not located:
+            continue
+        try:
+            target = Path(located).resolve(strict=True)
+            if not target.is_file():
+                continue
+            directory = str(target.parent)
+            key = os.path.normcase(os.path.abspath(directory))
+            if key not in known:
+                known.add(key)
+                additions.append(directory)
+        except (OSError, RuntimeError):
+            continue
+    if additions:
+        os.environ["PATH"] = os.pathsep.join(additions + entries)
+
+
+_prepend_ffmpeg_runtime_dirs()
 
 OWN_MODELS = TELA_HOME / "models"                 # 项目自带的模型目录：H3-tela/models（结构同 ComfyUI 的 models）
 OWN_TELA = TELA_HOME / "bin" / "tela.exe"
