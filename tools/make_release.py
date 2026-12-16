@@ -12,6 +12,7 @@
 每个发过的版本的发布目录都要留着，下次做更新包要拿它当基线。
 """
 import argparse
+import hashlib
 import json
 import shutil
 import sys
@@ -35,7 +36,14 @@ README = """小肥猴 H3-tela Studio
      models\\loras\\...              LoRA
      models\\text_encoders\\... 、models\\vae\\... 等
    已经有 ComfyUI 的话，也可以不解压：打开软件 → 右上角设置 → 模型目录，填 ComfyUI 的 models 文件夹。
+   也可以在「模型目录」里每行填写一个完整路径，配置多个硬盘上的模型根目录；按填写顺序搜索，不需要复制或移动模型。
 2. 双击「小肥猴H3-tela Studio.exe」。关掉窗口，后台和 tela 会一起停。
+
+手机端 Mobile Studio（实验版）
+手机网关随桌面程序自动启动和退出。点击桌面顶部的「手机控制」图标，用手机相机扫描二维码即可打开手机网页并自动登录，不需要单独运行脚本或手动输入令牌。
+二维码在本机生成，不会向第三方二维码服务发送令牌。二维码本身包含一次性登录令牌，请勿公开分享。每次启动桌面程序都会生成新令牌。
+本服务只提供 HTTP。如需 HTTPS，请使用已有反向代理终止 TLS；证书由反向代理管理。普通 HTTP 下浏览器可能不启用 PWA 安装和离线缓存。
+不要把手机服务端口暴露到不可信网络。PWA 只缓存网页静态外壳，不缓存 API、历史视频或生成结果。远程网络接入由用户现有网络自行负责，软件不配置或检测任何 VPN。详细说明见项目源码仓库的 docs/MOBILE_STUDIO_MVP.md。
 
 更新
 设置 → 软件更新 → 检查更新。只更新程序文件，models、素材、成片和设置都不会动。
@@ -85,6 +93,64 @@ def copy_tree(src: Path, dst: Path, skip=()):
             shutil.copy2(p, dst / rel)
 
 
+def require_bundled_python(root: Path):
+    """Fail early rather than creating a release missing its documented Python runtime."""
+    executable = root / "python" / "python.exe"
+    if not executable.is_file():
+        raise FileNotFoundError(
+            f"缺少随包发布的 Python 运行时：{executable}。"
+            "请先准备 python\\python.exe，再执行完整发布打包。"
+        )
+    return executable
+
+
+FACE_MODEL_RELATIVE = Path("assets") / "face" / "face_detection_yunet_2023mar.onnx"
+FACE_MODEL_SHA256 = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+
+
+def require_face_model(root: Path):
+    """Fail release packaging if the YuNet model is missing or is an LFS pointer/corrupt file."""
+    model = root / FACE_MODEL_RELATIVE
+    if not model.is_file():
+        raise FileNotFoundError(f"缺少脸部模糊所需的 YuNet 模型：{model}")
+    digest = hashlib.sha256(model.read_bytes()).hexdigest()
+    if digest != FACE_MODEL_SHA256:
+        raise ValueError(f"YuNet 人脸检测模型校验失败：{model}（SHA256={digest}）")
+    return model
+
+
+def copy_mobile_assets(webui_src: Path, webui_dest: Path):
+    """把移动网关和独立页面带入完整 Windows 发布目录。"""
+    webui_dest.mkdir(parents=True, exist_ok=True)
+    gateway = webui_src / "mobile_server.py"
+    if not gateway.is_file():
+        raise FileNotFoundError(f"缺少移动端网关：{gateway}")
+    shutil.copy2(gateway, webui_dest / gateway.name)
+    mobile = webui_src / "mobile"
+    if not mobile.is_dir():
+        raise FileNotFoundError(f"缺少移动端页面目录：{mobile}")
+    copy_tree(mobile, webui_dest / "mobile")
+
+
+def copy_ffmpeg_assets(ffmpeg_bin: Path, destination: Path):
+    """复制 FFmpeg 可执行文件及 shared build 所需的同目录 DLL。"""
+    destination.mkdir(parents=True, exist_ok=True)
+    for name in ("ffmpeg.exe", "ffprobe.exe"):
+        source = ffmpeg_bin / name
+        if not source.is_file():
+            raise FileNotFoundError(f"FFmpeg 目录缺少 {name}：{source}")
+        shutil.copy2(source, destination / name)
+    for dll in ffmpeg_bin.glob("*.dll"):
+        if dll.is_file():
+            shutil.copy2(dll, destination / dll.name)
+    for name, output in (("LICENSE", "LICENSE.txt"), ("README.txt", "README.txt")):
+        source = ffmpeg_bin.parent / name
+        if source.is_file():
+            shutil.copy2(source, destination / output)
+        else:
+            print(f"提示：{source} 不在，FFmpeg 的许可或来源说明没带上")
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("output", type=Path)
@@ -94,6 +160,8 @@ def main():
     a.add_argument("--refresh", action="store_true", help="这个版本还没发出去、想重做时用：在原目录上覆盖")
     a.add_argument("--no-engine", action="store_true")
     o = a.parse_args()
+    require_bundled_python(ROOT)
+    require_face_model(ROOT)
     version = json.loads((ROOT / "webui" / "version.json").read_text(encoding="utf-8-sig"))["version"]
     sv = short(version)
     dest = o.output.resolve() / sv / NAME
@@ -109,6 +177,7 @@ def main():
         if not (web / extra.name).exists():
             shutil.copy2(extra, web / extra.name)
     copy_tree(ROOT / "webui" / "static", web / "static")
+    copy_mobile_assets(ROOT / "webui", web)
     for d in ("python", "assets", "presets", "lib", "include") + (() if o.no_engine else ("bin",)):
         if (ROOT / d).is_dir():
             copy_tree(ROOT / d, dest / d)
@@ -117,14 +186,7 @@ def main():
     if o.no_ffmpeg:
         o.ffmpeg = None
     if o.ffmpeg:
-        (dest / "ffmpeg").mkdir(exist_ok=True)
-        for n in ("ffmpeg.exe", "ffprobe.exe"):
-            shutil.copy2(o.ffmpeg / n, dest / "ffmpeg" / n)
-        for n, out in (("LICENSE", "LICENSE.txt"), ("README.txt", "README.txt")):      # GPL：许可和来源说明跟着走
-            if (o.ffmpeg.parent / n).is_file():
-                shutil.copy2(o.ffmpeg.parent / n, dest / "ffmpeg" / out)
-            else:
-                print(f"提示：{o.ffmpeg.parent / n} 不在，ffmpeg 的许可文件没带上")
+        copy_ffmpeg_assets(o.ffmpeg, dest / "ffmpeg")
     if (dest / "bin").is_dir():
         shutil.copy2(ROOT / "third_party" / "tela-LICENSE.txt", dest / "bin" / "LICENSE-tela.txt")
         if (ROOT / "third_party" / "tela-THIRD_PARTY_NOTICES.txt").is_file():      # 0.5 以后的引擎带的第三方库声明

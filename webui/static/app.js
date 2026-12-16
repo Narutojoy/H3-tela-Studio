@@ -64,6 +64,7 @@ const P = {
   alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
   frame: '<path d="M16 5h6M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/><circle cx="9" cy="9" r="2"/>',
   stop: '<rect width="14" height="14" x="5" y="5" rx="2"/>',
+  smartphone: '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M11 18h2"/>',
   cpu: '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/>',
 };
 const ic = (n, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24">${P[n] || ''}</svg>`;
@@ -497,8 +498,7 @@ function ckptOf(t = tab) {
   if (s.ckpt && CFG.checkpoints.some(c => c.path === s.ckpt)) return s.ckpt;
   const c = CFG.checkpoints.find(c => TABS[t].ckpt.test(c.name));
   return c ? c.path : (CFG.checkpoints[0] || {}).path || '';
-}
-const presetOf = (t = tab) => TABS[t].presets.find(p => p.id === ST[t].preset) || TABS[t].presets[0];
+}const presetOf = (t = tab) => TABS[t].presets.find(p => p.id === ST[t].preset) || TABS[t].presets[0];
 const baseName = p => (p || '').split(/[\\/]/).pop();
 const allLoras = () => [...CFG.loras, ...(CFG.loras_more || [])];
 const loraByName = f => { const a = allLoras(); return (a.find(l => l.file === f) || a.find(l => baseName(l.file) === baseName(f)) || {}).file; };
@@ -997,8 +997,7 @@ function _sheetOut(e) { if (!e.target.closest('#sheet, #pop, #menu, [data-sheet]
 function closeSheet() {
   if (!sheetKey) return; sheetKey = null; $('#sheet').classList.add('hidden');
   $$('#compBar [data-sheet]').forEach(b => b.classList.remove('on'));
-  document.removeEventListener('pointerdown', _sheetOut, true);
-}
+  document.removeEventListener('pointerdown', _sheetOut, true);}
 // —— 人物图的外貌：点提示词框下面的 Picture 标签填写，生成时带进自动补齐的模板
 const LOOK_F = [['who', '类型', '女人 / 男人 / 女孩 / 男孩 / 动物 / 机器人…'], ['hair', '发型', '例如：齐刘海短发、高马尾'], ['hairColor', '发色', '例如：浅棕色'],
   ['top', '上衣', '例如：米色针织开衫'], ['bottom', '下装', '例如：暗红格子百褶裙'], ['acc', '配饰', '例如：金色蝴蝶结、眼镜'], ['other', '其他', '鞋、袜子、体型、肤色等，可不填']];
@@ -1497,8 +1496,7 @@ function popover(anchor, { items, value, onPick, placeholder, note, more }) {
     const main = items.filter(hit), extra = more && (open || q) ? more.items.filter(hit) : [];
     shown = [...main, ...extra];
     let g = null, html = '';
-    shown.forEach((it, i) => {
-      if (i === main.length) { g = null; html += `<div class="pop-more-h">${ic('layers', 's')}<span>${esc(more.label)}</span>${more.hint ? `<em>${esc(more.hint)}</em>` : ''}</div>`; }
+    shown.forEach((it, i) => {      if (i === main.length) { g = null; html += `<div class="pop-more-h">${ic('layers', 's')}<span>${esc(more.label)}</span>${more.hint ? `<em>${esc(more.hint)}</em>` : ''}</div>`; }
       if (it.group && it.group !== g) { g = it.group; html += `<div class="grp">${esc(g)}</div>`; }
       html += `<button class="it ${i === kb ? 'kb' : ''} ${it.bad ? 'bad' : ''}" data-i="${i}"><div class="t"><b>${esc(it.title)}${it.bad ? '<i class="badtag">未剪枝</i>' : ''}</b>${it.sub ? `<span>${esc(it.sub)}</span>` : ''}</div>${it.value === value ? `<span class="ck">${ic('check')}</span>` : ''}</button>`;
     });
@@ -1997,8 +1995,7 @@ function upSec() {
         <div class="hint">同一张 ${s1 + s2} 步的 sigma 表切成两段：前 ${s1} 步在小尺寸跑，放大 latent 后在大尺寸跑剩下的 ${s2} 步。总时间比直接出大图短很多。tela 示例是 2+1、3+1。</div>`;
     } else if (U.lmode === 'refine') {
       h += `<div class="f" style="margin-top:8px"><div class="lb">重采强度 denoise<span class="val num" id="lupDV">${(+U.denoise).toFixed(2)}</span></div><input type="range" min="0.2" max="0.9" step="0.05" value="${U.denoise}" id="lupD">
-        <div class="hint">小图完整跑完，放大后加回这么多噪声，在大尺寸上从头精修一遍。越大细节改得越多，也越容易改掉动作和脸；tela 示例用 0.55。时间约是分段续采的两倍。</div></div>`;
-    } else h += `<div class="hint" style="margin-top:8px">只用放大模型把 latent 放大，不再采样。最快，但细节靠放大模型猜。</div>`;
+        <div class="hint">小图完整跑完，放大后加回这么多噪声，在大尺寸上从头精修一遍。越大细节改得越多，也越容易改掉动作和脸；tela 示例用 0.55。时间约是分段续采的两倍。</div></div>`;    } else h += `<div class="hint" style="margin-top:8px">只用放大模型把 latent 放大，不再采样。最快，但细节靠放大模型猜。</div>`;
     h += `</div>${s.winOn ? `<div class="hint warn">长视频分窗口配 latent 二采还没验证过。</div>` : ''}`;
     // 二采后接着超分：tela 不让两样在同一次里跑，分两段——先出二采的片子，完成后自动排一条超分
     if (canP) {
@@ -2497,8 +2494,7 @@ async function openLib(target) {
   const sl = libTarget && TABS[tab].slots.find(x => x.key === libTarget);
   if (sl) libKind = sl.kind;
   let bin = null;                                    // 回收站里的素材；null = 现在看的是素材库
-  let pick = null;                                   // 勾选模式下选中的路径；null = 平常的点选模式（回收站里一直是勾选模式）
-  const cur = () => bin || items;
+  let pick = null;                                   // 勾选模式下选中的路径；null = 平常的点选模式（回收站里一直是勾选模式）  const cur = () => bin || items;
   const shown = () => cur().filter(x => libKind === 'all' || x.kind === libKind);
   const drop = paths => { const L = cur(); for (let i = L.length - 1; i >= 0; i--) if (paths.includes(L[i].path)) L.splice(i, 1); pick = pick && new Set(); };
   // 清理 = 挪进工作台自己的回收站，素材库不再显示，文件还在，所以不用确认
@@ -2855,6 +2851,44 @@ addEventListener('message', e => {
 });
 function renderThemeBtn() { $('#bTheme').innerHTML = ic(document.documentElement.classList.contains('theme-dark') ? 'sun' : 'moon'); }
 
+async function openMobileAccess() {
+  let access;
+  try { access = await api('/api/mobile/access'); }
+  catch (_) { toast('读取手机控制状态失败', 'err'); return; }
+  if (!access || !access.enabled) {
+    openDrawer('手机控制', `<div class="set-col"><b>手机服务暂不可用</b><span>${esc(access && access.error || '请确认电脑已连接局域网后重启小肥猴。')}</span></div>`);
+    return;
+  }
+  const urls = Array.isArray(access.urls) && access.urls.length ? access.urls : [access.url];
+  const options = urls.map((url, i) => `<option value="${esc(url)}">${esc(url)}</option>`).join('');
+  openDrawer('手机控制', `
+    <div class="set-col"><b>扫码连接手机</b><span>用手机相机扫描二维码即可打开手机控制页面并自动登录。二维码在本机生成，包含本次运行的访问令牌，只扫描你自己的设备，不要公开分享。</span></div>
+    <div id="mobileQr" style="display:flex;justify-content:center;align-items:center;padding:18px;background:#fff;border-radius:14px;margin:8px auto 18px;width:260px;min-height:260px;box-sizing:border-box"></div>
+    <div class="set-col"><b>选择手机可访问的网络地址</b><select id="mobileAddress">${options}</select></div>
+    <div class="set-col"><b>手机访问地址</b><input id="mobileAccessUrl" readonly><button class="btn" id="mobileCopyUrl">复制地址</button></div>
+    <div class="set-col"><b>首次登录令牌</b><input id="mobileAccessToken" readonly value="${esc(access.token)}"><button class="btn" id="mobileCopyToken">复制令牌</button><span>令牌每次启动小肥猴时重新生成，关闭桌面端后失效。</span></div>
+  `);
+  const renderPairingQr = () => {
+    const url = $('#mobileAddress').value;
+    $('#mobileAccessUrl').value = url;
+    try {
+      if (typeof qrcode !== 'function') throw new Error('二维码组件未加载');
+      const qr = qrcode(0, 'M');
+      qr.addData(url + '#token=' + encodeURIComponent(access.token));
+      qr.make();
+      $('#mobileQr').innerHTML = qr.createSvgTag(5, 8);
+      const svg = $('#mobileQr').querySelector('svg');
+      if (svg) { svg.style.width = '224px'; svg.style.height = '224px'; svg.style.maxWidth = '100%'; }
+    } catch (_) {
+      $('#mobileQr').textContent = '二维码暂时无法生成，请复制地址和令牌手动登录。';
+    }
+  };
+  renderPairingQr();
+  $('#mobileAddress').onchange = renderPairingQr;
+  $('#mobileCopyUrl').onclick = async () => { try { await navigator.clipboard.writeText($('#mobileAccessUrl').value); toast('手机地址已复制', 'ok'); } catch (_) { toast('请手动复制地址', 'info'); } };
+  $('#mobileCopyToken').onclick = async () => { try { await navigator.clipboard.writeText(access.token); toast('登录令牌已复制', 'ok'); } catch (_) { toast('请手动复制令牌', 'info'); } };
+}
+
 async function init() {
   loadState();
   $('#bLib').innerHTML = ic('layers'); $('#bLog').innerHTML = ic('terminal'); $('#bFree').innerHTML = ic('zap'); $('#bFree').onclick = e => { e.stopPropagation(); freeMenu(); }; $('#bSet').innerHTML = ic('sliders'); renderThemeBtn();
@@ -2863,6 +2897,8 @@ async function init() {
   renderTabs();
   try { [CFG, SETTINGS] = await Promise.all([api('/api/config'), api('/api/settings').then(r => { APP_VER = vs(r.version || ''); return r.settings; })]); } catch (e) { toast('读取模型列表失败', 'err'); }
   bindAssets(); bindComposer(); bindInspector(); bindDock();
+  $('#bMobile').innerHTML = ic('smartphone');
+  $('#bMobile').onclick = openMobileAccess;
   $('#bLib').onclick = () => openLib(); $('#bLib2').onclick = () => openLib();
   $('#bLog').onclick = openLog; $('#bSet').onclick = openSettings;
   $('#status').onclick = statusMenu;
@@ -2957,8 +2993,7 @@ function notifyDone(ok, title, body, poster) {
   chime(ok);
   if ('Notification' in window && Notification.permission === 'granted') {
     try { const n = new Notification(title, { body, icon: poster ? fileUrl(poster) : undefined, tag: 'tela-done' }); n.onclick = () => { window.focus(); n.close(); }; } catch (e) { }
-  }
-  if (document.hidden) {
+  }  if (document.hidden) {
     clearInterval(_titleT); let on = false;
     _titleT = setInterval(() => { on = !on; document.title = on ? (ok ? '✅ 出片了' : '⚠ 任务失败') : TITLE0; }, 900);
   }
