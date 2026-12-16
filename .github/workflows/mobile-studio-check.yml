@@ -3,7 +3,7 @@ name: Mobile Studio source checks
 on:
   push:
     branches:
-      - mobile-studio-mvp
+      - integration/mobile-multipath
     paths:
       - "webui/mobile_server.py"
       - "webui/server.py"
