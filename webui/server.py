@@ -408,14 +408,15 @@ def _hardlink(src, dst):
 
 
 def tela_models():
-    """交给 tela 的模型目录和缓存标记。没手动换文本编码器、视频 VAE 就是原目录。
-    换了的话另建一个「影子」目录：里面全是指向原文件的链接，只把选中的那个文件挂在 tela 认的名字上。原文件不动、不占空间。"""
+    """返回 tela 的模型根目录和缓存标记。新版引擎直接接收文本编码器完整路径；
+    只有旧版文本编码器兼容或手动指定 VAE 时才需要影子目录。"""
     m = models_dir()
     te = tela_opts()[0]
     if os.name != "nt":
         return m, ""
+    roots = model_roots()
     te_candidate = Path(te) if te else None
-    te_src = (te_candidate if te_candidate.is_absolute() else next((root / "text_encoders" / te_candidate for root in model_roots() if (root / "text_encoders" / te_candidate).is_file()), m / "text_encoders" / te_candidate)) if te_candidate else None
+    te_src = (te_candidate if te_candidate.is_absolute() else next((root / "text_encoders" / te_candidate for root in roots if (root / "text_encoders" / te_candidate).is_file()), m / "text_encoders" / te_candidate)) if te_candidate else None
     if te_src and not te_src.is_file():
         log(f"设置里选的文本编码器不在了：{te}，改用默认的")
         te_src = None
@@ -423,48 +424,48 @@ def tela_models():
     if SETTINGS.get("vae_file") and not vae_src:
         log(f"设置里选的视频 VAE 不在了或用不了：{SETTINGS.get('vae_file')}，改用自动扫描")
     if vae_src and vae_src.parent == m / "vae" and vae_src.name == VAE_NAMES[kind]:
-        vae_src = None                                   # 选的就是标准名字的那个，不用绕
-    if not te_src and not vae_src:
-        return m, ""
+        vae_src = None
+    # 新版 tela 有 --text-encoder 完整路径参数，不必为文本编码器创建影子硬链接。
+    shadow_te_src = te_src if not tela_caps()["new"] else None
     te_tag = hashlib.sha1(str(te_src).lower().encode("utf-8")).hexdigest()[:8] if te_src else ""
+    if not shadow_te_src and not vae_src:
+        return m, te_tag
+    # 把影子目录放在需要硬链接的模型所在根目录，避免跨磁盘硬链接失败。
+    anchor_src = vae_src or shadow_te_src
+    shadow_owner = next((root for root in roots if root == anchor_src or root in anchor_src.parents), m)
+    if shadow_te_src and vae_src and shadow_te_src.anchor.casefold() != vae_src.anchor.casefold():
+        raise RuntimeError("当前引擎需要为所选文本编码器和视频 VAE 建立兼容链接，但它们位于不同磁盘。请使用新版引擎，或把其中一个改回自动选择")
     tag = te_tag if not vae_src else hashlib.sha1(f"{te_src}|{vae_src}".lower().encode("utf-8")).hexdigest()[:8]
-    sh = m / "_h3tela_shadow" / tag
+    sh = shadow_owner / "_h3tela_shadow" / tag
     try:
         sh.mkdir(parents=True, exist_ok=True)
-        for sub in ("diffusion_models", "loras", "refmods") + (() if te_src else ("text_encoders",)) + (() if vae_src else ("vae",)):
-            source_dir = next((root / sub for root in model_roots() if (root / sub).is_dir()), None)
+        for sub in ("diffusion_models", "loras", "refmods") + (() if shadow_te_src else ("text_encoders",)) + (() if vae_src else ("vae",)):
+            source_dir = next((root / sub for root in roots if (root / sub).is_dir()), None)
             if source_dir:
                 _mkjunction(source_dir, sh / sub)
-        if te_src:
+        if shadow_te_src:
             (sh / "text_encoders").mkdir(exist_ok=True)
-            tokenizer = next((root / "text_encoders" / "qwen2-tokenizer" for root in model_roots()
+            tokenizer = next((root / "text_encoders" / "qwen2-tokenizer" for root in roots
                               if (root / "text_encoders" / "qwen2-tokenizer").is_dir()), None)
             if tokenizer:
                 _mkjunction(tokenizer, sh / "text_encoders" / "qwen2-tokenizer")
-            _hardlink(te_src, sh / "text_encoders" / TE_NAME)
+            _hardlink(shadow_te_src, sh / "text_encoders" / TE_NAME)
         if vae_src:
             (sh / "vae").mkdir(exist_ok=True)
-            # 其余根目录中的 VAE（音频、生图、另一种精度的视频 VAE）也带入影子目录；
-            # 同名文件按根目录优先级保留第一份，不复制或移动用户文件。
-            seen_vae = {VAE_NAMES[kind].casefold()}
-            for root in model_roots():
-                for f in (root / "vae").glob("*.safetensors") if (root / "vae").is_dir() else ():
-                    key = f.name.casefold()
-                    if key in seen_vae:
-                        continue
-                    seen_vae.add(key)
+            # 仅链接影子目录所在根目录中的其他 VAE；其他根目录由 TELA_MODEL_PATHS 搜索。
+            for f in (shadow_owner / "vae").glob("*.safetensors") if (shadow_owner / "vae").is_dir() else ():
+                if f.name.casefold() != VAE_NAMES[kind].casefold():
                     _hardlink(f, sh / "vae" / f.name)
             _hardlink(vae_src, sh / "vae" / VAE_NAMES[kind])
         if not (sh / "diffusion_models").exists():
             raise OSError("目录链接没建成")
     except OSError as e:
         raise RuntimeError(f"换模型文件失败：建链接时出错（{e.strerror or e}）。可以在设置里把文本编码器、视频 VAE 改回默认 / 自动")
-    if te_src:
-        log(f"文本编码器：用 {te}（通过链接交给 tela，原文件没动）")
+    if shadow_te_src:
+        log(f"文本编码器：用 {te}（通过同盘链接交给 tela，原文件没动）")
     if vae_src:
-        log(f"视频 VAE：用 {vae_src.name}（{kind}，通过链接交给 tela，原文件没动）")
+        log(f"视频 VAE：用 {vae_src.name}（{kind}，通过同盘链接交给 tela，原文件没动）")
     return sh, te_tag
-
 
 def models_note():
     """设置里模型目录下面的提示。没问题返回空串。"""
@@ -1872,7 +1873,8 @@ class TelaServe:
             roots = model_roots()
             env = dict(os.environ, NO_COLOR="1")
             env["TELA_MODELS"] = ascii_path(mdir if mdir != models_dir() else roots[0])
-            env["TELA_MODEL_PATHS"] = "\n".join(ascii_path(x) for x in roots[1:])
+            shadow_owner = next((root for root in roots if mdir != root and root in mdir.parents), roots[0]) if mdir != roots[0] else roots[0]
+            env["TELA_MODEL_PATHS"] = "\n".join(ascii_path(x) for x in roots if x != shadow_owner)
             cmd = [ascii_path(tela_exe()), "serve",
                    "--checkpoint", ascii_path(checkpoint), "--lora", "none"]
             enc = self.opts[1]
