@@ -23,6 +23,18 @@ class MobilePackagingTests(unittest.TestCase):
             executable.write_bytes(b"test-runtime")
             self.assertEqual(make_release.require_bundled_python(root), executable)
 
+    def test_release_requires_verified_yunet_face_model(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with self.assertRaisesRegex(FileNotFoundError, "YuNet"):
+                make_release.require_face_model(root)
+            model = root / make_release.FACE_MODEL_RELATIVE
+            model.parent.mkdir(parents=True)
+            model.write_bytes(b"not-the-yunet-model")
+            with self.assertRaisesRegex(ValueError, "校验失败"):
+                make_release.require_face_model(root)
+
     def test_mobile_assets_are_in_signed_update_allowlist(self):
         self.assertTrue(build_update.allowed("webui/mobile/index.html"))
         self.assertTrue(build_update.allowed("webui/mobile/app.js"))
