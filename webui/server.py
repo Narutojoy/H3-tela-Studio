@@ -1330,7 +1330,7 @@ def build_refmod(name, refs, size="1.0mp", concept="", description=""):
         cmd += ["--description", description.strip()[:300]]
     log(f"制作 RefMod：{name}（{len(refs)} 张图，{size}）")
     env = dict(os.environ, TELA_MODELS=ascii_path(model_roots()[0]),
-               TELA_MODEL_PATHS="\\n".join(ascii_path(x) for x in model_roots()[1:]))
+               TELA_MODEL_PATHS="\n".join(ascii_path(x) for x in model_roots()[1:]))
     r = subprocess.run(cmd, capture_output=True, timeout=900, env=env, creationflags=NOFLAGS)
     out = refmod_dir() / f"{name}.safetensors"
     if r.returncode != 0 or not out.is_file():
