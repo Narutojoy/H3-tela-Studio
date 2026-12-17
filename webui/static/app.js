@@ -975,7 +975,7 @@ function renderComposerBar() {
     pill('pic', 'single', pic) +
     pill('gen', 'dice', `<b>${s.seedLock ? '种子 ' + s.seed : '随机种子'}</b>${au ? `<i></i>${au}` : ''}`) +
     pill('more', 'sliders', '更多设置' + (extra || inpMode() || (t.window && s.winOn) || (s.cn && s.cn.on && cap('cn') && !t.image) || upMode() ? '<u></u>' : '')) +
-    `<span class="grow"></span><button class="ibtn mobile-access" id="bMobile" type="button" title="手机控制" aria-label="手机控制">${ic(\'smartphone\')}</button><button class="gen" id="gen"><span class="g-ic">${ic('spark')}</span>生成${n > 1 ? ` × ${n}` : ''}<kbd>Ctrl ↵</kbd></button></div>`;
+    `<span class="grow"></span><button class="ibtn mobile-access" id="bMobile" type="button" title="手机控制" aria-label="手机控制">${ic('smartphone')}</button><button class="gen" id="gen"><span class="g-ic">${ic('spark')}</span>生成${n > 1 ? ` × ${n}` : ''}<kbd>Ctrl ↵</kbd></button></div>`;
   $('#gen').onclick = submit;
   if (sheetKey) placeSheet();
 }
