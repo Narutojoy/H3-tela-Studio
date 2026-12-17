@@ -12,12 +12,13 @@ class MobileDesktopEntryTests(unittest.TestCase):
         self.assertIn('<button class="ibtn" id="bMobile" title="手机控制" aria-label="手机控制"></button>', header)
         self.assertLess(header.index('id="status"'), header.index('id="bMobile"'))
         self.assertLess(header.index('id="bMobile"'), header.index('id="bLib"'))
-        self.assertNotIn('id="bMobile"', app.split('id="compBar"', 1)[-1])
+        self.assertNotIn("mobile-access", app)
         self.assertIn("$('#bMobile').innerHTML = ic('smartphone'); $('#bMobile').onclick = openMobileAccess;", app)
 
     def test_phone_icon_is_defined(self):
         app = (ROOT / "webui" / "static" / "app.js").read_text(encoding="utf-8")
-        self.assertRegex(app, r"smartphone:\\s*'<rect")
+        self.assertIn("smartphone:", app)
+        self.assertIn("<rect x=\"5\" y=\"2\" width=\"14\" height=\"20\"", app)
 
 
 if __name__ == "__main__":
