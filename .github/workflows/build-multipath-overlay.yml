@@ -26,6 +26,25 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Validate installer and rollback PowerShell syntax
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($path in @("scripts/Install-Multipath.ps1","scripts/Rollback-Multipath.ps1")) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path),[ref]$tokens,[ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error "$path:$($_.Extent.StartLineNumber): $($_.Message)" }
+              throw "PowerShell syntax validation failed: $path"
+            }
+            Write-Host "PowerShell syntax OK: $path"
+          }
+          $installer = Get-Content "scripts/Install-Multipath.ps1" -Raw
+          if ($installer -match "app-source-labels\.patch|app-path-normalization\.patch|app-controlnet-source\.patch") {
+            throw "Installer references removed legacy patch files."
+          }
+
       - name: Test patches against the exact installed mobile source
         shell: pwsh
         run: |
