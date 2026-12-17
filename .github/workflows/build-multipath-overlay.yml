@@ -26,10 +26,31 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Apply and test Studio patches
+      - name: Test patches against the exact installed mobile source
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          $base = "213b69f9ab689b529520026919f0f9fd0b6994f6"
+          git fetch origin $base
+          if ($LASTEXITCODE -ne 0) { throw "Could not fetch the verified mobile source commit." }
+          git checkout $base -- webui\server.py webui\static\app.js webui\static\index.html webui\mobile_server.py tests\test_mobile_gateway.py
+          if ($LASTEXITCODE -ne 0) { throw "Could not stage the verified mobile source files." }
+          foreach ($path in @("webui\server.py","webui\static\app.js","webui\static\index.html")) {
+            $full = Join-Path $env:GITHUB_WORKSPACE $path
+            $text = [IO.File]::ReadAllText($full)
+            $text = $text.Replace([string][char]13, "")
+            $text = $text.Replace([string][char]10, ([string][char]13 + [string][char]10))
+            [IO.File]::WriteAllText($full,$text,[Text.UTF8Encoding]::new($false))
+          }
+          $expected = @(
+            @{ Path = "webui\server.py"; Hash = "4BDF78CD9F16EF7537989686AD11A1D397620416A168F23C206A442CDA364617" },
+            @{ Path = "webui\static\app.js"; Hash = "D9AB62DB4B9853324BE6305E4A5F9915B03AD28AAC42994BEC2F4FEE693F329E" },
+            @{ Path = "webui\static\index.html"; Hash = "2A3DECFC016A53871FC6220104EE505F142D0721819629AFA9ED7329934BBE6F" }
+          )
+          foreach ($item in $expected) {
+            $actual = (Get-FileHash $item.Path -Algorithm SHA256).Hash
+            if ($actual -ne $item.Hash) { throw "The verified local source fixture hash changed: $($item.Path)" }
+          }
           $stage = Join-Path $env:RUNNER_TEMP "patch-test"
           New-Item -ItemType Directory -Force -Path "$stage\webui\static" | Out-Null
           Copy-Item webui\server.py "$stage\webui\server.py"
@@ -37,19 +58,21 @@ jobs:
           $patches = @("server-multipath.patch","app-multipath.patch","app-source-labels.patch","app-path-normalization.patch","app-controlnet-source.patch")
           foreach ($name in $patches) {
             $patch = Join-Path $env:GITHUB_WORKSPACE "patches\$name"
-            git -C $stage apply --check $patch
-            if ($LASTEXITCODE -ne 0) { throw "Patch preflight failed: $name" }
-            git -C $stage apply $patch
+            git -C $stage apply --ignore-whitespace --check $patch
+            if ($LASTEXITCODE -ne 0) { throw "Patch preflight failed on exact installed source: $name" }
+            git -C $stage apply --ignore-whitespace $patch
             if ($LASTEXITCODE -ne 0) { throw "Patch failed: $name" }
           }
           python -m py_compile "$stage\webui\server.py"
-          if ($LASTEXITCODE -ne 0) { throw "Backend syntax check failed." }
+          if ($LASTEXITCODE -ne 0) { throw "Patched backend syntax check failed." }
           node --check "$stage\webui\static\app.js"
-          if ($LASTEXITCODE -ne 0) { throw "Frontend syntax check failed." }
+          if ($LASTEXITCODE -ne 0) { throw "Patched frontend syntax check failed." }
           Copy-Item "$stage\webui\server.py" webui\server.py -Force
           Copy-Item "$stage\webui\static\app.js" webui\static\app.js -Force
           python -m unittest discover -s tests -p "test_multi_model_paths.py" -v
-          if ($LASTEXITCODE -ne 0) { throw "Multi-root tests failed." }
+          if ($LASTEXITCODE -ne 0) { throw "Multi-root model tests failed." }
+          python -m unittest discover -s tests -p "test_mobile_gateway.py" -v
+          if ($LASTEXITCODE -ne 0) { throw "Existing mobile gateway regression tests failed." }
 
       - name: Checkout Tela source
         shell: pwsh
