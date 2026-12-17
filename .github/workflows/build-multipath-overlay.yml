@@ -1,0 +1,132 @@
+name: Build minimal 2.0 multi-model overlay
+
+on:
+  push:
+    branches: [feature/multipath-overlay-2.0]
+    paths:
+      - "patches/**"
+      - "scripts/**"
+      - "tests/test_multi_model_paths.py"
+      - ".github/workflows/build-multipath-overlay.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-overlay:
+    runs-on: windows-2022
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Apply and test Studio patches
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $stage = Join-Path $env:RUNNER_TEMP "patch-test"
+          New-Item -ItemType Directory -Force -Path "$stage\webui\static" | Out-Null
+          Copy-Item webui\server.py "$stage\webui\server.py"
+          Copy-Item webui\static\app.js "$stage\webui\static\app.js"
+          $patches = @("server-multipath.patch","app-multipath.patch","app-source-labels.patch","app-path-normalization.patch","app-controlnet-source.patch")
+          foreach ($name in $patches) {
+            $patch = Join-Path $env:GITHUB_WORKSPACE "patches\$name"
+            git -C $stage apply --check $patch
+            if ($LASTEXITCODE -ne 0) { throw "Patch preflight failed: $name" }
+            git -C $stage apply $patch
+            if ($LASTEXITCODE -ne 0) { throw "Patch failed: $name" }
+          }
+          python -m py_compile "$stage\webui\server.py"
+          if ($LASTEXITCODE -ne 0) { throw "Backend syntax check failed." }
+          node --check "$stage\webui\static\app.js"
+          if ($LASTEXITCODE -ne 0) { throw "Frontend syntax check failed." }
+          Copy-Item "$stage\webui\server.py" webui\server.py -Force
+          Copy-Item "$stage\webui\static\app.js" webui\static\app.js -Force
+          python -m unittest discover -s tests -p "test_multi_model_paths.py" -v
+          if ($LASTEXITCODE -ne 0) { throw "Multi-root tests failed." }
+
+      - name: Checkout Tela source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          git clone https://github.com/Narutojoy/tela.git tela-src
+          git -C tela-src checkout cc5d5f24ebac0077712c8d3ba6ff5618a2f9e614
+          if ((git -C tela-src rev-parse HEAD).Trim() -ne "cc5d5f24ebac0077712c8d3ba6ff5618a2f9e614") { throw "Wrong Tela source revision." }
+
+      - name: Apply engine patch
+        shell: pwsh
+        run: |
+          git -C tela-src apply --check patches\tela-multi-model-paths.patch
+          if ($LASTEXITCODE -ne 0) { throw "Engine patch did not apply." }
+          git -C tela-src apply patches\tela-multi-model-paths.patch
+          if ($LASTEXITCODE -ne 0) { throw "Engine patch failed." }
+
+      - name: Install CUDA 13.4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = "$env:RUNNER_TEMP\cuda.exe"
+          curl.exe -fsSL "https://developer.download.nvidia.com/compute/cuda/13.4.3/local_installers/cuda_13.4.3_windows_x86_64.exe" -o $installer
+          if ($LASTEXITCODE -ne 0) { throw "CUDA download failed." }
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne "35296d52a972c931a70cf8084120e3a0f0479de13f12527fcebfe8fbcaf5399c") { throw "CUDA checksum mismatch." }
+          $p = Start-Process $installer -ArgumentList "-s crt_13.4 nvcc_13.4 nvvm_13.4 nvptxcompiler_13.4 nvjitlink_13.4 nvrtc_13.4 cudart_13.4 cublas_13.4 cublas_dev_13.4 nvml_dev_13.4" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "CUDA install failed." }
+          $cuda = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4"
+          "CUDA_PATH=$cuda" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "CUDACXX=$cuda\bin\nvcc.exe" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "$cuda\bin" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure and build patched CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S tela-src/native -B tela-src/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES="86;89;120" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded -DTELA_TESTS=ON
+          cmake --build tela-src/build --parallel --target tela-cli
+
+      - name: Audit EXE and package overlay
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $candidate = Get-ChildItem tela-src\build -Filter tela.exe -File -Recurse | Select-Object -First 1
+          if (-not $candidate) { throw "tela.exe missing." }
+          $exe = $candidate.FullName
+          $version = (& $exe --version 2>&1 | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch "0\.5\.20") { throw "Unexpected engine version: $version" }
+          $dumpbin = (Get-Command dumpbin.exe -ErrorAction Stop).Source
+          $imports = & $dumpbin /nologo /dependents $exe
+          if ($LASTEXITCODE -ne 0) { throw "dumpbin failed." }
+          $deps = @($imports | ForEach-Object { if ($_ -match '^\s+([A-Za-z0-9_.-]+\.dll)\s*$') { $Matches[1] } } | Where-Object { $_ } | Sort-Object -Unique)
+          if ($deps.Count -eq 0) { throw "No DLL imports found; dependency audit returned empty." }
+          if ($deps -contains "tela.dll") { throw "CLI unexpectedly imports tela.dll." }
+          New-Item -ItemType Directory -Force -Path dist\overlay\bin,dist\overlay\scripts,dist\overlay\patches | Out-Null
+          Copy-Item $exe dist\overlay\bin\tela.exe
+          Copy-Item scripts\Install-Multipath.ps1,scripts\Rollback-Multipath.ps1 dist\overlay\scripts\
+          Copy-Item patches\*.patch dist\overlay\patches\
+          Copy-Item README-Multipath-Overlay.txt dist\overlay\
+          $deps | Set-Content dist\overlay\engine-dependencies.txt -Encoding ascii
+          Get-ChildItem dist\overlay -File -Recurse | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.FullName.Substring((Resolve-Path dist\overlay).Path.Length + 1))"
+          } | Set-Content dist\overlay\SHA256SUMS.txt -Encoding ascii
+          Compress-Archive -Path dist\overlay\* -DestinationPath dist\H3-tela-Studio-2.0-multipath-overlay.zip -CompressionLevel Optimal -Force
+          Write-Host "Tela version: $version"
+          Write-Host "Patched EXE bytes: $((Get-Item $exe).Length)"
+          Write-Host "ZIP bytes: $((Get-Item dist\H3-tela-Studio-2.0-multipath-overlay.zip).Length)"
+          Write-Host "ZIP SHA256: $((Get-FileHash dist\H3-tela-Studio-2.0-multipath-overlay.zip -Algorithm SHA256).Hash.ToLowerInvariant())"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: H3-tela-Studio-2.0-multipath-overlay
+          path: dist/H3-tela-Studio-2.0-multipath-overlay.zip
+          if-no-files-found: error
