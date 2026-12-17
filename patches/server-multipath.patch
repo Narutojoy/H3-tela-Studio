@@ -561,9 +561,11 @@ diff --git a/webui/server.py b/webui/server.py
              req["options"] = list(req["options"]) + [f"refmod={tgt}:{st:g}:{cp}"]
      if job.get("extras"):
          req = apply_extras(job, req, inp)
-@@ -2884,11 +3019,11 @@ def do_GET(self):
+@@ -2895,13 +3032,13 @@ def do_GET(self):
                  return self.send_file(p, download=q.get("dl", ["0"])[0] == "1")
              return self.send_json({"ok": False, "error": "not found"}, 404)
+         if path == "/api/mobile/access":
+             return self.send_json(dict(MOBILE_ACCESS))
          if path == "/api/config":
 -            return self.send_json({"ok": True, "models_dir": str(models_dir()), **scan_models()})
 +            return self.send_json({"ok": True, "models_dir": str(models_dir()), "model_dirs": [str(x) for x in model_roots()], **scan_models()})
@@ -574,7 +576,8 @@ diff --git a/webui/server.py b/webui/server.py
 +                                   "models_ok": any((x / "diffusion_models").is_dir() for x in model_roots()), "model_dirs": [str(x) for x in model_roots()], "models_note": models_note(),
                                     "home": str(ROOT.parent), "host": os.environ.get("TELA_STUDIO_HOST", "")})
          if path == "/api/refmods":
-             return self.send_json({"ok": True, "refmods": list_refmods(), "dir": str(refmod_dir())})
+             return self.send_json({"ok": True, "refmods": list_refmods()})
+
 @@ -3450,8 +3585,28 @@ def post_api_settings(self):
              if g and not g.isdigit():
                  return self.send_json({"ok": False, "error": "显卡编号不对"})
