@@ -63,6 +63,12 @@ jobs:
             git -C $stage apply --ignore-whitespace $patch
             if ($LASTEXITCODE -ne 0) { throw "Patch failed: $name" }
           }
+          foreach ($path in @("$stage\webui\server.py","$stage\webui\static\app.js")) {
+            $text = [IO.File]::ReadAllText($path)
+            $text = $text.Replace([string][char]13,"")
+            $text = $text.Replace([string][char]10,([string][char]13 + [string][char]10))
+            [IO.File]::WriteAllText($path,$text,[Text.UTF8Encoding]::new($false))
+          }
           python -m py_compile "$stage\webui\server.py"
           if ($LASTEXITCODE -ne 0) { throw "Patched backend syntax check failed." }
           node --check "$stage\webui\static\app.js"
