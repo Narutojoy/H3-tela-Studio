@@ -1,0 +1,103 @@
+[CmdletBinding()]
+param([Parameter(Mandatory=$true)][string]$StudioPath)
+$ErrorActionPreference = "Stop"
+$packageRoot = Split-Path -Parent $PSScriptRoot
+$studio = (Resolve-Path -LiteralPath $StudioPath).Path
+$server = Join-Path $studio "webui\server.py"
+$app = Join-Path $studio "webui\static\app.js"
+$engine = Join-Path $studio "bin\tela.exe"
+$settingsPath = Join-Path $studio "webui\data\settings.json"
+$versionPath = Join-Path $studio "webui\version.json"
+$newEngine = Join-Path $packageRoot "bin\tela.exe"
+$depsPath = Join-Path $packageRoot "engine-dependencies.txt"
+foreach ($p in @($server,$app,$engine,$versionPath,$newEngine,$depsPath)) {
+  if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { throw "Required file missing: $p" }
+}
+$version = Get-Content $versionPath -Raw | ConvertFrom-Json
+if ($version.version -ne "2.0.0") { throw "Only Studio 2.0.0 is supported." }
+$git = Get-Command git.exe -ErrorAction Stop
+$oldVersion = (& $engine --version 2>&1 | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $oldVersion -notmatch "0\.5\.20") { throw "Bundled engine is not Tela 0.5.20: $oldVersion" }
+$settings = if (Test-Path $settingsPath) { Get-Content $settingsPath -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
+if ([string]$settings.tela_exe) {
+  $custom = [IO.Path]::GetFullPath(([string]$settings.tela_exe).Trim().Trim('"'))
+  if (-not $custom.Equals([IO.Path]::GetFullPath($engine),[StringComparison]::OrdinalIgnoreCase)) {
+    throw "A custom Tela executable is configured. Installer stopped without changing files: $custom"
+  }
+}
+$stage = Join-Path $env:TEMP ("H3Tela-Multipath-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force -Path (Join-Path $stage "webui\static") | Out-Null
+Copy-Item $server (Join-Path $stage "webui\server.py")
+Copy-Item $app (Join-Path $stage "webui\static\app.js")
+try {
+  foreach ($relative in @("patches\server-multipath.patch","patches\app-multipath.patch","patches\app-source-labels.patch","patches\app-path-normalization.patch","patches\app-controlnet-source.patch")) {
+    $patch = Join-Path $packageRoot $relative
+    & $git.Source -C $stage apply --check $patch
+    if ($LASTEXITCODE -ne 0) { throw "Patch preflight failed: $relative. Local source differs; no installed files were changed." }
+    & $git.Source -C $stage apply $patch
+    if ($LASTEXITCODE -ne 0) { throw "Patch failed: $relative" }
+  }
+  $serverText = Get-Content (Join-Path $stage "webui\server.py") -Raw
+  $appText = Get-Content (Join-Path $stage "webui\static\app.js") -Raw
+  if ($serverText -notmatch "def model_roots\(\)" -or $serverText -notmatch "TELA_MODEL_PATHS") { throw "Backend multi-root verification failed." }
+  if ($appText -notmatch 'id="s_models"' -or $appText -notmatch "model_dirs") { throw "Frontend multi-root verification failed." }
+  $missing = @()
+  foreach ($dll in (Get-Content $depsPath | Where-Object { $_ -match '^[A-Za-z0-9_.-]+\.dll$' })) {
+    if ($dll -match '^(api-ms-win-|ext-ms-win-)') { continue }
+    $found = Test-Path (Join-Path (Split-Path -Parent $engine) $dll)
+    if (-not $found) {
+      foreach ($dir in ($env:PATH -split ";")) { if ($dir -and (Test-Path (Join-Path $dir $dll))) { $found = $true; break } }
+    }
+    if (-not $found) { $missing += $dll }
+  }
+  if ($missing.Count) { throw "Missing runtime dependencies in current install: $($missing -join ', ')" }
+  $backupRoot = Join-Path $studio ".multipath-backups"
+  $backup = Join-Path $backupRoot (Get-Date -Format "yyyyMMdd-HHmmss")
+  New-Item -ItemType Directory -Force -Path $backup | Out-Null
+  Copy-Item $server (Join-Path $backup "server.py")
+  Copy-Item $app (Join-Path $backup "app.js")
+  Copy-Item $engine (Join-Path $backup "tela.exe")
+  if (Test-Path $settingsPath) {
+    Copy-Item $settingsPath (Join-Path $backup "settings.json")
+    Set-Content (Join-Path $backup "settings-existed.txt") "true" -Encoding ascii
+  } else { Set-Content (Join-Path $backup "settings-existed.txt") "false" -Encoding ascii }
+  try {
+    Copy-Item (Join-Path $stage "webui\server.py") $server -Force
+    Copy-Item (Join-Path $stage "webui\static\app.js") $app -Force
+    $tmpEngine = "$engine.new"
+    Copy-Item $newEngine $tmpEngine -Force
+    Move-Item $tmpEngine $engine -Force
+    $roots = @()
+    if ($settings.model_dirs -is [array] -and $settings.model_dirs.Count) { $roots += @($settings.model_dirs) }
+    elseif ([string]$settings.models_dir) { $roots += [string]$settings.models_dir }
+    else { $roots += (Join-Path $studio "models") }
+    $roots += @("C:\Users\joyna\AppData\Local\Comfy-Desktop\ComfyUI-Shared\models","E:\0programs\comfort_ui_model","F:\models")
+    $clean = [System.Collections.Generic.List[string]]::new()
+    $seen = @{}
+    foreach ($root in $roots) {
+      $v = ([string]$root).Trim().Trim('"')
+      if (-not $v) { continue }
+      if (-not [IO.Path]::IsPathRooted($v)) { $v = Join-Path $studio $v }
+      $full = [IO.Path]::GetFullPath($v)
+      $key = $full.ToLowerInvariant()
+      if (-not $seen.ContainsKey($key)) { $seen[$key]=$true; $clean.Add($full) }
+    }
+    $settings | Add-Member -NotePropertyName "model_dirs" -NotePropertyValue @($clean.ToArray()) -Force
+    $settings | Add-Member -NotePropertyName "models_dir" -NotePropertyValue $clean[0] -Force
+    $json = ConvertTo-Json -InputObject $settings -Depth 100
+    $tmpSettings = "$settingsPath.new"
+    [IO.File]::WriteAllText($tmpSettings,$json + [Environment]::NewLine,[Text.UTF8Encoding]::new($false))
+    Move-Item $tmpSettings $settingsPath -Force
+    Write-Host "Multi-model paths installed. Backup: $backup" -ForegroundColor Green
+    Write-Host "Restart Studio to load the patched backend and engine."
+  } catch {
+    Copy-Item (Join-Path $backup "server.py") $server -Force
+    Copy-Item (Join-Path $backup "app.js") $app -Force
+    Copy-Item (Join-Path $backup "tela.exe") $engine -Force
+    if ((Get-Content (Join-Path $backup "settings-existed.txt") -Raw).Trim() -eq "true") { Copy-Item (Join-Path $backup "settings.json") $settingsPath -Force }
+    elseif (Test-Path $settingsPath) { Remove-Item $settingsPath -Force }
+    throw
+  }
+} finally {
+  if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+}
