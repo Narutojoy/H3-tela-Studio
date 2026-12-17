@@ -52,6 +52,7 @@ const P = {
   copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   send: '<path d="M5 12h14M12 5l7 7-7 7"/>',
   power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
+  smartphone: '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/>',
   zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   cols: '<rect width="18" height="16" x="3" y="4" rx="2"/><path d="M12 4v16"/>',
@@ -974,7 +975,7 @@ function renderComposerBar() {
     pill('pic', 'single', pic) +
     pill('gen', 'dice', `<b>${s.seedLock ? '种子 ' + s.seed : '随机种子'}</b>${au ? `<i></i>${au}` : ''}`) +
     pill('more', 'sliders', '更多设置' + (extra || inpMode() || (t.window && s.winOn) || (s.cn && s.cn.on && cap('cn') && !t.image) || upMode() ? '<u></u>' : '')) +
-    `<span class="grow"></span><button class="gen" id="gen"><span class="g-ic">${ic('spark')}</span>生成${n > 1 ? ` × ${n}` : ''}<kbd>Ctrl ↵</kbd></button></div>`;
+    `<span class="grow"></span><button class="ibtn mobile-access" id="bMobile" type="button" title="手机控制" aria-label="手机控制">${ic(\'smartphone\')}</button><button class="gen" id="gen"><span class="g-ic">${ic('spark')}</span>生成${n > 1 ? ` × ${n}` : ''}<kbd>Ctrl ↵</kbd></button></div>`;
   $('#gen').onclick = submit;
   if (sheetKey) placeSheet();
 }
@@ -1153,6 +1154,7 @@ function bindComposer() {
   $('#neg').addEventListener('input', e => { S().neg = e.target.value; save(); });
   $('#compBar').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || b.id === 'gen') return;
+    if (b.id === 'bMobile') return openMobileAccess();
     if (b.dataset.sheet) return openSheet(b.dataset.sheet);
     if (b.dataset.look !== undefined) return lookCard(b, +b.dataset.look);
     if (b.dataset.ins) return insert(b.dataset.ins);
@@ -2903,8 +2905,6 @@ async function init() {
   renderTabs();
   try { [CFG, SETTINGS] = await Promise.all([api('/api/config'), api('/api/settings').then(r => { APP_VER = vs(r.version || ''); return r.settings; })]); } catch (e) { toast('读取模型列表失败', 'err'); }
   bindAssets(); bindComposer(); bindInspector(); bindDock();
-  $('#bMobile').innerHTML = ic('smartphone');
-  $('#bMobile').onclick = openMobileAccess;
   $('#bLib').onclick = () => openLib(); $('#bLib2').onclick = () => openLib();
   $('#bLog').onclick = openLog; $('#bSet').onclick = openSettings;
   $('#status').onclick = statusMenu;
