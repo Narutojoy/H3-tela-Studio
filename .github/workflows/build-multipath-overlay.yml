@@ -2,7 +2,7 @@ name: Build minimal 2.0 multi-model overlay
 
 on:
   push:
-    branches: [feature/multipath-overlay-2.0]
+    branches: [main, feature/multipath-overlay-2.0]
     paths:
       - "patches/**"
       - "scripts/**"
@@ -92,7 +92,20 @@ jobs:
         run: |
           set -euo pipefail
           cmake -S tela-src/native -B tela-src/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES="86;89;120" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded -DTELA_TESTS=ON
-          cmake --build tela-src/build --parallel --target tela-cli
+          mapfile -t cpu_targets < <(ctest --test-dir tela-src/build -L cpu -N | tr -d '\r' | awk '/#[0-9]+:/{print "test_" $3}')
+          cmake --build tela-src/build --parallel --target tela-cli "${cpu_targets[@]}"
+
+      - name: Run engine CPU tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $build = (Resolve-Path "tela-src\build").Path
+          $dllDirs = @(Get-ChildItem -LiteralPath $build -Filter "*.dll" -File -Recurse | Select-Object -ExpandProperty DirectoryName -Unique)
+          $cudaRoot = (Resolve-Path $env:CUDA_PATH).Path
+          $cudaDllDirs = @(Get-ChildItem -LiteralPath $cudaRoot -Filter "*.dll" -File -Recurse | Select-Object -ExpandProperty DirectoryName -Unique)
+          $env:PATH = ((@($dllDirs) + @($cudaDllDirs) + @($env:PATH -split ";") | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } | Select-Object -Unique) -join ";")
+          ctest --test-dir tela-src/build -L cpu --output-on-failure
+          if ($LASTEXITCODE -ne 0) { throw "Engine CPU tests failed." }
 
       - name: Audit EXE and package overlay
         shell: pwsh
