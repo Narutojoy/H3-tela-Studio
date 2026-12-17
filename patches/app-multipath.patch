@@ -1,0 +1,49 @@
+diff --git a/webui/static/app.js b/webui/static/app.js
+--- a/webui/static/app.js
++++ b/webui/static/app.js
+@@ -2664,7 +2664,7 @@ async function openSettings() {
+     <div class="upd" id="updBox"></div>
+     <div class="set-tabs" role="tablist"><button data-stab="gen" class="${ptab === 'gen' ? 'on' : ''}">常规</button><button data-stab="gpu" class="${ptab === 'gpu' ? 'on' : ''}">显卡与速度</button><button data-stab="model" class="${ptab === 'model' ? 'on' : ''}">模型精度</button><button data-stab="cache" class="${ptab === 'cache' ? 'on' : ''}">缓存</button><button data-stab="ai" class="${ptab === 'ai' ? 'on' : ''}">AI 控制</button></div>
+     <div class="set-pane" data-pane="gen" ${ptab === 'gen' ? '' : 'hidden'}>
+-    <div class="set-col"><b>模型目录</b><span>留空 = 用本程序文件夹里的 models（把模型包解压到那里，结构和 ComfyUI 的 models 一样：diffusion_models、loras、text_encoders、vae…）。也可以填别处的 models 文件夹，比如 ComfyUI 的；文本编码器和 VAE 名字不一样（比如 uncensored 版）会自动认</span><input class="inp" id="s_models" value="${esc(s.models_dir)}" placeholder="${esc(r.own_models || '')}">
++    <div class="set-col"><b>模型目录（每行一个，可跨硬盘）</b><span>按优先级排列。每个目录都是 ComfyUI models 结构，支持不同硬盘上的多个目录；不会移动或复制模型。旧版单目录设置会自动兼容。</span><textarea class="inp" id="s_models" rows="4" spellcheck="false">${esc((s.model_dirs && s.model_dirs.length ? s.model_dirs : [s.models_dir || r.own_models || '']).join('\n'))}</textarea>
+       <span class="set-warn" id="s_mwarn" ${modelsNote(r) ? '' : 'hidden'}>${esc(modelsNote(r))}</span></div>
+     <div class="set-col"><b>tela 程序</b><span>留空 = 用自带的 bin\\tela.exe</span><input class="inp" id="s_exe" value="${esc(s.tela_exe)}" placeholder="${esc(r.own_tela || '')}"></div>
+     <div class="set-row"><div class="t"><b>成片码率</b><span>H.264 的 CRF，数字越小画质越好、文件越大。0 是无损，文件很大，有些播放器和剪辑软件打不开</span></div>
+@@ -2694,12 +2694,12 @@ async function openSettings() {
+       <div class="ctl"><div class="seg" id="s_tq">${[['auto', '自动'], ['int8', 'int8'], ['w4a8', '4 位 w4a8'], ['nvfp4a8', 'NVFP4 · 50 系']].map(([v, n]) => `<button data-v="${v}" class="${(s.text_quant || 'auto') === v ? 'on' : ''}">${n}</button>`).join('')}</div></div></div>` : ''}
+     <div class="set-col"><b>文本编码器</b><span>tela 只能加载 Qwen3-VL 32B 的 int8 版。这里列出 models\\text_encoders 里的文件，并按文件内容检测过：✓ 能用，？ 格式有差别、没验证过，✗ 用不了</span>
+       <select class="inp" id="s_te">${(() => { const L = r.text_encoders || [], cur = s.text_encoder || '';
+-        return `<option value="">默认（${esc(r.te_default || '')}）</option>` + L.filter(x => !x.default).map(x => `<option value="${esc(x.name)}" ${cur === x.name ? 'selected' : ''}>${{ ok: '✓ ', maybe: '？ ', no: '✗ ' }[x.level] || ''}${esc(x.name)}${{ ok: '', maybe: '（没验证过）', no: '（用不了）' }[x.level] || ''}</option>`).join('')
++        return `<option value="">默认（${esc(r.te_default || '')}）</option>` + L.filter(x => !x.default).map(x => `<option value="${esc(x.name)}" ${cur === x.name ? 'selected' : ''}>${{ ok: '✓ ', maybe: '？ ', no: '✗ ' }[x.level] || ''}${esc(x.label || x.name)}${{ ok: '', maybe: '（没验证过）', no: '（用不了）' }[x.level] || ''}</option>`).join('')
+           + (cur && !L.some(x => x.name === cur) ? `<option value="${esc(cur)}" selected>${esc(cur)}（文件不在了）</option>` : ''); })()}</select></div>
+     <div class="hint" id="s_teNote"></div>
+     <div class="set-col"><b>视频 VAE 文件</b><span>默认自动扫描模型目录的 vae 文件夹。文件改过名、扫不出来时在这里手动选；按文件内容检测，不看文件名。fp16 的文件只用来读参考素材，出片仍然要 int8 版</span>
+       <select class="inp" id="s_vaeF">${(() => { const L = (r.vae && r.vae.files) || [], cur = s.vae_file || '';
+-        return `<option value="">自动扫描（默认）</option>` + L.map(x => `<option value="${esc(x.name)}" ${cur === x.name ? 'selected' : ''}>${x.level === 'no' ? '✗ ' : '✓ '}${esc(x.name)}${x.level === 'no' ? '（用不了）' : '（' + x.kind + '）'}</option>`).join('')
++        return `<option value="">自动扫描（默认）</option>` + L.map(x => `<option value="${esc(x.name)}" ${cur === x.name ? 'selected' : ''} >${x.level === 'no' ? '✗ ' : '✓ '}${esc(x.label || x.name)}${x.level === 'no' ? '（用不了）' : '（' + x.kind + '）'}</option>`).join('')
+           + (cur && !L.some(x => x.name === cur) ? `<option value="${esc(cur)}" selected>${esc(cur)}（文件不在了）</option>` : ''); })()}</select></div>
+     <div class="set-row"><div class="t"><b>视频 VAE 编码</b><span>读参考视频、参考图用的精度。fp16 更准，但要有 minimax_h3_video_vae_fp16 这个文件，也更占显存</span></div>
+       <div class="ctl"><div class="seg" id="s_vaeE">${[['auto', '默认'], ['int8', 'int8'], ['fp16', 'fp16']].map(([v, n]) => `<button data-v="${v}" data-miss="${v !== 'auto' && r.vae && !r.vae[v] ? 1 : ''}" class="${(s.vae_enc || 'auto') === v ? 'on' : ''}">${n}${v !== 'auto' && r.vae && !r.vae[v] ? ' ✗' : ''}</button>`).join('')}</div></div></div>
+@@ -2721,17 +2721,17 @@ async function openSettings() {
+   bindUpdate();
+   const segPick = id => $(`#${id} .on`).dataset.v;
+   // 改了就存，不用点保存。输入框停手半秒或离开输入框时存；模型目录变了要重新扫描模型
+-  let saveT = null, lastDir = s.models_dir, lastCache = s.cache_dir || '';
++  let saveT = null, lastDir = JSON.stringify(s.model_dirs || [s.models_dir || '']), lastCache = s.cache_dir || '';
+   const saveNow = async () => {
+     clearTimeout(saveT);
+     const st = $('#s_state'); if (!st) return;
+     st.textContent = '保存中…'; st.className = 'set-saved';
+     try {
+-      const x = await api('/api/settings', { tela_exe: $('#s_exe').value.trim(), models_dir: $('#s_models').value.trim(), vram_budget: $('#s_vram').value, gpu_limit: $('#s_gpul') ? segPick('s_gpul') : undefined, gpu: $('#s_gpu') && !$('#s_gpu').disabled ? $('#s_gpu').value : undefined, text_quant: $('#s_tq') ? segPick('s_tq') : undefined, preload_codecs: segPick('s_pre'), extra_args: $('#s_extra').value.trim(), spark: segPick('s_spark'), spark_reuse: $('#s_reuse') ? segPick('s_reuse') : undefined, crf: +segPick('s_crf'), text_encoder: $('#s_te') ? $('#s_te').value : '', vae_file: $('#s_vaeF') ? $('#s_vaeF').value : '', vae_enc: segPick('s_vaeE'), vae_dec: segPick('s_vaeD'), cache_dir: $('#s_cache').value.trim(), notify: $('#s_notify').classList.contains('on') });
++      const x = await api('/api/settings', { tela_exe: $('#s_exe').value.trim(), model_dirs: $('#s_models').value.split(/\r?\n/).map(x => x.trim()).filter(Boolean), vram_budget: $('#s_vram').value, gpu_limit: $('#s_gpul') ? segPick('s_gpul') : undefined, gpu: $('#s_gpu') && !$('#s_gpu').disabled ? $('#s_gpu').value : undefined, text_quant: $('#s_tq') ? segPick('s_tq') : undefined, preload_codecs: segPick('s_pre'), extra_args: $('#s_extra').value.trim(), spark: segPick('s_spark'), spark_reuse: $('#s_reuse') ? segPick('s_reuse') : undefined, crf: +segPick('s_crf'), text_encoder: $('#s_te') ? $('#s_te').value : '', vae_file: $('#s_vaeF') ? $('#s_vaeF').value : '', vae_enc: segPick('s_vaeE'), vae_dec: segPick('s_vaeD'), cache_dir: $('#s_cache').value.trim(), notify: $('#s_notify').classList.contains('on') });
+       if (!x || x.ok === false) throw new Error((x && x.error) || '保存失败');
+       SETTINGS = x.settings;
+-      if (SETTINGS.models_dir !== lastDir) {
+-        lastDir = SETTINGS.models_dir; CFG = await api('/api/config'); renderInspector(); renderComposerBar();
++      if (JSON.stringify(SETTINGS.model_dirs || [SETTINGS.models_dir || '']) !== lastDir) {
++        lastDir = JSON.stringify(SETTINGS.model_dirs || [SETTINGS.models_dir || '']); CFG = await api('/api/config'); renderInspector(); renderComposerBar();
+         const w = $('#s_mwarn'); if (w) { const n = modelsNote(await api('/api/settings')); w.textContent = n; w.hidden = !n; }
+       }
+       if ((SETTINGS.cache_dir || '') !== lastCache) { lastCache = SETTINGS.cache_dir || ''; cacheSum(); }
