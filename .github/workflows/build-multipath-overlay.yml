@@ -33,7 +33,7 @@ jobs:
           $base = "213b69f9ab689b529520026919f0f9fd0b6994f6"
           git fetch origin $base
           if ($LASTEXITCODE -ne 0) { throw "Could not fetch the verified mobile source commit." }
-          git checkout $base -- webui\server.py webui\static\app.js webui\static\index.html webui\mobile_server.py tests\test_mobile_gateway.py
+          git checkout $base -- webui\server.py webui\static\app.js webui\static\index.html webui\mobile_server.py webui\mobile tests\test_mobile_gateway.py
           if ($LASTEXITCODE -ne 0) { throw "Could not stage the verified mobile source files." }
           foreach ($path in @("webui\server.py","webui\static\app.js","webui\static\index.html")) {
             $full = Join-Path $env:GITHUB_WORKSPACE $path
