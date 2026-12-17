@@ -1,0 +1,256 @@
+name: Build minimal 2.0 multi-model overlay
+
+on:
+  push:
+    branches: [main, feature/multipath-overlay-2.0]
+    paths:
+      - "patches/**"
+      - "scripts/**"
+      - "tests/test_multi_model_paths.py"
+      - ".github/workflows/build-multipath-overlay.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-overlay:
+    runs-on: windows-2022
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Validate installer and rollback PowerShell syntax
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($path in @("scripts/Install-Multipath.ps1","scripts/Rollback-Multipath.ps1")) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path),[ref]$tokens,[ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error "${path}:$($_.Extent.StartLineNumber): $($_.Message)" }
+              throw "PowerShell syntax validation failed: $path"
+            }
+            Write-Host "PowerShell syntax OK: $path"
+          }
+          $installer = Get-Content "scripts/Install-Multipath.ps1" -Raw
+          if ($installer -match "app-source-labels\.patch|app-path-normalization\.patch|app-controlnet-source\.patch") {
+            throw "Installer references removed legacy patch files."
+          }
+
+      - name: Test patches against the exact installed mobile source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $base = "213b69f9ab689b529520026919f0f9fd0b6994f6"
+          git fetch origin $base
+          if ($LASTEXITCODE -ne 0) { throw "Could not fetch the verified mobile source commit." }
+          git checkout $base -- webui\server.py webui\static\app.js webui\static\index.html webui\mobile_server.py webui\mobile tests\test_mobile_gateway.py
+          if ($LASTEXITCODE -ne 0) { throw "Could not stage the verified mobile source files." }
+          foreach ($path in @("webui\server.py","webui\static\app.js","webui\static\index.html")) {
+            $full = Join-Path $env:GITHUB_WORKSPACE $path
+            $text = [IO.File]::ReadAllText($full)
+            $text = $text.Replace([string][char]13, "")
+            $text = $text.Replace([string][char]10, ([string][char]13 + [string][char]10))
+            [IO.File]::WriteAllText($full,$text,[Text.UTF8Encoding]::new($false))
+          }
+          $expected = @(
+            @{ Path = "webui\server.py"; Hash = "4BDF78CD9F16EF7537989686AD11A1D397620416A168F23C206A442CDA364617" },
+            @{ Path = "webui\static\app.js"; Hash = "D9AB62DB4B9853324BE6305E4A5F9915B03AD28AAC42994BEC2F4FEE693F329E" },
+            @{ Path = "webui\static\index.html"; Hash = "2A3DECFC016A53871FC6220104EE505F142D0721819629AFA9ED7329934BBE6F" }
+          )
+          foreach ($item in $expected) {
+            $actual = (Get-FileHash $item.Path -Algorithm SHA256).Hash
+            if ($actual -ne $item.Hash) { throw "The verified local source fixture hash changed: $($item.Path)" }
+          }
+          $stage = Join-Path $env:RUNNER_TEMP "patch-test"
+          New-Item -ItemType Directory -Force -Path "$stage\webui\static" | Out-Null
+          Copy-Item webui\server.py "$stage\webui\server.py"
+          Copy-Item webui\static\app.js "$stage\webui\static\app.js"
+          $patches = @("server-multipath.patch","app-multipath.patch")
+          foreach ($name in $patches) {
+            $patch = Join-Path $env:GITHUB_WORKSPACE "patches\$name"
+            git -C $stage apply --ignore-whitespace --check $patch
+            if ($LASTEXITCODE -ne 0) { throw "Patch preflight failed on exact installed source: $name" }
+            git -C $stage apply --ignore-whitespace $patch
+            if ($LASTEXITCODE -ne 0) { throw "Patch failed: $name" }
+          }
+          foreach ($path in @("$stage\webui\server.py","$stage\webui\static\app.js")) {
+            $text = [IO.File]::ReadAllText($path)
+            $text = $text.Replace([string][char]13,"")
+            $text = $text.Replace([string][char]10,([string][char]13 + [string][char]10))
+            [IO.File]::WriteAllText($path,$text,[Text.UTF8Encoding]::new($false))
+          }
+          python -m py_compile "$stage\webui\server.py"
+          if ($LASTEXITCODE -ne 0) { throw "Patched backend syntax check failed." }
+          node --check "$stage\webui\static\app.js"
+          if ($LASTEXITCODE -ne 0) { throw "Patched frontend syntax check failed." }
+          Copy-Item "$stage\webui\server.py" webui\server.py -Force
+          Copy-Item "$stage\webui\static\app.js" webui\static\app.js -Force
+          python -m unittest discover -s tests -p "test_multi_model_paths.py" -v
+          if ($LASTEXITCODE -ne 0) { throw "Multi-root model tests failed." }
+          python -m unittest discover -s tests -p "test_mobile_gateway.py" -v
+          if ($LASTEXITCODE -ne 0) { throw "Existing mobile gateway regression tests failed." }
+
+      - name: Checkout Tela source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          git clone https://github.com/Narutojoy/tela.git tela-src
+          git -C tela-src checkout cc5d5f24ebac0077712c8d3ba6ff5618a2f9e614
+          if ((git -C tela-src rev-parse HEAD).Trim() -ne "cc5d5f24ebac0077712c8d3ba6ff5618a2f9e614") { throw "Wrong Tela source revision." }
+
+      - name: Apply engine patch
+        shell: pwsh
+        run: |
+          git -C tela-src apply --check "$env:GITHUB_WORKSPACE\patches\tela-multi-model-paths.patch"
+          if ($LASTEXITCODE -ne 0) { throw "Engine patch did not apply." }
+          git -C tela-src apply "$env:GITHUB_WORKSPACE\patches\tela-multi-model-paths.patch"
+          if ($LASTEXITCODE -ne 0) { throw "Engine patch failed." }
+
+      - name: Install CUDA 13.4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = "$env:RUNNER_TEMP\cuda.exe"
+          curl.exe -fsSL "https://developer.download.nvidia.com/compute/cuda/13.4.3/local_installers/cuda_13.4.3_windows_x86_64.exe" -o $installer
+          if ($LASTEXITCODE -ne 0) { throw "CUDA download failed." }
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne "35296d52a972c931a70cf8084120e3a0f0479de13f12527fcebfe8fbcaf5399c") { throw "CUDA checksum mismatch." }
+          $p = Start-Process $installer -ArgumentList "-s crt_13.4 nvcc_13.4 nvvm_13.4 nvptxcompiler_13.4 nvjitlink_13.4 nvrtc_13.4 cudart_13.4 cublas_13.4 cublas_dev_13.4 nvml_dev_13.4" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "CUDA install failed." }
+          $cuda = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4"
+          "CUDA_PATH=$cuda" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "CUDACXX=$cuda\bin\nvcc.exe" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "$cuda\bin" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Install FFmpeg for engine CPU tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          choco install ffmpeg --no-progress --yes
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg installation failed." }
+          $ffmpeg = (Get-Command ffmpeg.exe -ErrorAction Stop).Source
+          Split-Path -Parent $ffmpeg | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          & $ffmpeg -version
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg version check failed." }
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure and build patched CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S tela-src/native -B tela-src/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES="86;89;120" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded -DTELA_TESTS=ON
+          mapfile -t cpu_targets < <(ctest --test-dir tela-src/build -L cpu -N | tr -d '\r' | awk '/#[0-9]+:/{print "test_" $3}')
+          cmake --build tela-src/build --parallel --target tela-cli "${cpu_targets[@]}"
+
+      - name: Run engine CPU tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $build = (Resolve-Path "tela-src\build").Path
+          $dllDirs = @(Get-ChildItem -LiteralPath $build -Filter "*.dll" -File -Recurse | Select-Object -ExpandProperty DirectoryName -Unique)
+          $cudaRoot = (Resolve-Path $env:CUDA_PATH).Path
+          $cudaDllDirs = @(Get-ChildItem -LiteralPath $cudaRoot -Filter "*.dll" -File -Recurse | Select-Object -ExpandProperty DirectoryName -Unique)
+          $env:PATH = ((@($dllDirs) + @($cudaDllDirs) + @($env:PATH -split ";") | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } | Select-Object -Unique) -join ";")
+          ctest --test-dir tela-src/build -L cpu --output-on-failure
+          if ($LASTEXITCODE -ne 0) { throw "Engine CPU tests failed." }
+
+      - name: Audit EXE and package overlay
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $candidate = Get-ChildItem tela-src\build -Filter tela.exe -File -Recurse | Select-Object -First 1
+          if (-not $candidate) { throw "tela.exe missing." }
+          $exe = $candidate.FullName
+          # Inspect PE imports before launching: Windows otherwise reports only
+          # 0xC0000135 when a native runtime DLL is missing.
+          $dumpbin = (Get-Command dumpbin.exe -ErrorAction Stop).Source
+          $imports = & $dumpbin /nologo /dependents $exe
+          if ($LASTEXITCODE -ne 0) { throw "dumpbin failed." }
+          $deps = @($imports | ForEach-Object { if ($_ -match '^\s+([A-Za-z0-9_.-]+\.dll)\s*$') { $Matches[1] } } | Where-Object { $_ } | Sort-Object -Unique)
+          if ($deps.Count -eq 0) { throw "No DLL imports found; dependency audit returned empty." }
+          if ($deps -contains "tela.dll") { throw "CLI unexpectedly imports tela.dll." }
+          $build = (Resolve-Path "tela-src\\build").Path
+          $cudaRoot = (Resolve-Path $env:CUDA_PATH).Path
+          $searchDirs = @(
+            (Get-ChildItem -LiteralPath $build -Filter "*.dll" -File -Recurse | Select-Object -ExpandProperty DirectoryName -Unique)
+            (Get-ChildItem -LiteralPath $cudaRoot -Filter "*.dll" -File -Recurse | Select-Object -ExpandProperty DirectoryName -Unique)
+            $env:VCToolsRedistDir
+            "$env:WINDIR\\System32"
+          ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } | Select-Object -Unique
+          $env:PATH = (@($searchDirs) + @($env:PATH -split ";") | Select-Object -Unique) -join ";"
+          foreach ($dep in $deps) {
+            # API-set DLL names are loader contracts, not physical files.
+            # Windows resolves these through its API-set namespace.
+            if ($dep -match '^(api-ms-win-|ext-ms-win-)') {
+              Write-Host "Resolved Windows API-set contract: $dep"
+              continue
+            }
+            $resolved = $false
+            foreach ($dir in $searchDirs) {
+              if (Test-Path -LiteralPath (Join-Path $dir $dep) -PathType Leaf) { $resolved = $true; break }
+            }
+            if (-not $resolved) { throw "Unresolved direct EXE dependency: $dep" }
+            Write-Host "Resolved dependency: $dep"
+          }
+          $versionOutput = & $exe --version 2>&1
+          $versionExit = $LASTEXITCODE
+          $version = (@($versionOutput) -join "`n").Trim()
+          if ($versionExit -eq 0 -and $version -match "0\.5\.20") {
+            Write-Host "Tela version: $version"
+          } else {
+            Write-Host "CLI does not expose a usable --version response; validating executable via --help and PE dependency audit."
+          }
+          $helpOutput = & $exe --help 2>&1
+          $helpExit = $LASTEXITCODE
+          $help = (@($helpOutput) -join "`n")
+          if ($helpExit -ne 0 -or $help -notmatch "(?i)usage") { throw "Patched tela.exe --help failed. Exit=$helpExit Output=$help" }
+          New-Item -ItemType Directory -Force -Path dist\overlay\bin,dist\overlay\webui\static | Out-Null
+          Copy-Item $exe dist\overlay\bin\tela.exe
+          Copy-Item webui\server.py dist\overlay\webui\server.py
+          Copy-Item webui\static\app.js dist\overlay\webui\static\app.js
+          @"
+手动覆盖说明（无需安装器、脚本或 Git）
+
+1. 先关闭小肥猴 H3-tela Studio。
+2. 在原安装目录中备份以下旧文件：
+   webui\server.py
+   webui\static\app.js
+   bin\tela.exe
+3. 将本压缩包内文件夹中的文件复制到 Studio 安装目录，保持目录结构并允许覆盖。
+4. 启动 Studio。模型目录支持：
+   C:\Users\joyna\AppData\Local\Comfy-Desktop\ComfyUI-Shared\models
+   E:\0programs\comfort_ui_model
+   F:\models
+
+本包不包含手机端文件；原手机远程控制文件保持不变。
+"@ | Set-Content dist\overlay\README-手动覆盖.txt -Encoding utf8
+          $deps | Set-Content dist\overlay\engine-dependencies.txt -Encoding ascii
+          Get-ChildItem dist\overlay -File -Recurse | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.FullName.Substring((Resolve-Path dist\overlay).Path.Length + 1))"
+          } | Set-Content dist\overlay\SHA256SUMS.txt -Encoding ascii
+          Compress-Archive -Path dist\overlay\* -DestinationPath dist\H3-tela-Studio-2.0-multipath-overlay.zip -CompressionLevel Optimal -Force
+          Write-Host "Tela version: $version"
+          Write-Host "Patched EXE bytes: $((Get-Item $exe).Length)"
+          Write-Host "ZIP bytes: $((Get-Item dist\H3-tela-Studio-2.0-multipath-overlay.zip).Length)"
+          Write-Host "ZIP SHA256: $((Get-FileHash dist\H3-tela-Studio-2.0-multipath-overlay.zip -Algorithm SHA256).Hash.ToLowerInvariant())"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: H3-tela-Studio-2.0-multipath-overlay
+          path: dist/H3-tela-Studio-2.0-multipath-overlay.zip
+          if-no-files-found: error
+
+# trigger validation build after workflow creation
