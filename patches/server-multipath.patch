@@ -576,7 +576,7 @@ diff --git a/webui/server.py b/webui/server.py
 +                                   "models_ok": any((x / "diffusion_models").is_dir() for x in model_roots()), "model_dirs": [str(x) for x in model_roots()], "models_note": models_note(),
                                     "home": str(ROOT.parent), "host": os.environ.get("TELA_STUDIO_HOST", "")})
          if path == "/api/refmods":
-             return self.send_json({"ok": True, "refmods": list_refmods()})
+             return self.send_json({"ok": True, "refmods": list_refmods(), "dir": str(refmod_dir())})
 
 @@ -3450,8 +3585,28 @@ def post_api_settings(self):
              if g and not g.isdigit():
