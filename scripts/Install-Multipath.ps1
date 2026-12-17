@@ -53,7 +53,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $stage "webui\static") | Ou
 Copy-Item $server (Join-Path $stage "webui\server.py")
 Copy-Item $app (Join-Path $stage "webui\static\app.js")
 try {
-  foreach ($relative in @("patches\server-multipath.patch","patches\app-multipath.patch","patches\app-source-labels.patch","patches\app-path-normalization.patch","patches\app-controlnet-source.patch")) {
+  foreach ($relative in @("patches\server-multipath.patch","patches\app-multipath.patch")) {
     $patch = Join-Path $packageRoot $relative
     & $git.Source -C $stage apply --ignore-whitespace --check $patch
     if ($LASTEXITCODE -ne 0) { throw "Patch preflight failed: $relative. Local source differs; no installed files were changed." }
