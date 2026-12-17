@@ -160,6 +160,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Mobile gateway tests failed." }
           python -m unittest discover -s tests -p "test_mobile_desktop_entry.py"
           if ($LASTEXITCODE -ne 0) { throw "Mobile desktop entry UI contract tests failed." }
+          python -m unittest discover -s tests -p "test_video_metadata_cache.py"
+          if ($LASTEXITCODE -ne 0) { throw "Video metadata cache regression tests failed." }
           node --check webui\static\app.js
           if ($LASTEXITCODE -ne 0) { throw "Desktop Studio frontend syntax check failed." }
           node --check webui\mobile\app.js
