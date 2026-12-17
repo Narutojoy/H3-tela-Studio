@@ -60,6 +60,14 @@ try {
     & $git.Source -C $stage apply --ignore-whitespace $patch
     if ($LASTEXITCODE -ne 0) { throw "Patch failed: $relative" }
   }
+  $stagedServer = Join-Path $stage "webui\server.py"
+  $stagedApp = Join-Path $stage "webui\static\app.js"
+  foreach ($path in @($stagedServer,$stagedApp)) {
+    $text = [IO.File]::ReadAllText($path)
+    $text = $text.Replace([string][char]13,"")
+    $text = $text.Replace([string][char]10,([string][char]13 + [string][char]10))
+    [IO.File]::WriteAllText($path,$text,[Text.UTF8Encoding]::new($false))
+  }
   $serverText = Get-Content (Join-Path $stage "webui\server.py") -Raw
   $appText = Get-Content (Join-Path $stage "webui\static\app.js") -Raw
   if ($serverText -notmatch "def model_roots\(\)" -or $serverText -notmatch "TELA_MODEL_PATHS") { throw "Backend multi-root verification failed." }
@@ -108,6 +116,7 @@ try {
     $settings | Add-Member -NotePropertyName "model_dirs" -NotePropertyValue @($clean.ToArray()) -Force
     $settings | Add-Member -NotePropertyName "models_dir" -NotePropertyValue $clean[0] -Force
     $json = ConvertTo-Json -InputObject $settings -Depth 100
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $settingsPath) | Out-Null
     $tmpSettings = "$settingsPath.new"
     [IO.File]::WriteAllText($tmpSettings,$json + [Environment]::NewLine,[Text.UTF8Encoding]::new($false))
     Move-Item $tmpSettings $settingsPath -Force
