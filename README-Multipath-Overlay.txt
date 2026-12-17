@@ -2,6 +2,8 @@
 
 适用范围
 - Studio version.json 必须为 2.0.0。
+- 源码必须是已核验的 mobile-studio-mvp 基线提交 213b69f9ab689b529520026919f0f9fd0b6994f6。
+- 安装器会严格核对 server.py、app.js、index.html 的 SHA256；任何一个不同都会停止，不会强行覆盖。
 - 内置 Tela 必须为 0.5.20。
 - 不重装整个 Studio，不覆盖手机端文件，不改动长视频 / latent 二阶段逻辑。
 - 不包含视频元数据修复实验，不引入 WireGuard 依赖。
@@ -20,7 +22,7 @@
 2. 解压整个补丁 ZIP。
 3. 在 PowerShell 运行：
    powershell -ExecutionPolicy Bypass -File .\scripts\Install-Multipath.ps1 -StudioPath "E:\0programs\小肥猴H3-tela Studio-1.7"
-4. 安装器会先在临时目录预演全部补丁。补丁上下文必须全部匹配，才会备份和修改正式文件。
+4. 安装器先核对三个本机文件的 SHA256 与 mobile-studio-mvp 基线完全一致，再在临时目录预演全部补丁。补丁上下文必须全部匹配，才会备份和修改正式文件。
 5. 安装器核对 Studio 2.0.0、Tela 0.5.20、自定义引擎设置和 DLL 依赖。检查失败会停止。
 6. 成功后重新启动 Studio。
 
