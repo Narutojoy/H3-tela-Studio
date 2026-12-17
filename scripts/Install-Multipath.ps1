@@ -5,15 +5,29 @@ $packageRoot = Split-Path -Parent $PSScriptRoot
 $studio = (Resolve-Path -LiteralPath $StudioPath).Path
 $server = Join-Path $studio "webui\server.py"
 $app = Join-Path $studio "webui\static\app.js"
+$index = Join-Path $studio "webui\static\index.html"
 $engine = Join-Path $studio "bin\tela.exe"
 $settingsPath = Join-Path $studio "webui\data\settings.json"
 $versionPath = Join-Path $studio "webui\version.json"
 $newEngine = Join-Path $packageRoot "bin\tela.exe"
 $depsPath = Join-Path $packageRoot "engine-dependencies.txt"
 $sumPath = Join-Path $packageRoot "SHA256SUMS.txt"
-foreach ($p in @($server,$app,$engine,$versionPath,$newEngine,$depsPath,$sumPath)) {
+foreach ($p in @($server,$app,$index,$engine,$versionPath,$newEngine,$depsPath,$sumPath)) {
   if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { throw "Required file missing: $p" }
 }
+$expectedBase = @(
+  @{ Path = $server; Hash = "4BDF78CD9F16EF7537989686AD11A1D397620416A168F23C206A442CDA364617"; Name = "webui\server.py" },
+  @{ Path = $app; Hash = "D9AB62DB4B9853324BE6305E4A5F9915B03AD28AAC42994BEC2F4FEE693F329E"; Name = "webui\static\app.js" },
+  @{ Path = $index; Hash = "2A3DECFC016A53871FC6220104EE505F142D0721819629AFA9ED7329934BBE6F"; Name = "webui\static\index.html" }
+)
+foreach ($item in $expectedBase) {
+  $actual = (Get-FileHash -LiteralPath $item.Path -Algorithm SHA256).Hash
+  if ($actual -ne $item.Hash) { throw "Unexpected local base file $($item.Name). Expected the verified mobile-studio-mvp build; no files were changed." }
+}
+$originalServer = Get-Content -LiteralPath $server -Raw
+$originalApp = Get-Content -LiteralPath $app -Raw
+if ($originalServer -notmatch "start_mobile_gateway" -or $originalServer -notmatch "MOBILE_ACCESS") { throw "The expected desktop mobile gateway source was not found." }
+if ($originalApp -notmatch "openMobileAccess" -or $originalApp -notmatch "mobileAccessUrl") { throw "The expected mobile control UI was not found." }
 $version = Get-Content $versionPath -Raw | ConvertFrom-Json
 if ($version.version -ne "2.0.0") { throw "Only Studio 2.0.0 is supported." }
 $git = Get-Command git.exe -ErrorAction Stop
@@ -41,9 +55,9 @@ Copy-Item $app (Join-Path $stage "webui\static\app.js")
 try {
   foreach ($relative in @("patches\server-multipath.patch","patches\app-multipath.patch","patches\app-source-labels.patch","patches\app-path-normalization.patch","patches\app-controlnet-source.patch")) {
     $patch = Join-Path $packageRoot $relative
-    & $git.Source -C $stage apply --check $patch
+    & $git.Source -C $stage apply --ignore-whitespace --check $patch
     if ($LASTEXITCODE -ne 0) { throw "Patch preflight failed: $relative. Local source differs; no installed files were changed." }
-    & $git.Source -C $stage apply $patch
+    & $git.Source -C $stage apply --ignore-whitespace $patch
     if ($LASTEXITCODE -ne 0) { throw "Patch failed: $relative" }
   }
   $serverText = Get-Content (Join-Path $stage "webui\server.py") -Raw
