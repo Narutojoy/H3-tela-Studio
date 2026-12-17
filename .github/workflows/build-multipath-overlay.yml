@@ -130,3 +130,5 @@ jobs:
           name: H3-tela-Studio-2.0-multipath-overlay
           path: dist/H3-tela-Studio-2.0-multipath-overlay.zip
           if-no-files-found: error
+
+# trigger validation build after workflow creation
