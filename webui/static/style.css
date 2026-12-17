@@ -441,6 +441,9 @@ body.busy .composer::before { opacity:1; animation:spin 3.2s linear infinite; }
 .pill span u { width:7px; height:7px; border-radius:50%; background:var(--grad); flex:none; }
 .pill:hover { transform:translateY(-2px); border-color:var(--accent-line); color:var(--text); }
 .pill.on { border-color:var(--accent-line); background:var(--accent-soft); color:var(--text); box-shadow:0 0 0 3px var(--accent-soft); }
+.mobile-access { width:42px; height:42px; flex:none; border-radius:50%; border:1px solid var(--line-2); background:var(--soft); color:var(--accent); }
+.mobile-access svg.i { width:20px; height:20px; }
+.mobile-access:hover { background:var(--accent-soft); border-color:var(--accent-line); color:var(--text); transform:translateY(-2px); }
 .gen { position:relative; overflow:hidden; flex:none; height:46px; display:inline-flex; align-items:center; gap:9px; padding:0 9px 0 8px; border-radius:999px; border:0;
   background:var(--grad); background-size:160% 100%; color:#fff; font-weight:800; font-size:15.5px; letter-spacing:.08em;
   box-shadow:0 12px 28px -10px rgba(170,90,210,.95), inset 0 1px 0 rgba(255,255,255,.3); transition:transform .3s var(--spring), box-shadow .25s, background-position .5s; }
