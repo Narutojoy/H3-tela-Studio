@@ -1289,7 +1289,31 @@ def backfill_index():
             register_input(p, p.name, kind_of(p.name), origin="scan")
 
 
-threading.Thread(target=backfill_index, daemon=True).start()
+def repair_cached_video_metadata():
+    """修复旧素材索引中 duration=0 的视频；不要求用户重新上传素材。"""
+    for name, item in list(INDEX.items()):
+        if item.get("kind") != "video" or float((item.get("meta") or {}).get("duration") or 0) > 0:
+            continue
+        p = INPUTS / name
+        if not p.is_file():
+            continue
+        try:
+            sha = item.get("sha")
+            refreshed = register_input(p, item.get("name") or name, "video", origin=item.get("origin") or "scan")
+            if sha:
+                refreshed["sha"] = sha
+                save_index()
+            log(f"已修复视频素材时长元数据：{name}（{(refreshed.get('meta') or {}).get('duration', 0)} 秒）")
+        except Exception as e:
+            log(f"修复视频素材时长失败：{name}（{e}）")
+
+
+def startup_asset_index_repair():
+    backfill_index()
+    repair_cached_video_metadata()
+
+
+threading.Thread(target=startup_asset_index_repair, daemon=True).start()
 
 
 # ---------------------------------------------------------------- 模型扫描
