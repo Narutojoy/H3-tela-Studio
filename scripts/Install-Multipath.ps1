@@ -6,13 +6,16 @@ $studio = (Resolve-Path -LiteralPath $StudioPath).Path
 $server = Join-Path $studio "webui\server.py"
 $app = Join-Path $studio "webui\static\app.js"
 $index = Join-Path $studio "webui\static\index.html"
+$mobileServer = Join-Path $studio "webui\mobile_server.py"
+$mobileManifest = Join-Path $studio "webui\mobile\manifest.webmanifest"
+$mobileWorker = Join-Path $studio "webui\mobile\sw.js"
 $engine = Join-Path $studio "bin\tela.exe"
 $settingsPath = Join-Path $studio "webui\data\settings.json"
 $versionPath = Join-Path $studio "webui\version.json"
 $newEngine = Join-Path $packageRoot "bin\tela.exe"
 $depsPath = Join-Path $packageRoot "engine-dependencies.txt"
 $sumPath = Join-Path $packageRoot "SHA256SUMS.txt"
-foreach ($p in @($server,$app,$index,$engine,$versionPath,$newEngine,$depsPath,$sumPath)) {
+foreach ($p in @($server,$app,$index,$mobileServer,$mobileManifest,$mobileWorker,$engine,$versionPath,$newEngine,$depsPath,$sumPath)) {
   if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { throw "Required file missing: $p" }
 }
 $expectedBase = @(
