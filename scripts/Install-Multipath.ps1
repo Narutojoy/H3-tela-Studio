@@ -21,7 +21,13 @@ $oldVersion = (& $engine --version 2>&1 | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $oldVersion -notmatch "0\.5\.20") { throw "Bundled engine is not Tela 0.5.20: $oldVersion" }
 $newVersion = (& $newEngine --version 2>&1 | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $newVersion -notmatch "0\.5\.20") { throw "Patched engine is not Tela 0.5.20: $newVersion" }
-$sumLine = Get-Content $sumPath | Where-Object { $_ -match '\\s+bin\\\\tela\\.exe$settings = if (Test-Path $settingsPath) { Get-Content $settingsPath -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
+$sumLines = Get-Content $sumPath
+$expectedLine = $sumLines | Where-Object { $_.EndsWith("bin" + [IO.Path]::DirectorySeparatorChar + "tela.exe") -or $_.EndsWith("bin/tela.exe") } | Select-Object -First 1
+if (-not $expectedLine) { throw "SHA256 manifest does not include bin/tela.exe." }
+$expectedHash = ($expectedLine -split " ")[0]
+$actualHash = (Get-FileHash $newEngine -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($actualHash -ne $expectedHash.ToLowerInvariant()) { throw "Patched tela.exe SHA256 mismatch." }
+$settings = if (Test-Path $settingsPath) { Get-Content $settingsPath -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
 if ([string]$settings.tela_exe) {
   $custom = [IO.Path]::GetFullPath(([string]$settings.tela_exe).Trim().Trim('"'))
   if (-not $custom.Equals([IO.Path]::GetFullPath($engine),[StringComparison]::OrdinalIgnoreCase)) {
