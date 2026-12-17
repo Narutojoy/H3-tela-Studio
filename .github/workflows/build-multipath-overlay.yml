@@ -112,6 +112,17 @@ jobs:
           "CUDACXX=$cuda\bin\nvcc.exe" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "$cuda\bin" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
 
+      - name: Install FFmpeg for engine CPU tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          choco install ffmpeg --no-progress --yes
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg installation failed." }
+          $ffmpeg = (Get-Command ffmpeg.exe -ErrorAction Stop).Source
+          Split-Path -Parent $ffmpeg | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          & $ffmpeg -version
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg version check failed." }
+
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
