@@ -216,12 +216,26 @@ jobs:
           $helpExit = $LASTEXITCODE
           $help = (@($helpOutput) -join "`n")
           if ($helpExit -ne 0 -or $help -notmatch "(?i)usage") { throw "Patched tela.exe --help failed. Exit=$helpExit Output=$help" }
-          New-Item -ItemType Directory -Force -Path dist\overlay\bin,dist\overlay\scripts,dist\overlay\webui\static | Out-Null
+          New-Item -ItemType Directory -Force -Path dist\overlay\bin,dist\overlay\webui\static | Out-Null
           Copy-Item $exe dist\overlay\bin\tela.exe
-          Copy-Item scripts\Install-Multipath.ps1,scripts\Rollback-Multipath.ps1 dist\overlay\scripts\
           Copy-Item webui\server.py dist\overlay\webui\server.py
           Copy-Item webui\static\app.js dist\overlay\webui\static\app.js
-          Copy-Item README-Multipath-Overlay.txt dist\overlay\
+          @"
+手动覆盖说明（无需安装器、脚本或 Git）
+
+1. 先关闭小肥猴 H3-tela Studio。
+2. 在原安装目录中备份以下旧文件：
+   webui\server.py
+   webui\static\app.js
+   bin\tela.exe
+3. 将本压缩包内文件夹中的文件复制到 Studio 安装目录，保持目录结构并允许覆盖。
+4. 启动 Studio。模型目录支持：
+   C:\Users\joyna\AppData\Local\Comfy-Desktop\ComfyUI-Shared\models
+   E:\0programs\comfort_ui_model
+   F:\models
+
+本包不包含手机端文件；原手机远程控制文件保持不变。
+"@ | Set-Content dist\overlay\README-手动覆盖.txt -Encoding utf8
           $deps | Set-Content dist\overlay\engine-dependencies.txt -Encoding ascii
           Get-ChildItem dist\overlay -File -Recurse | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
