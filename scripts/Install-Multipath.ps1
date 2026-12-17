@@ -10,7 +10,8 @@ $settingsPath = Join-Path $studio "webui\data\settings.json"
 $versionPath = Join-Path $studio "webui\version.json"
 $newEngine = Join-Path $packageRoot "bin\tela.exe"
 $depsPath = Join-Path $packageRoot "engine-dependencies.txt"
-foreach ($p in @($server,$app,$engine,$versionPath,$newEngine,$depsPath)) {
+$sumPath = Join-Path $packageRoot "SHA256SUMS.txt"
+foreach ($p in @($server,$app,$engine,$versionPath,$newEngine,$depsPath,$sumPath)) {
   if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { throw "Required file missing: $p" }
 }
 $version = Get-Content $versionPath -Raw | ConvertFrom-Json
