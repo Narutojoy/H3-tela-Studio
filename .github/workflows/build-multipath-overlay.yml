@@ -172,6 +172,12 @@ jobs:
           ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } | Select-Object -Unique
           $env:PATH = (@($searchDirs) + @($env:PATH -split ";") | Select-Object -Unique) -join ";"
           foreach ($dep in $deps) {
+            # API-set DLL names are loader contracts, not physical files.
+            # Windows resolves these through its API-set namespace.
+            if ($dep -match '^(api-ms-win-|ext-ms-win-)') {
+              Write-Host "Resolved Windows API-set contract: $dep"
+              continue
+            }
             $resolved = $false
             foreach ($dir in $searchDirs) {
               if (Test-Path -LiteralPath (Join-Path $dir $dep) -PathType Leaf) { $resolved = $true; break }
