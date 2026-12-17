@@ -2,8 +2,8 @@
 
 适用范围
 - Studio version.json 必须为 2.0.0。
-- 源码必须是已核验的 mobile-studio-mvp 基线提交 213b69f9ab689b529520026919f0f9fd0b6994f6。
-- 安装器会严格核对 server.py、app.js、index.html 的 SHA256；任何一个不同都会停止，不会强行覆盖。
+- 三个本机文件必须与已核验的安装基线 SHA256 完全一致（安装器会逐项核对 server.py、app.js、index.html）。该基线在 CI 中由 mobile-studio-mvp 提交 213b69f9ab689b529520026919f0f9fd0b6994f6 复现并验证。
+- 安装器会严格核对 server.py、app.js、index.html 的 SHA256；与你之前提供的本机哈希一致才继续，任何一个不同都会停止，不会强行覆盖。
 - 内置 Tela 必须为 0.5.20。
 - 不重装整个 Studio，不覆盖手机端文件，不改动长视频 / latent 二阶段逻辑。
 - 不包含视频元数据修复实验，不引入 WireGuard 依赖。
