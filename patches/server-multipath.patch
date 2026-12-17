@@ -18,46 +18,7 @@ diff --git a/webui/server.py b/webui/server.py
  import struct
  import subprocess
  import sys
-@@ -45,15 +45,46 @@
- INDEX_FILE = DATA / "inputs.json"
- NOFLAGS = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
- 
--# 完整包自带 ffmpeg 时放在 ffmpeg 文件夹里；没有就用系统里装的
-+# 完整包自带 ffmpeg 时放在 ffmpeg 文件夹里；没有就用系统里装的。
-+# WinGet 的 Links 目录可能是指向共享版 FFmpeg 的符号链接；Windows 加载 DLL 时
-+# 不一定会按链接目标目录搜索依赖，因此把实际 exe 所在目录也放到子进程 PATH 前面。
- os.environ["PATH"] = os.pathsep.join([str(TELA_HOME / "ffmpeg"), str(TELA_HOME / "bin"), os.environ.get("PATH", "")])
- 
-+
-+def _prepend_ffmpeg_runtime_dirs():
-+    """将 PATH 中 ffmpeg/ffprobe 符号链接的真实目标目录加入 PATH，确保共享 DLL 可加载。"""
-+    current = os.environ.get("PATH", "")
-+    entries = current.split(os.pathsep) if current else []
-+    known = {os.path.normcase(os.path.abspath(p)) for p in entries if p}
-+    additions = []
-+    for executable in ("ffmpeg.exe", "ffprobe.exe"):
-+        located = shutil.which(executable, path=os.pathsep.join(entries))
-+        if not located:
-+            continue
-+        try:
-+            target = Path(located).resolve(strict=True)
-+            if not target.is_file():
-+                continue
-+            directory = str(target.parent)
-+            key = os.path.normcase(os.path.abspath(directory))
-+            if key not in known:
-+                known.add(key)
-+                additions.append(directory)
-+        except (OSError, RuntimeError):
-+            continue
-+    if additions:
-+        os.environ["PATH"] = os.pathsep.join(additions + entries)
-+
-+
-+_prepend_ffmpeg_runtime_dirs()
-+
- OWN_MODELS = TELA_HOME / "models"                 # 项目自带的模型目录：H3-tela/models（结构同 ComfyUI 的 models）
- OWN_TELA = TELA_HOME / "bin" / "tela.exe"
+@@ -53,7 +53,8 @@
  
  DEFAULT_SETTINGS = {
      "tela_exe": "",       # 留空 = 项目自带的 bin/tela.exe
@@ -67,7 +28,7 @@ diff --git a/webui/server.py b/webui/server.py
      "tela_port": 8765,
      "webui_port": 8770,
      "vram_budget": "auto",
-@@ -96,10 +127,30 @@
+@@ -96,10 +97,30 @@
  TELA_URL = f"http://127.0.0.1:{SETTINGS['tela_port']}"
  
  
@@ -101,7 +62,7 @@ diff --git a/webui/server.py b/webui/server.py
  
  
  # ---- tela 只认固定文件名的几个配套模型。用户的 ComfyUI 里常常是别的名字（比如 _uncensored 版、放在子文件夹里），
-@@ -118,46 +169,53 @@
+@@ -118,46 +139,53 @@
  
  
  def support_models(fix=False):
@@ -174,7 +135,7 @@ diff --git a/webui/server.py b/webui/server.py
      return linked, missing
  
  
-@@ -170,17 +228,23 @@
+@@ -170,17 +198,23 @@
  
  def text_encoders():
      """text_encoders 里的文件。ok = 名字看起来是 tela 能用的（Qwen3-VL 32B 的 int8 版）。"""
@@ -202,7 +163,7 @@ diff --git a/webui/server.py b/webui/server.py
      return out
  
  
-@@ -222,17 +286,23 @@
+@@ -222,17 +256,23 @@
  
  def video_vaes():
      """模型目录 vae 文件夹里的文件，逐个检测能不能当视频 VAE。"""
@@ -230,7 +191,7 @@ diff --git a/webui/server.py b/webui/server.py
      return out
  
  
-@@ -241,7 +311,11 @@
+@@ -241,7 +281,11 @@
      vf = str(SETTINGS.get("vae_file") or "")
      if not vf:
          return None, ""
@@ -243,7 +204,7 @@ diff --git a/webui/server.py b/webui/server.py
      if not f.is_file():
          return None, ""
      lv, kind, _ = check_video_vae(f)
-@@ -322,16 +396,20 @@
+@@ -322,16 +366,20 @@
  
  def vae_info():
      """视频 VAE 的两种精度各自能不能选。"""
@@ -268,7 +229,7 @@ diff --git a/webui/server.py b/webui/server.py
  
  
  def _mkjunction(target: Path, link: Path):
-@@ -363,13 +441,15 @@
+@@ -363,13 +411,15 @@
  
  
  def tela_models():
@@ -287,7 +248,7 @@ diff --git a/webui/server.py b/webui/server.py
      if te_src and not te_src.is_file():
          log(f"设置里选的文本编码器不在了：{te}，改用默认的")
          te_src = None
-@@ -377,43 +457,53 @@
+@@ -377,43 +427,53 @@
      if SETTINGS.get("vae_file") and not vae_src:
          log(f"设置里选的视频 VAE 不在了或用不了：{SETTINGS.get('vae_file')}，改用自动扫描")
      if vae_src and vae_src.parent == m / "vae" and vae_src.name == VAE_NAMES[kind]:
@@ -362,7 +323,7 @@ diff --git a/webui/server.py b/webui/server.py
      try:
          return "；".join(support_models(False)[1])
      except Exception:
-@@ -1232,14 +1322,23 @@
+@@ -1232,14 +1292,23 @@
  
  
  def refmod_dir():
@@ -390,7 +351,7 @@ diff --git a/webui/server.py b/webui/server.py
  
  
  def build_refmod(name, refs, size="1.0mp", concept="", description=""):
-@@ -1258,13 +1357,15 @@
+@@ -1258,13 +1327,15 @@
      for r in refs:
          cmd += ["--ref", f"{ascii_path(r)}:{size}"]
      # 写到完整路径，模型目录也换成英文路径：目录里有中文时 tela 读不了
@@ -408,7 +369,7 @@ diff --git a/webui/server.py b/webui/server.py
      out = refmod_dir() / f"{name}.safetensors"
      if r.returncode != 0 or not out.is_file():
          tail = ((r.stderr or b"") + (r.stdout or b"")).decode("utf-8", "replace").strip().splitlines()[-3:]
-@@ -1367,28 +1468,29 @@
+@@ -1367,28 +1438,29 @@
  
  
  def ups_files(m=None):
@@ -453,7 +414,7 @@ diff --git a/webui/server.py b/webui/server.py
          return f, top
      out = {}
      for name, vk in (("relayvsr", "relayvsr"), ("relayvsr-x4", "relayvsr-x4"), ("seedvr2", "seedvr2-vae"), ("seedvr2-7b", "seedvr2-vae"),
-@@ -1527,36 +1629,37 @@
+@@ -1527,36 +1599,37 @@
  
  
  def scan_models():
@@ -514,7 +475,7 @@ diff --git a/webui/server.py b/webui/server.py
      m = m or models_dir()
      out = {}
      for key, dirs in EXTRA_DIRS.items():
-@@ -1565,24 +1668,50 @@
+@@ -1565,24 +1638,50 @@
              base = m / d
              if not base.is_dir():
                  continue
@@ -571,7 +532,7 @@ diff --git a/webui/server.py b/webui/server.py
          raise RuntimeError(f"模型文件不在了：{rel}。检查设置里的模型目录")
      return ascii_path(p)
  
-@@ -1774,7 +1903,12 @@
+@@ -1774,7 +1873,12 @@
                  self._push(self.error)
                  return False
              self.opts = tela_opts()
@@ -585,7 +546,7 @@ diff --git a/webui/server.py b/webui/server.py
                     "--checkpoint", ascii_path(checkpoint), "--lora", "none"]
              enc = self.opts[1]
              if enc == "auto" and picked_vae()[1] == "fp16":
-@@ -1783,7 +1917,6 @@
+@@ -1783,7 +1887,6 @@
                  cmd += ["--quant", f"vae-video-enc={enc}"]
              if self.opts[2] in ("int8", "int4"):
                  cmd += ["--quant", f"vae-video-dec={self.opts[2]}"]
@@ -593,7 +554,7 @@ diff --git a/webui/server.py b/webui/server.py
              # 选了显卡：按 nvidia-smi 的编号顺序（PCI 总线顺序）只把这一块给 tela 看见，tela 里它就是第 0 块
              if len(GPUS) > 1 or gpu_index():
                  env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
-@@ -1831,7 +1964,8 @@
+@@ -1831,7 +1934,8 @@
                      cmd += ["--gpu-limit", self.opts[4]]
                  if self.opts[5] in ("int8", "w4a8", "nvfp4a8"):
                      cmd += ["--quant", f"text={self.opts[5]}"]
@@ -603,7 +564,7 @@ diff --git a/webui/server.py b/webui/server.py
                  if te_pick and te_pick.is_file():
                      cmd += ["--text-encoder", ascii_path(te_pick)]   # 自选的文本编码器直接指给 tela，格式由它自己认
              extra = (SETTINGS.get("extra_args") or "").split()
-@@ -2515,18 +2649,19 @@
+@@ -2515,18 +2619,19 @@
              raise RuntimeError("局部重绘：没有底片可以改")
          req = apply_inpaint(job, req, inp, canvas, trim)
      if tela_caps()["new"]:
@@ -627,7 +588,7 @@ diff --git a/webui/server.py b/webui/server.py
              req["options"] = list(req["options"]) + [f"refmod={tgt}:{st:g}:{cp}"]
      if job.get("extras"):
          req = apply_extras(job, req, inp)
-@@ -2897,11 +3032,11 @@
+@@ -2897,11 +3002,11 @@
          if path == "/api/mobile/access":
              return self.send_json(dict(MOBILE_ACCESS))
          if path == "/api/config":
@@ -641,7 +602,7 @@ diff --git a/webui/server.py b/webui/server.py
                                     "home": str(ROOT.parent), "host": os.environ.get("TELA_STUDIO_HOST", "")})
          if path == "/api/refmods":
              return self.send_json({"ok": True, "refmods": list_refmods(), "dir": str(refmod_dir())})
-@@ -3314,13 +3449,8 @@
+@@ -3314,13 +3419,8 @@
      def post_api_refmods_build(self):
          body = self.read_json()
          with QUEUE_LOCK:
@@ -657,7 +618,7 @@ diff --git a/webui/server.py b/webui/server.py
              REFMOD_BUSY[0] = True
          try:
              rm = build_refmod(str(body.get("name") or "").strip(), body.get("refs"), str(body.get("size") or "1.0mp"),
-@@ -3468,8 +3598,28 @@
+@@ -3468,8 +3568,28 @@
              if g and not g.isdigit():
                  return self.send_json({"ok": False, "error": "显卡编号不对"})
              SETTINGS["gpu"] = g
@@ -687,7 +648,7 @@ diff --git a/webui/server.py b/webui/server.py
                  SETTINGS[k] = body[k]
          save_json(SETTINGS_FILE, SETTINGS)
          return self.send_json({"ok": True, "settings": SETTINGS,
-@@ -3478,13 +3628,15 @@
+@@ -3478,13 +3598,15 @@
  
  UPDATER = updater.Updater()
  
@@ -704,7 +665,7 @@ diff --git a/webui/server.py b/webui/server.py
      global MOBILE_HTTPDS
      try:
          import mobile_server
-@@ -3502,9 +3654,7 @@
+@@ -3502,9 +3624,7 @@
              raise RuntimeError("没有检测到可供手机访问的局域网 IPv4 地址")
  
          token = secrets.token_urlsafe(32)
@@ -715,7 +676,7 @@ diff --git a/webui/server.py b/webui/server.py
          for bind_ip in candidates:
              try:
                  httpd = ThreadingHTTPServer((bind_ip, 8788), mobile_server.MobileHandler)
-@@ -3521,8 +3671,7 @@
+@@ -3521,8 +3641,7 @@
              raise RuntimeError("手机服务端口 8788 无法监听：" + "; ".join(failures[:3]))
  
          MOBILE_HTTPDS = servers
@@ -725,7 +686,7 @@ diff --git a/webui/server.py b/webui/server.py
          print("手机控制已启动：" + "；".join(urls))
          if failures:
              print("部分网络地址未能监听：" + "; ".join(failures[:3]))
-@@ -3542,7 +3691,6 @@
+@@ -3542,7 +3661,6 @@
      MOBILE_HTTPDS = []
      MOBILE_ACCESS.update(enabled=False, url="", urls=[], token="")
  
