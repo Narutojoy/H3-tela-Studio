@@ -975,7 +975,7 @@ function renderComposerBar() {
     pill('pic', 'single', pic) +
     pill('gen', 'dice', `<b>${s.seedLock ? '种子 ' + s.seed : '随机种子'}</b>${au ? `<i></i>${au}` : ''}`) +
     pill('more', 'sliders', '更多设置' + (extra || inpMode() || (t.window && s.winOn) || (s.cn && s.cn.on && cap('cn') && !t.image) || upMode() ? '<u></u>' : '')) +
-    `<span class="grow"></span><button class="ibtn mobile-access" id="bMobile" type="button" title="手机控制" aria-label="手机控制">${ic('smartphone')}</button><button class="gen" id="gen"><span class="g-ic">${ic('spark')}</span>生成${n > 1 ? ` × ${n}` : ''}<kbd>Ctrl ↵</kbd></button></div>`;
+    `<span class="grow"></span><button class="gen" id="gen"><span class="g-ic">${ic('spark')}</span>生成${n > 1 ? ` × ${n}` : ''}<kbd>Ctrl ↵</kbd></button></div>`;
   $('#gen').onclick = submit;
   if (sheetKey) placeSheet();
 }
@@ -1154,7 +1154,6 @@ function bindComposer() {
   $('#neg').addEventListener('input', e => { S().neg = e.target.value; save(); });
   $('#compBar').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || b.id === 'gen') return;
-    if (b.id === 'bMobile') return openMobileAccess();
     if (b.dataset.sheet) return openSheet(b.dataset.sheet);
     if (b.dataset.look !== undefined) return lookCard(b, +b.dataset.look);
     if (b.dataset.ins) return insert(b.dataset.ins);
@@ -2899,6 +2898,7 @@ async function openMobileAccess() {
 
 async function init() {
   loadState();
+  $('#bMobile').innerHTML = ic('smartphone'); $('#bMobile').onclick = openMobileAccess;
   $('#bLib').innerHTML = ic('layers'); $('#bLog').innerHTML = ic('terminal'); $('#bFree').innerHTML = ic('zap'); $('#bFree').onclick = e => { e.stopPropagation(); freeMenu(); }; $('#bSet').innerHTML = ic('sliders'); renderThemeBtn();
   $('#bLib2').innerHTML = ic('layers', 's') + '素材库'; $('#bOut').innerHTML = ic('folder', 's') + '输出'; $('#bReset').innerHTML = ic('redo', 's') + '重置';
   $('#dwClose').innerHTML = ic('x');
