@@ -216,10 +216,11 @@ jobs:
           $helpExit = $LASTEXITCODE
           $help = (@($helpOutput) -join "`n")
           if ($helpExit -ne 0 -or $help -notmatch "(?i)usage") { throw "Patched tela.exe --help failed. Exit=$helpExit Output=$help" }
-          New-Item -ItemType Directory -Force -Path dist\overlay\bin,dist\overlay\scripts,dist\overlay\patches | Out-Null
+          New-Item -ItemType Directory -Force -Path dist\overlay\bin,dist\overlay\scripts,dist\overlay\webui\static | Out-Null
           Copy-Item $exe dist\overlay\bin\tela.exe
           Copy-Item scripts\Install-Multipath.ps1,scripts\Rollback-Multipath.ps1 dist\overlay\scripts\
-          Copy-Item patches\*.patch dist\overlay\patches\
+          Copy-Item webui\server.py dist\overlay\webui\server.py
+          Copy-Item webui\static\app.js dist\overlay\webui\static\app.js
           Copy-Item README-Multipath-Overlay.txt dist\overlay\
           $deps | Set-Content dist\overlay\engine-dependencies.txt -Encoding ascii
           Get-ChildItem dist\overlay -File -Recurse | ForEach-Object {
