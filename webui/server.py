@@ -1240,6 +1240,13 @@ def find_same_input(data, kind):
             if not it.get("sha"):
                 it["sha"] = file_sha256(p)
             if it["sha"] == sha:
+                # 旧素材索引可能保存过 duration=0（例如旧版 ffprobe 未成功时）。
+                # 去重命中时不能原样返回失效元数据，否则播放器能播放，但截取时间轴会变成 0 秒、无法拖动。
+                if kind == "video" and not float((it.get("meta") or {}).get("duration") or 0):
+                    refreshed = register_input(p, it.get("name") or name, kind, origin=it.get("origin") or "upload")
+                    refreshed["sha"] = sha
+                    save_index()
+                    return refreshed
                 return it
         except OSError:
             continue
