@@ -9,6 +9,8 @@ on:
       - "scripts/apply_tela_multi_model_paths.ps1"
       - "webui/**"
       - "tests/test_mobile_desktop_entry.py"
+      - "tests/test_video_metadata_cache.py"
+      - "tests/test_packaged_ffprobe.py"
       - ".github/workflows/build-tela-multipath.yml"
   workflow_dispatch:
 
@@ -288,6 +290,8 @@ jobs:
           $python = Join-Path $app "python\\python.exe"
           & $python -c "import numpy,onnxruntime; print('portable Python OK')"
           if ($LASTEXITCODE -ne 0) { throw "Packaged Python runtime failed its import test." }
+          python tests/test_packaged_ffprobe.py $app
+          if ($LASTEXITCODE -ne 0) { throw "Packaged FFmpeg/FFprobe video-duration smoke test failed." }
           $zipPath = Join-Path $releaseDir.FullName "H3-tela-Studio-Win-2.0-full-multipath-test.zip"
           Compress-Archive -LiteralPath $app -DestinationPath $zipPath -CompressionLevel Optimal -Force
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $zipPath)) { throw "Full Studio ZIP creation failed." }
