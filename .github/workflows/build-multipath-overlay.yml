@@ -55,7 +55,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$stage\webui\static" | Out-Null
           Copy-Item webui\server.py "$stage\webui\server.py"
           Copy-Item webui\static\app.js "$stage\webui\static\app.js"
-          $patches = @("server-multipath.patch","app-multipath.patch","app-source-labels.patch","app-path-normalization.patch","app-controlnet-source.patch")
+          $patches = @("server-multipath.patch","app-multipath.patch")
           foreach ($name in $patches) {
             $patch = Join-Path $env:GITHUB_WORKSPACE "patches\$name"
             git -C $stage apply --ignore-whitespace --check $patch
