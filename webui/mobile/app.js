@@ -286,12 +286,12 @@
     const loras = catalog.loras || [];
     const lorasMore = catalog.loras_more || [];
     const groups = [
-      ["主模型", cps, item => [item.rel, item.gb ? item.gb + " GB" : ""].filter(Boolean).join(" · "), item => item.bad ? "异常" : "主模型"],
-      ["常用 LoRA", loras, item => [item.file, item.mb ? item.mb + " MB" : ""].filter(Boolean).join(" · "), () => "LoRA"],
-      ["其他 LoRA", lorasMore, item => [item.file, item.mb ? item.mb + " MB" : ""].filter(Boolean).join(" · "), () => "LoRA"],
-      ["ControlNet", catalog.controlnets || [], item => [item.file, item.mb ? item.mb + " MB" : ""].filter(Boolean).join(" · "), () => "ControlNet"],
-      ["Latent 放大模型", catalog.latent_upscalers || [], item => [item.file, item.mb ? item.mb + " MB" : ""].filter(Boolean).join(" · "), () => "放大模型"],
-      ["Dial", catalog.dials || [], item => [item.file, item.mb ? item.mb + " MB" : ""].filter(Boolean).join(" · "), () => "Dial"],
+      ["主模型", cps, item => [item.rel, item.source_label, item.gb ? item.gb + " GB" : ""].filter(Boolean).join(" · "), item => item.bad ? "异常" : "主模型"],
+      ["常用 LoRA", loras, item => [item.file_label || item.file, item.source_label, item.mb ? item.mb + " MB" : ""].filter(Boolean).join(" · "), () => "LoRA"],
+      ["其他 LoRA", lorasMore, item => [item.file_label || item.file, item.source_label, item.mb ? item.mb + " MB" : ""].filter(Boolean).join(" · "), () => "LoRA"],
+      ["ControlNet", catalog.controlnets || [], item => [item.file_label || item.file, item.source_label, item.mb ? item.mb + " MB" : ""].filter(Boolean).join(" · "), () => "ControlNet"],
+      ["Latent 放大模型", catalog.latent_upscalers || [], item => [item.file_label || item.file, item.source_label, item.mb ? item.mb + " MB" : ""].filter(Boolean).join(" · "), () => "放大模型"],
+      ["Dial", catalog.dials || [], item => [item.file_label || item.file, item.source_label, item.mb ? item.mb + " MB" : ""].filter(Boolean).join(" · "), () => "Dial"],
       ["RefMod", catalog.refmods || [], item => item.kb ? item.kb + " KB" : "", () => "RefMod"]
     ];
     const totalModels = groups.reduce((sum, group) => sum + group[1].length, 0);
@@ -802,7 +802,7 @@
         const option = document.createElement("option");
         option.value = item.id;
         option.dataset.name = item.name || "";
-        option.textContent = item.name + (item.rel && item.rel !== item.name ? " · " + item.rel : "");
+        option.textContent = [item.name, item.rel && item.rel !== item.name ? item.rel : "", item.source_label].filter(Boolean).join(" · ");
         select.append(option);
       });
       if (!usable.length) {
@@ -816,7 +816,7 @@
       (data.loras || []).forEach(item => {
         const option = document.createElement("option");
         option.value = item.id;
-        option.textContent = item.name + (item.mb ? " · " + item.mb + " MB" : "");
+        option.textContent = [item.name, item.source_label, item.mb ? item.mb + " MB" : ""].filter(Boolean).join(" · ");
         loraSelect.append(option);
       });
       $("job-lora-strength").disabled = loraSelect.selectedOptions.length === 0;
@@ -1058,7 +1058,7 @@
       const maskAssets = [...(data.images || []), ...(data.videos || [])];
       fillSelect(maskSelect, maskAssets, "请选择图片或遮罩视频", item => item.name + (item.duration ? " · 视频 " + Number(item.duration).toFixed(1) + " 秒" : " · 图片"));
       fillSelect(controlMediaSelect, data.control_assets || [], "请选择控制图片或视频", item => item.name + (item.kind === "video" ? " · 视频" : " · 图片"));
-      fillSelect(controlModelSelect, data.controlnets || [], (data.controlnets || []).length ? "请选择 ControlNet 模型" : "没有可用的 ControlNet 模型", item => item.name + (item.mb ? " · " + item.mb + " MB" : ""));
+      fillSelect(controlModelSelect, data.controlnets || [], (data.controlnets || []).length ? "请选择 ControlNet 模型" : "没有可用的 ControlNet 模型", item => [item.name, item.source_label, item.mb ? item.mb + " MB" : ""].filter(Boolean).join(" · "));
       fillSelect(latentModelSelect, data.latent_upscalers || [], (data.latent_upscalers || []).length ? "请选择 latent 放大模型" : "没有可用的 latent 放大模型", item => item.name + (item.mb ? " · " + item.mb + " MB" : ""));
       fillSelect(upscaleModelSelect, data.upscalers || [], (data.upscalers || []).length ? "请选择像素超分模型" : "没有可用的像素超分模型", item => item.name);
       $("job-controlnet-enabled").disabled = !jobCapabilities.controlnet;
@@ -1122,7 +1122,7 @@
           pick.disabled = !jobCapabilities.dial;
           const name = document.createElement("span");
           name.className = "dial-name";
-          name.textContent = item.name;
+          name.textContent = [item.name, item.source_label].filter(Boolean).join(" · ");
           const strength = document.createElement("input");
           strength.type = "number";
           strength.min = "-2";

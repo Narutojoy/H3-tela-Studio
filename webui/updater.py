@@ -36,7 +36,7 @@ TRUST_FILE = ROOT / "update-trust.json"
 UA = "FeiHou-H3-tela-Studio/1.0"
 
 EXACT = {EXE.lower(), "使用说明.txt", "webui/启动.bat", "webui/update-sources.json", "webui/update-trust.json"}
-PREFIX = ("webui/static/", "desktop/lib/", "python/", "bin/", "presets/", "assets/", "lib/", "include/", "ffmpeg/")
+PREFIX = ("webui/static/", "webui/mobile/", "desktop/lib/", "python/", "bin/", "presets/", "assets/", "lib/", "include/", "ffmpeg/")
 
 
 def installed():
