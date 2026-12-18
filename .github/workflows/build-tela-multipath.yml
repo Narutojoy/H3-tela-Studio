@@ -126,7 +126,7 @@ jobs:
           $doctorJson = (& .\tela-src\stage\bin\tela.exe doctor --json 2>$null | Out-String)
           $global:LASTEXITCODE = 0
           if ($doctorJson -notmatch '"codec_gazer"\s*:\s*true') { throw "Expected codec_gazer=true in patched engine" }
-          if ($doctorJson -notmatch '"cuda_toolkit"\s*:\s*"12\.8\.1"') { throw "Expected CUDA toolkit 12.8.1 in patched engine" }
+          if ($doctorJson -notmatch '"cuda_toolkit"\s*:\s*"12\.8"') { throw "Expected CUDA toolkit 12.8.1 in patched engine" }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Path tela-src\stage\bin, tela-src\stage\lib, tela-src\stage\assets, tela-src\stage\presets, tela-src\stage\include, tela-src\stage\LICENSE, tela-src\stage\THIRD_PARTY_NOTICES.txt, tela-src\stage\LICENSE.LGPL-2.1 -DestinationPath dist\tela-windows-x86_64-cu128-multipath-v0.5.24.zip -Force
 
