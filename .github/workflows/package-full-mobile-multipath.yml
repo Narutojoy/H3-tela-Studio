@@ -50,7 +50,8 @@ jobs:
           $deadline = (Get-Date).AddMinutes(150)
           $matched = $null
           while ((Get-Date) -lt $deadline -and -not $matched) {
-            $runs = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$repo/actions/workflows/build-tela-multipath.yml/runs?branch=$encodedBranch&per_page=30"
+            $encodedSha = [uri]::EscapeDataString($expectedSha)
+            $runs = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$repo/actions/workflows/build-tela-multipath.yml/runs?head_sha=$encodedSha&per_page=30"
             $matching = @($runs.workflow_runs | Where-Object { $_.head_sha -eq $expectedSha })
             $matched = $matching | Where-Object { $_.status -eq "completed" -and $_.conclusion -eq "success" } | Select-Object -First 1
             if (-not $matched) {
