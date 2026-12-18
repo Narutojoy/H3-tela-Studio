@@ -4416,6 +4416,8 @@ def start_mobile_gateway(upstream_port):
                 httpd.mobile_token = token
                 httpd.upstream = f"http://127.0.0.1:{upstream_port}"
                 httpd.upstream_auth = AUTH_TOKEN
+                httpd.daemon_threads = True
+                httpd.block_on_close = False
                 thread = threading.Thread(target=httpd.serve_forever,
                                           name="MobileStudio-" + bind_ip, daemon=True)
                 thread.start()
