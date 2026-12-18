@@ -71,6 +71,18 @@ jobs:
         with:
           arch: x64
 
+      - name: Build CodecOPSD codec gazer
+        shell: pwsh
+        env:
+          MSYSTEM: MSYS
+          MSYS2_PATH_TYPE: inherit
+          CHERE_INVOKING: "1"
+        run: |
+          $ErrorActionPreference = "Stop"
+          $prefix = ($env:RUNNER_TEMP -replace '\\', '/') + "/codec_gazer"
+          & C:\msys64\usr\bin\bash.exe -lc "set -euo pipefail; (command -v make >/dev/null && command -v patch >/dev/null) || pacman -Sy --noconfirm --needed make patch; scripts/build_codec_gazer.sh '$prefix'"
+          if ($LASTEXITCODE -ne 0) { throw "build_codec_gazer.sh failed with exit code $LASTEXITCODE" }
+
       - name: Configure Tela
         shell: bash
         run: |
@@ -81,7 +93,8 @@ jobs:
             -DCMAKE_C_COMPILER=cl \
             -DCMAKE_CXX_COMPILER=cl \
             -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded \
-            -DTELA_TESTS=ON
+            -DTELA_TESTS=ON \
+            -DTELA_CODEC_GAZER_ROOT="$RUNNER_TEMP/codec_gazer"
 
       - name: Build Tela binaries and CPU tests
         shell: bash
@@ -104,11 +117,18 @@ jobs:
           $cudaBin = "$env:CUDA_PATH\bin"
           Copy-Item "$cudaBin\cudart64_12.dll" tela-src\stage\bin\
           Copy-Item "$cudaBin\cublasLt64_12.dll" tela-src\stage\bin\
-          Copy-Item tela-src\LICENSE, tela-src\THIRD_PARTY_NOTICES.txt tela-src\stage\
+          $cgDlls = Get-ChildItem "$env:RUNNER_TEMP\codec_gazer\bin\*" -Include "avformat-*.dll","avcodec-*.dll","avutil-*.dll" -File
+          if ($cgDlls.Count -lt 3) { throw "Expected codec_gazer FFmpeg runtime DLLs" }
+          Copy-Item $cgDlls.FullName tela-src\stage\bin\
+          Copy-Item tela-src\LICENSE, tela-src\THIRD_PARTY_NOTICES.txt, tela-src\native\third_party\ffmpeg_gazer\LICENSE.LGPL-2.1 tela-src\stage\
           $help = (& .\tela-src\stage\bin\tela.exe --help 2>&1 | Out-String)
           if ($help -notmatch "usage:") { throw "Patched tela.exe --help failed" }
+          $doctorJson = (& .\tela-src\stage\bin\tela.exe doctor --json 2>$null | Out-String)
+          $global:LASTEXITCODE = 0
+          if ($doctorJson -notmatch '"codec_gazer"\s*:\s*true') { throw "Expected codec_gazer=true in patched engine" }
+          if ($doctorJson -notmatch '"cuda_toolkit"\s*:\s*"12\.8\.1"') { throw "Expected CUDA toolkit 12.8.1 in patched engine" }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path tela-src\stage\bin, tela-src\stage\lib, tela-src\stage\assets, tela-src\stage\presets, tela-src\stage\include, tela-src\stage\LICENSE, tela-src\stage\THIRD_PARTY_NOTICES.txt -DestinationPath dist\tela-windows-x86_64-cu128-multipath-v0.5.24.zip -Force
+          Compress-Archive -Path tela-src\stage\bin, tela-src\stage\lib, tela-src\stage\assets, tela-src\stage\presets, tela-src\stage\include, tela-src\stage\LICENSE, tela-src\stage\THIRD_PARTY_NOTICES.txt, tela-src\stage\LICENSE.LGPL-2.1 -DestinationPath dist\tela-windows-x86_64-cu128-multipath-v0.5.24.zip -Force
 
       - name: Upload patched engine artifact
         uses: actions/upload-artifact@v4
