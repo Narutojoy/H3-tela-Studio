@@ -80,7 +80,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $prefix = ($env:RUNNER_TEMP -replace '\\', '/') + "/codec_gazer"
-          & C:\msys64\usr\bin\bash.exe -lc "set -euo pipefail; (command -v make >/dev/null && command -v patch >/dev/null) || pacman -Sy --noconfirm --needed make patch; scripts/build_codec_gazer.sh '$prefix'"
+          & C:\msys64\usr\bin\bash.exe -lc "set -euo pipefail; (command -v make >/dev/null && command -v patch >/dev/null) || pacman -Sy --noconfirm --needed make patch; cd tela-src && scripts/build_codec_gazer.sh '$prefix'"
           if ($LASTEXITCODE -ne 0) { throw "build_codec_gazer.sh failed with exit code $LASTEXITCODE" }
 
       - name: Configure Tela
