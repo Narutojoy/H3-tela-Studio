@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import http.client
 import hmac
+import hashlib
 import http.cookies
 import re
 import ipaddress
@@ -94,6 +95,25 @@ UPSTREAM_PATHS = {
     "trash": "/api/inputs/trash",
     "refmods": "/api/refmods",
 }
+
+
+def mobile_checkpoint_id(model):
+    """Stable opaque ID for one exact checkpoint path; relative names can collide across model roots."""
+    path = str(model.get("path") or "") if isinstance(model, dict) else ""
+    if not path:
+        return ""
+    canonical = os.path.normcase(os.path.normpath(path)).casefold()
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]
+
+
+def mobile_source_label(source):
+    path = PureWindowsPath(str(source or ""))
+    return " · ".join(part for part in (path.drive, path.name) if part)
+
+
+def mobile_checkpoint_source_label(model):
+    source = model.get("source") if isinstance(model, dict) else ""
+    return mobile_source_label(source)
 
 
 def mobile_checkpoint_matches_mode(mode, model, remake=False):
@@ -200,6 +220,15 @@ def mobile_error_summary(value):
     summary = re.sub(r"(?<![:\w])/(?:[^/\s\"']+/)*[^/\s\"']+", "[本机路径]", summary)
     return summary[:240]
 
+def upstream_headers(server, headers=None):
+    """Pass the desktop UI's local auth cookie to the loopback-only upstream API."""
+    result = dict(headers or {})
+    token = str(getattr(server, "upstream_auth", "") or "")
+    if token:
+        result["Cookie"] = "h3tela_auth=" + token
+    return result
+
+
 class MobileHandler(BaseHTTPRequestHandler):
     server_version = "H3TelaMobile/0.1"
 
@@ -264,7 +293,7 @@ class MobileHandler(BaseHTTPRequestHandler):
         byte_range = self.headers.get("Range")
         if byte_range and re.fullmatch(r"bytes=\d*-\d*", byte_range):
             headers["Range"] = byte_range
-        request = urllib.request.Request(url, headers=headers)
+        request = urllib.request.Request(url, headers=upstream_headers(self.server, headers))
         try:
             response = urllib.request.urlopen(request, timeout=20)
         except urllib.error.HTTPError as exc:
@@ -306,7 +335,7 @@ class MobileHandler(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "素材不存在或编号不唯一"}, 404)
         path = str(matches[0]["path"])
         request = urllib.request.Request(self.server.upstream + "/file?" + urlencode({"path": path}),
-                                         headers={"Accept": "image/*,video/*,audio/*,application/octet-stream"})
+                                         headers=upstream_headers(self.server, {"Accept": "image/*,video/*,audio/*,application/octet-stream"}))
         byte_range = self.headers.get("Range")
         if byte_range and re.fullmatch(r"bytes=\d*-\d*", byte_range):
             request.add_header("Range", byte_range)
@@ -365,7 +394,7 @@ class MobileHandler(BaseHTTPRequestHandler):
         try:
             payload = json.dumps({"paths": [asset_id]}).encode("utf-8")
             connection.request("POST", endpoint, body=payload,
-                               headers={"Content-Type": "application/json", "Content-Length": str(len(payload))})
+                               headers=upstream_headers(self.server, {"Content-Type": "application/json", "Content-Length": str(len(payload))}))
             response = connection.getresponse()
             raw = response.read(64 * 1024 + 1)
             if len(raw) > 64 * 1024:
@@ -415,7 +444,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                 batch = asset_ids[offset:offset + 50]
                 payload = json.dumps({"paths": batch}).encode("utf-8")
                 connection.request("POST", "/api/inputs/purge", body=payload,
-                                   headers={"Content-Type": "application/json", "Content-Length": str(len(payload))})
+                                   headers=upstream_headers(self.server, {"Content-Type": "application/json", "Content-Length": str(len(payload))}))
                 response = connection.getresponse()
                 raw = response.read(64 * 1024 + 1)
                 if len(raw) > 64 * 1024:
@@ -455,7 +484,7 @@ class MobileHandler(BaseHTTPRequestHandler):
         # resides in an allowed INPUTS / OUTPUTS / CACHE directory.
         request = urllib.request.Request(
             self.server.upstream + "/file?" + urlencode({"path": poster}),
-            headers={"Accept": "image/jpeg,image/png,image/webp"})
+            headers=upstream_headers(self.server, {"Accept": "image/jpeg,image/png,image/webp"}))
         try:
             response = urllib.request.urlopen(request, timeout=20)
         except (OSError, urllib.error.URLError, TimeoutError):
@@ -486,7 +515,7 @@ class MobileHandler(BaseHTTPRequestHandler):
 
     def upstream_json(self, key):
         url = self.server.upstream + UPSTREAM_PATHS[key]
-        request = urllib.request.Request(url, headers={"Accept": "application/json"})
+        request = urllib.request.Request(url, headers=upstream_headers(self.server, {"Accept": "application/json"}))
         with urllib.request.urlopen(request, timeout=8) as response:
             raw = response.read(8 * 1024 * 1024 + 1)
         if len(raw) > 8 * 1024 * 1024:
@@ -530,20 +559,20 @@ class MobileHandler(BaseHTTPRequestHandler):
             ],
             "models": {
                 "checkpoints": [
-                    {k: item.get(k) for k in ("name", "rel", "gb", "bad")}
+                    {**{k: item.get(k) for k in ("name", "rel", "gb", "bad")}, "source_label": mobile_checkpoint_source_label(item)}
                     for item in checkpoints if isinstance(item, dict)
                 ],
                 "loras": [
-                    {k: item.get(k) for k in ("name", "file", "mb")}
+                    {**{k: item.get(k) for k in ("name", "file", "mb")}, "file_label": Path(str(item.get("file") or "")).name, "source_label": mobile_source_label(item.get("source"))}
                     for item in (config.get("loras") or []) if isinstance(item, dict)
                 ],
                 "loras_more": [
-                    {k: item.get(k) for k in ("name", "file", "mb")}
+                    {**{k: item.get(k) for k in ("name", "file", "mb")}, "file_label": Path(str(item.get("file") or "")).name, "source_label": mobile_source_label(item.get("source"))}
                     for item in (config.get("loras_more") or []) if isinstance(item, dict)
                 ],
-                "controlnets": [{k: item.get(k) for k in ("name", "file", "mb")} for item in (config.get("controlnets") or []) if isinstance(item, dict)],
-                "latent_upscalers": [{k: item.get(k) for k in ("name", "file", "mb")} for item in (config.get("latent_upscalers") or []) if isinstance(item, dict)],
-                "dials": [{k: item.get(k) for k in ("name", "file", "mb")} for item in (config.get("dials") or []) if isinstance(item, dict)],
+                "controlnets": [{**{k: item.get(k) for k in ("name", "file", "mb")}, "file_label": Path(str(item.get("file") or "")).name, "source_label": mobile_source_label(item.get("source"))} for item in (config.get("controlnets") or []) if isinstance(item, dict)],
+                "latent_upscalers": [{**{k: item.get(k) for k in ("name", "file", "mb")}, "file_label": Path(str(item.get("file") or "")).name, "source_label": mobile_source_label(item.get("source"))} for item in (config.get("latent_upscalers") or []) if isinstance(item, dict)],
+                "dials": [{**{k: item.get(k) for k in ("name", "file", "mb")}, "file_label": Path(str(item.get("file") or "")).name, "source_label": mobile_source_label(item.get("source"))} for item in (config.get("dials") or []) if isinstance(item, dict)],
                 "upscalers": config.get("upscalers") or {},
                 "refmods": model_refmods,
             },
@@ -664,7 +693,7 @@ class MobileHandler(BaseHTTPRequestHandler):
         except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
             return self.send_json({"ok": False, "error": "无法读取小肥猴模型或引擎状态"}, 502)
         model = next((x for x in (config.get("checkpoints") or [])
-                      if isinstance(x, dict) and x.get("rel") == model_id), None)
+                      if isinstance(x, dict) and mobile_checkpoint_id(x) == model_id), None)
         if not model or model.get("bad") or not model.get("path") or not Path(model["path"]).is_file():
             return self.send_json({"ok": False, "error": "所选主模型不存在或无法读取，请刷新模型列表"}, 400)
         if not mobile_checkpoint_matches_mode(mode, model, remake=remake_preset):
@@ -1269,8 +1298,8 @@ class MobileHandler(BaseHTTPRequestHandler):
         try:
             raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             connection.request("POST", "/api/jobs", body=raw,
-                               headers={"Content-Type": "application/json",
-                                        "Content-Length": str(len(raw))})
+                               headers=upstream_headers(self.server, {"Content-Type": "application/json",
+                                        "Content-Length": str(len(raw))}))
             response = connection.getresponse()
             result_raw = response.read(256 * 1024 + 1)
             if len(result_raw) > 256 * 1024:
@@ -1319,8 +1348,8 @@ class MobileHandler(BaseHTTPRequestHandler):
         try:
             raw = json.dumps({"id": job_id}).encode("utf-8")
             connection.request("POST", "/api/jobs/cancel", body=raw,
-                               headers={"Content-Type": "application/json",
-                                        "Content-Length": str(len(raw))})
+                               headers=upstream_headers(self.server, {"Content-Type": "application/json",
+                                        "Content-Length": str(len(raw))}))
             response = connection.getresponse()
             result_raw = response.read(64 * 1024 + 1)
             if len(result_raw) > 64 * 1024:
@@ -1376,8 +1405,8 @@ class MobileHandler(BaseHTTPRequestHandler):
         connection = http.client.HTTPConnection("127.0.0.1", upstream.port, timeout=15)
         try:
             connection.request("POST", path, body=raw,
-                               headers={"Content-Type": "application/json",
-                                        "Content-Length": str(len(raw))})
+                               headers=upstream_headers(self.server, {"Content-Type": "application/json",
+                                        "Content-Length": str(len(raw))}))
             response = connection.getresponse()
             result_raw = response.read(64 * 1024 + 1)
             if len(result_raw) > 64 * 1024:
@@ -1454,8 +1483,8 @@ class MobileHandler(BaseHTTPRequestHandler):
         connection = http.client.HTTPConnection("127.0.0.1", upstream.port, timeout=930)
         try:
             connection.request("POST", "/api/refmods/build", body=raw,
-                               headers={"Content-Type": "application/json",
-                                        "Content-Length": str(len(raw))})
+                               headers=upstream_headers(self.server, {"Content-Type": "application/json",
+                                        "Content-Length": str(len(raw))}))
             response = connection.getresponse()
             result_raw = response.read(256 * 1024 + 1)
             if len(result_raw) > 256 * 1024:
@@ -1551,8 +1580,8 @@ class MobileHandler(BaseHTTPRequestHandler):
         connection = http.client.HTTPConnection("127.0.0.1", upstream.port, timeout=30)
         try:
             connection.request("POST", "/api/expand", body=raw,
-                               headers={"Content-Type": "application/json",
-                                        "Content-Length": str(len(raw))})
+                               headers=upstream_headers(self.server, {"Content-Type": "application/json",
+                                        "Content-Length": str(len(raw))}))
             response = connection.getresponse()
             result_raw = response.read(256 * 1024 + 1)
             if len(result_raw) > 256 * 1024:
@@ -1698,8 +1727,8 @@ class MobileHandler(BaseHTTPRequestHandler):
         try:
             payload = json.dumps({"paths": [asset_id]}, ensure_ascii=False).encode("utf-8")
             connection.request("POST", "/api/inputs/clear", body=payload,
-                               headers={"Content-Type": "application/json",
-                                        "Content-Length": str(len(payload))})
+                               headers=upstream_headers(self.server, {"Content-Type": "application/json",
+                                        "Content-Length": str(len(payload))}))
             response = connection.getresponse()
             raw = response.read(64 * 1024 + 1)
             if len(raw) > 64 * 1024:
@@ -1796,7 +1825,7 @@ class MobileHandler(BaseHTTPRequestHandler):
         seed = seed if -1 <= seed <= 2147483647 else -1
 
         return self.send_json({"ok": True, "reuse": {
-            "mode": tab, "prompt": prompt[:8000], "model_id": checkpoint["rel"],
+            "mode": tab, "prompt": prompt[:8000], "model_id": mobile_checkpoint_id(checkpoint),
             "loras": restored_loras, "size": size, "seconds": seconds,
             "steps": steps, "seed": seed,
             "warnings": (["有 " + str(missing_loras) + " 个原 LoRA 当前不可用，已跳过"] if missing_loras else [])
@@ -1832,8 +1861,9 @@ class MobileHandler(BaseHTTPRequestHandler):
             except (OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
                 return self.send_json({"ok": False, "error": "无法读取小肥猴模型或引擎状态"}, 502)
             checkpoints = [
-                {"id": item.get("rel"), "name": item.get("name"),
-                 "rel": item.get("rel"), "bad": bool(item.get("bad"))}
+                {"id": mobile_checkpoint_id(item), "name": item.get("name"),
+                 "rel": item.get("rel"), "source_label": mobile_checkpoint_source_label(item),
+                 "bad": bool(item.get("bad"))}
                 for item in (config.get("checkpoints") or [])
                 if isinstance(item, dict) and item.get("rel")
             ]
@@ -1887,12 +1917,12 @@ class MobileHandler(BaseHTTPRequestHandler):
                 and item.get("path") and Path(item["path"]).is_file()
             ]
             controlnets = [
-                {"id": item.get("file"), "name": item.get("name"), "mb": item.get("mb")}
+                {"id": item.get("file"), "name": item.get("name"), "mb": item.get("mb"), "file_label": Path(str(item.get("file") or "")).name, "source_label": mobile_source_label(item.get("source"))}
                 for item in (config.get("controlnets") or [])
                 if isinstance(item, dict) and item.get("file")
             ]
             latent_upscalers = [
-                {"id": item.get("file"), "name": item.get("name"), "mb": item.get("mb")}
+                {"id": item.get("file"), "name": item.get("name"), "mb": item.get("mb"), "file_label": Path(str(item.get("file") or "")).name, "source_label": mobile_source_label(item.get("source"))}
                 for item in (config.get("latent_upscalers") or [])
                 if isinstance(item, dict) and item.get("file")
             ]
@@ -1907,7 +1937,7 @@ class MobileHandler(BaseHTTPRequestHandler):
                 if upscale_availability.get("relayvsr-x2" if name == "relayvsr" else name)
             ]
             dials = [
-                {"id": item.get("file"), "name": item.get("name"), "mb": item.get("mb")}
+                {"id": item.get("file"), "name": item.get("name"), "mb": item.get("mb"), "file_label": Path(str(item.get("file") or "")).name, "source_label": mobile_source_label(item.get("source"))}
                 for item in (config.get("dials") or [])
                 if isinstance(item, dict) and item.get("file")
             ]
@@ -1937,8 +1967,8 @@ class MobileHandler(BaseHTTPRequestHandler):
                                    "supports_reference_face_tools": bool(tela.get("new")),
                                    "supports_sigma_shift": bool(tela.get("new")),
                                    "checkpoints": checkpoints,
-                                   "loras": [{"id": item.get("file"), "name": item.get("name"),
-                                              "mb": item.get("mb")}
+                                   "loras": [{"id": item.get("file"), "name": item.get("name"), "mb": item.get("mb"),
+                                              "file_label": Path(str(item.get("file") or "")).name, "source_label": mobile_source_label(item.get("source"))}
                                              for item in loras
                                              if isinstance(item, dict) and item.get("file")],
                                    "images": images, "videos": videos, "audios": audios,

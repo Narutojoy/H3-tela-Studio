@@ -34,8 +34,10 @@ README = """小肥猴 H3-tela Studio
      models\\diffusion_models\\...   主模型（只支持剪枝版 pruned）
      models\\loras\\...              LoRA
      models\\text_encoders\\... 、models\\vae\\... 等
-   已经有 ComfyUI 的话，也可以不解压：打开软件 → 右上角设置 → 模型目录，填 ComfyUI 的 models 文件夹。
+   已经有 ComfyUI 的话，也可以不解压：打开软件 → 右上角设置 → 模型目录，每行填一个 ComfyUI 的 models 文件夹，支持多个硬盘。
 2. 双击「小肥猴H3-tela Studio.exe」。关掉窗口，后台和 tela 会一起停。
+3. 手机控制：桌面端右上角点手机图标，扫码或打开显示的局域网地址，再输入配对令牌。
+4. 要保留旧版素材库、历史和成片，请把旧版 webui/data、webui/inputs、webui/outputs 复制到新版本对应目录，不要复制旧版程序文件。
 
 更新
 设置 → 软件更新 → 检查更新。只更新程序文件，models、素材、成片和设置都不会动。
@@ -109,6 +111,7 @@ def main():
         if not (web / extra.name).exists():
             shutil.copy2(extra, web / extra.name)
     copy_tree(ROOT / "webui" / "static", web / "static")
+    copy_tree(ROOT / "webui" / "mobile", web / "mobile")
     for d in ("python", "assets", "presets", "lib", "include") + (() if o.no_engine else ("bin",)):
         if (ROOT / d).is_dir():
             copy_tree(ROOT / d, dest / d)

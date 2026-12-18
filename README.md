@@ -11,7 +11,7 @@
 模型不在包里：
 
 - 把模型包解压到程序文件夹里的 `models`（结构和 ComfyUI 的 `models` 一样），或者
-- 在 设置 → 模型目录 里填已有的 ComfyUI `models` 文件夹。
+- 在 设置 → 模型目录 里每行填一个已有的 ComfyUI `models` 文件夹，支持不同硬盘上的多个目录。
 
 需要的模型：
 
@@ -27,6 +27,14 @@
 | `diffusion_models/` 或 `upscale_models/` | 超分用的 RelayVSR（`relayvsr_x2_lightx2v_*`，Flash VAE 放 `vae/`）或 SeedVR2，按需 |
 
 文本编码器和 VAE 的文件名不完全一样（比如 uncensored 版、放在子文件夹里）也能认。
+
+## 数据迁移
+
+新包请解压到独立目录。要保留旧版素材库、历史和成片，将旧版 `webui/data`、`webui/inputs`、`webui/outputs` 复制到新版本的对应目录；不要复制旧版 `server.py`、`static`、`mobile` 或 `bin`。自定义整合版暂时不要直接安装官方在线更新，以免覆盖整合功能。
+
+## 手机控制
+
+桌面端启动后，点击右上角手机图标即可查看二维码和局域网访问地址。手机浏览器扫码打开，输入配对令牌后即可控制生成、查看素材与历史。服务只监听检测到的局域网 IPv4 地址，使用 HTTP，不要求额外网络组件或 HTTPS 证书；电脑与手机之间的网络连通由现有网络环境提供。
 
 ## 更新
 
