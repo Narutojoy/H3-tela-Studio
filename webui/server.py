@@ -81,6 +81,7 @@ DEFAULT_SETTINGS = {
     "tela_exe": "",       # 留空 = 项目自带的 bin/tela.exe
     "models_dir": "",     # 旧版单目录设置，保留兼容
     "model_dirs": [],     # 多模型根目录，按优先级排列
+    "model_dirs_migrated": False,  # 一次性迁移标记，避免用户删掉默认目录后又被自动加回
     "tela_port": 8765,
     "webui_port": 8770,
     "vram_budget": "auto",
@@ -115,19 +116,24 @@ def save_json(path, obj):
 
 
 SETTINGS = {**DEFAULT_SETTINGS, **load_json(SETTINGS_FILE, {})}
-# 老版本只有 models_dir：保留原自定义目录，并把用户配置的三个模型根目录补齐。
+# 一次性迁移：保留旧版/实验版已有目录，再补齐三个默认根目录；以后尊重用户自己的删改。
 _saved_settings = load_json(SETTINGS_FILE, {})
-if not isinstance(_saved_settings.get("model_dirs"), list) or not _saved_settings.get("model_dirs"):
+if not _saved_settings.get("model_dirs_migrated"):
+    existing_roots = _saved_settings.get("model_dirs") if isinstance(_saved_settings.get("model_dirs"), list) else []
     legacy_root = str(_saved_settings.get("models_dir") or "").strip().strip('"')
     defaults = [str(x) for x in DEFAULT_MODEL_ROOTS]
-    ordered = ([legacy_root] if legacy_root else []) + defaults
+    ordered = list(existing_roots) + ([legacy_root] if legacy_root else []) + defaults
     seen_roots = set()
     SETTINGS["model_dirs"] = []
     for value in ordered:
+        value = str(value or "").strip().strip('"')
+        if not value:
+            continue
         key = os.path.normcase(os.path.abspath(os.path.expandvars(os.path.expanduser(value))))
         if key not in seen_roots:
             seen_roots.add(key)
             SETTINGS["model_dirs"].append(value)
+    SETTINGS["model_dirs_migrated"] = True
 if SETTINGS.get("model_dirs"):
     SETTINGS["models_dir"] = SETTINGS["model_dirs"][0]
 # 以前会把自带 tela 的完整路径存进设置，文件夹一挪就失效。存的就是自带那份的，改回留空
