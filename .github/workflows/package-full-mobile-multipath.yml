@@ -205,7 +205,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Get-ChildItem $env:PACKAGE_ROOT -Directory -Filter "__pycache__" -Recurse | Remove-Item -Recurse -Force
+          Get-ChildItem (Join-Path $env:PACKAGE_ROOT "webui") -Directory -Filter "__pycache__" -Recurse | Remove-Item -Recurse -Force
           $zip = Join-Path $env:GITHUB_WORKSPACE "dist\H3-tela-Studio-Win-2.1-mobile-multipath-full.zip"
           Compress-Archive -Path $env:PACKAGE_ROOT -DestinationPath $zip -CompressionLevel Optimal -Force
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
