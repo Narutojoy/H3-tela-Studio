@@ -224,7 +224,7 @@ jobs:
           $doctor = (& (Join-Path $pkg "bin\tela.exe") doctor --json 2>$null | Out-String)
           $global:LASTEXITCODE = 0
           if ($doctor -notmatch '"codec_gazer"\s*:\s*true') { throw "Patched engine CodecGazer check failed: $doctor" }
-          if ($doctor -notmatch '"cuda_toolkit"\s*:\s*"13\.4') { throw "Patched engine CUDA 12.8 check failed: $doctor" }
+          if ($doctor -notmatch '"cuda_toolkit"\s*:\s*"12\.8') { throw "Patched engine CUDA 12.8 check failed: $doctor" }
           $dlls = Get-ChildItem (Join-Path $pkg "bin") -File
           foreach ($prefix in @("avformat-", "avcodec-", "avutil-")) {
             if (-not ($dlls | Where-Object { $_.Name.StartsWith($prefix) })) { throw "Missing CodecGazer runtime DLL $prefix" }
