@@ -1,4 +1,4 @@
-name: Build integrated Tela 0.5.24 (CUDA 13.4)
+name: Build integrated Tela 0.5.24 (CUDA 12.8)
 
 on:
   push:
@@ -53,34 +53,19 @@ jobs:
           if (Select-String -Path .\tela-src\native\src\models\h3\pipeline\encode.cpp -Pattern "cannot run with.*context windowing" -Quiet) { throw "Old latent split/window rejection remains." }
           Write-Host "Both engine patches applied."
 
-      - name: Install CUDA 13.4.3 Toolkit
+      - name: Install CUDA 12.8.1 Toolkit
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $installer = "$env:RUNNER_TEMP\cuda_cu134_windows.exe"
-          $urls = @(
-            "https://developer.download.nvidia.com/compute/cuda/13.4.3/network_installers/cuda_13.4.3_windows.exe",
-            "https://developer.download.nvidia.com/compute/cuda/13.4.3/network_installers/cuda_13.4.3_windows_network.exe",
-            "https://developer.download.nvidia.com/compute/cuda/13.4.3/local_installers/cuda_13.4.3_windows.exe"
-          )
-          $downloaded = $false
-          foreach ($url in $urls) {
-            Write-Host "Trying NVIDIA installer: $url"
-            Remove-Item $installer -Force -ErrorAction SilentlyContinue
-            & curl.exe -fL --retry 2 --retry-delay 2 $url -o $installer
-            if ($LASTEXITCODE -eq 0 -and (Test-Path $installer) -and (Get-Item $installer).Length -gt 1MB) {
-              $downloaded = $true
-              Write-Host "Downloaded CUDA installer from $url"
-              break
-            }
-          }
-          if (-not $downloaded) { throw "Could not download an official CUDA 13.4.3 Windows installer from NVIDIA." }
-          $p = Start-Process -FilePath $installer -ArgumentList "-s nvcc_13.4 cudart_13.4 cublas_13.4 cublas_dev_13.4 nvml_dev_13.4" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "CUDA 13.4.3 installer failed: $($p.ExitCode)" }
-          $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4"
-          if (-not (Test-Path "$cudaPath\bin\nvcc.exe")) { throw "nvcc.exe missing from CUDA 13.4.3 installation." }
+          $installer = "$env:RUNNER_TEMP\cuda_cu128_windows_network.exe"
+          curl.exe -fsSL --retry 5 --retry-delay 3 "https://developer.download.nvidia.com/compute/cuda/12.8.1/network_installers/cuda_12.8.1_windows_network.exe" -o $installer
+          if ((Get-Item $installer).Length -lt 1MB) { throw "CUDA 12.8.1 network installer download is incomplete." }
+          $p = Start-Process -FilePath $installer -ArgumentList "-s nvcc_12.8 cudart_12.8 cublas_12.8 cublas_dev_12.8 nvml_dev_12.8" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "CUDA 12.8.1 installer failed: $($p.ExitCode)" }
+          $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8"
+          if (-not (Test-Path "$cudaPath\bin\nvcc.exe")) { throw "nvcc.exe missing from CUDA 12.8.1 installation." }
           "CUDA_PATH=$cudaPath" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          "CUDA_PATH_V13_4=$cudaPath" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "CUDA_PATH_V12_8=$cudaPath" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "CUDACXX=$cudaPath\bin\nvcc.exe" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "$cudaPath\bin" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
           & "$cudaPath\bin\nvcc.exe" --version
@@ -133,13 +118,13 @@ jobs:
           set -euo pipefail
           ctest --test-dir tela-src/build -L cpu --output-on-failure
 
-      - name: Package patched CUDA 13.4 engine
+      - name: Package patched CUDA 12.8 engine
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           cmake --install tela-src/build --prefix tela-src/stage
           $cudaBin = "$env:CUDA_PATH\bin"
-          foreach ($dll in @("cudart64_13.dll", "cublasLt64_13.dll")) {
+          foreach ($dll in @("cudart64_12.dll", "cublasLt64_12.dll")) {
             $source = Join-Path $cudaBin $dll
             if (-not (Test-Path $source)) { throw "Missing CUDA runtime DLL: $dll" }
             Copy-Item $source tela-src\stage\bin\
@@ -151,13 +136,13 @@ jobs:
           $help = (& .\tela-src\stage\bin\tela.exe --help 2>&1 | Out-String)
           if ($help -notmatch "usage:") { throw "Patched tela.exe --help failed." }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path tela-src\stage\bin, tela-src\stage\lib, tela-src\stage\assets, tela-src\stage\presets, tela-src\stage\include, tela-src\stage\LICENSE, tela-src\stage\THIRD_PARTY_NOTICES.txt, tela-src\stage\LICENSE.LGPL-2.1 -DestinationPath dist\tela-windows-x86_64-cu134-mobile-multipath-latent-v0.5.24.zip -Force
-          Get-FileHash dist\tela-windows-x86_64-cu134-mobile-multipath-latent-v0.5.24.zip -Algorithm SHA256
+          Compress-Archive -Path tela-src\stage\bin, tela-src\stage\lib, tela-src\stage\assets, tela-src\stage\presets, tela-src\stage\include, tela-src\stage\LICENSE, tela-src\stage\THIRD_PARTY_NOTICES.txt, tela-src\stage\LICENSE.LGPL-2.1 -DestinationPath dist\tela-windows-x86_64-cu128-mobile-multipath-latent-v0.5.24.zip -Force
+          Get-FileHash dist\tela-windows-x86_64-cu128-mobile-multipath-latent-v0.5.24.zip -Algorithm SHA256
 
       - name: Upload patched engine artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tela-windows-x86_64-cu134-mobile-multipath-latent
-          path: dist/tela-windows-x86_64-cu134-mobile-multipath-latent-v0.5.24.zip
+          name: tela-windows-x86_64-cu128-mobile-multipath-latent
+          path: dist/tela-windows-x86_64-cu128-mobile-multipath-latent-v0.5.24.zip
           if-no-files-found: error
           retention-days: 14
