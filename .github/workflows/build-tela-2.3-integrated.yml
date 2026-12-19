@@ -52,9 +52,24 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $installer = "$env:RUNNER_TEMP\cuda_cu134_windows_network.exe"
-          curl.exe -fsSL --retry 5 --retry-delay 3 "https://developer.download.nvidia.com/compute/cuda/13.4.3/network_installers/cuda_13.4.3_windows_network.exe" -o $installer
-          if ((Get-Item $installer).Length -lt 20MB) { throw "CUDA 13.4 network installer download is incomplete." }
+          $installer = "$env:RUNNER_TEMP\cuda_cu134_windows.exe"
+          $urls = @(
+            "https://developer.download.nvidia.com/compute/cuda/13.4.3/network_installers/cuda_13.4.3_windows.exe",
+            "https://developer.download.nvidia.com/compute/cuda/13.4.3/network_installers/cuda_13.4.3_windows_network.exe",
+            "https://developer.download.nvidia.com/compute/cuda/13.4.3/local_installers/cuda_13.4.3_windows.exe"
+          )
+          $downloaded = $false
+          foreach ($url in $urls) {
+            Write-Host "Trying NVIDIA installer: $url"
+            Remove-Item $installer -Force -ErrorAction SilentlyContinue
+            & curl.exe -fL --retry 2 --retry-delay 2 $url -o $installer
+            if ($LASTEXITCODE -eq 0 -and (Test-Path $installer) -and (Get-Item $installer).Length -gt 1MB) {
+              $downloaded = $true
+              Write-Host "Downloaded CUDA installer from $url"
+              break
+            }
+          }
+          if (-not $downloaded) { throw "Could not download an official CUDA 13.4.3 Windows installer from NVIDIA." }
           $p = Start-Process -FilePath $installer -ArgumentList "-s nvcc_13.4 cudart_13.4 cublas_13.4 cublas_dev_13.4 nvml_dev_13.4" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "CUDA 13.4.3 installer failed: $($p.ExitCode)" }
           $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4"
