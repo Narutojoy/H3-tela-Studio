@@ -1,6 +1,6 @@
 # 小肥猴 H3-tela Studio
 
-给 [tela](https://github.com/sfumato-ai/tela)（MiniMax-H3 推理引擎）做的本地工作台：一个窗口里做多图参考生视频、首尾帧、人物替换、生图，带素材管理、历史记录和在线更新。Windows 10/11 64 位，NVIDIA 显卡，显卡驱动 580 或更新（自带的 tela 内核是 CUDA 13.4 版）。
+给 [tela](https://github.com/sfumato-ai/tela)（MiniMax-H3 推理引擎）做的本地工作台：一个窗口里做多图参考生视频、首尾帧、人物替换、生图，带素材管理、历史记录和在线更新。Windows 10/11 64 位，NVIDIA 显卡，显卡驱动 580 或更新（自带的 tela 内核为 CUDA 12.8 定制构建版）。
 
 本整合分支以官方 v2.3 为基线，额外集成局域网手机控制、多模型根目录扫描，以及长视频窗口化与 Latent split 二阶段采样共存补丁。免费，仅限非商业使用；上游许可条款不因本整合而改变。
 
