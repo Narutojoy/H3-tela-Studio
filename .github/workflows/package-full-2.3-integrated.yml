@@ -74,7 +74,7 @@ jobs:
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
 
-      - name: Download official 2.1 full package (2.3 has no full-package asset)
+      - name: Download official 2.1 full package
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -91,23 +91,23 @@ jobs:
           "PACKAGE_ROOT=$($pkg.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Official 2.1 baseline: $($pkg.FullName)"
 
-      - name: Apply official 2.3 cumulative update payload
+      - name: Apply official 2.1-to-2.3 patch payload
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $url = "https://github.com/FX-FeiHou/H3-tela-Studio/releases/download/v2.3/H3-tela-Studio-2.3-update.zip"
+          $url = "https://github.com/FX-FeiHou/H3-tela-Studio/releases/download/v2.3/H3-tela-Studio-2.1-to-2.3-patch.zip"
           $archive = "$env:RUNNER_TEMP\official-2.3-update.zip"
           Invoke-WebRequest -Uri $url -OutFile $archive
-          $expected = "1c1df6dcfc391a49731b8b8e239e5a68b91ecd1a64d3ba61abb3eaa2df1cfd02"
+          $expected = "923f70e6e9476c8538f0f3c7e7f7e358019b6e7e65ed81f77f7d44eb046a8d68"
           $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
           if ($actual -ne $expected) { throw "Official 2.3 update SHA256 mismatch: $actual" }
-          if ((Get-Item $archive).Length -lt 500MB) { throw "Official 2.3 update package download looks incomplete." }
+          if ((Get-Item $archive).Length -lt 100KB) { throw "Official 2.1-to-2.3 patch download looks incomplete." }
           $extract = "$env:RUNNER_TEMP\official-2.3-update"
           Expand-Archive -Path $archive -DestinationPath $extract -Force
           $envelope = Get-Content (Join-Path $extract "manifest.json") -Raw | ConvertFrom-Json
           $manifestBytes = [Convert]::FromBase64String($envelope.manifest)
           $plan = [Text.Encoding]::UTF8.GetString($manifestBytes) | ConvertFrom-Json
-          if ($plan.product -ne "h3-tela-studio" -or $plan.version -ne "2.3.0") { throw "Unexpected official update manifest." }
+          if ($plan.product -ne "h3-tela-studio" -or $plan.version -ne "2.3.0" -or $plan.minimumVersion -ne "2.1.0") { throw "Unexpected official 2.1-to-2.3 patch manifest: $($plan | ConvertTo-Json -Compress)" }
           $pkg = $env:PACKAGE_ROOT
           foreach ($item in $plan.files) {
             $relative = [string]$item.path
@@ -123,7 +123,7 @@ jobs:
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
             Copy-Item $source $destination -Force
           }
-          Write-Host "Verified and applied official 2.3.0 cumulative update files: $($plan.files.Count)"
+          Write-Host "Verified and applied official 2.1-to-2.3 update files: $($plan.files.Count)"
 
       - name: Overlay integrated Studio source and patched engine
         shell: pwsh
