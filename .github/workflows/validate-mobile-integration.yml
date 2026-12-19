@@ -1,9 +1,10 @@
-name: Validate official 2.1 mobile integration
+name: Validate official 2.3 integrated Studio
 
 on:
   push:
     branches:
       - integration/official-2.1-mobile-gateway
+      - integration/official-2.3-mobile-multipath-latent
     paths:
       - "webui/server.py"
       - "webui/updater.py"
@@ -18,6 +19,8 @@ on:
       - "webui/static/index.html"
       - "webui/static/qrcode.js"
       - ".github/workflows/validate-mobile-integration.yml"
+      - "scripts/apply_tela_windowed_latent_patch.py"
+      - "README.md"
   workflow_dispatch:
 
 permissions:
@@ -36,7 +39,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          python -m py_compile webui/server.py webui/updater.py webui/mobile_server.py webui/model_paths.py tools/make_release.py tools/build_update.py
+          python -m py_compile webui/server.py webui/updater.py webui/mobile_server.py webui/model_paths.py tools/make_release.py tools/build_update.py scripts/apply_tela_windowed_latent_patch.py
 
       - name: Run model path tests
         shell: pwsh
