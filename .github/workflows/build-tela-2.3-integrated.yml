@@ -81,9 +81,14 @@ jobs:
           $ErrorActionPreference = "Stop"
           choco install ffmpeg --no-progress --yes
           if ($LASTEXITCODE -ne 0) { throw "FFmpeg installation failed" }
-          $ffmpeg = (Get-Command ffmpeg -ErrorAction Stop).Source
-          Split-Path -Parent $ffmpeg | Out-File $env:GITHUB_PATH -Append -Encoding utf8
-          & $ffmpeg -version
+          $ffmpegCommand = (Get-Command ffmpeg -ErrorAction Stop).Source
+          $ffmpegExe = Get-ChildItem "$env:ChocolateyInstall\lib\ffmpeg" -Filter ffmpeg.exe -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $ffmpegExe) { $ffmpegExe = Get-Item $ffmpegCommand }
+          $ffmpegDir = $ffmpegExe.Directory.FullName
+          "$ffmpegDir" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          & $ffmpegExe.FullName -version
+          if (-not (Test-Path (Join-Path $ffmpegDir "ffprobe.exe"))) { throw "FFmpeg package is missing ffprobe.exe." }
+          if (-not (Get-ChildItem $ffmpegDir -Filter "avformat-*.dll" -File)) { throw "FFmpeg package is missing shared avformat DLLs." }
 
       - name: Configure Tela
         shell: bash
@@ -120,6 +125,16 @@ jobs:
             $source = Join-Path $cudaBin $dll
             if (-not (Test-Path $source)) { throw "Missing CUDA runtime DLL: $dll" }
             Copy-Item $source tela-src\stage\bin\
+          }
+          $ffmpegExe = Get-ChildItem "$env:ChocolateyInstall\lib\ffmpeg" -Filter ffmpeg.exe -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $ffmpegExe) { throw "Could not locate the installed FFmpeg executable for packaging." }
+          $ffmpegDir = $ffmpegExe.Directory.FullName
+          Get-ChildItem $ffmpegDir -File | Where-Object { $_.Extension -in @(".exe", ".dll") } | Copy-Item -Destination tela-src\stage\bin\ -Force
+          foreach ($required in @("ffmpeg.exe", "ffprobe.exe")) {
+            if (-not (Test-Path (Join-Path "tela-src\stage\bin" $required))) { throw "Packaged engine is missing $required." }
+          }
+          foreach ($prefix in @("avformat-", "avcodec-", "avutil-")) {
+            if (-not (Get-ChildItem "tela-src\stage\bin" -Filter "$prefix*.dll" -File)) { throw "Packaged engine is missing FFmpeg shared library $prefix." }
           }
           Copy-Item tela-src\LICENSE, tela-src\THIRD_PARTY_NOTICES.txt tela-src\stage\
           $help = (& .\tela-src\stage\bin\tela.exe --help 2>&1 | Out-String)
