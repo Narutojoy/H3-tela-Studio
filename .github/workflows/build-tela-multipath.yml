@@ -1,0 +1,118 @@
+name: Build patched Tela (Windows CUDA 12.8)
+
+on:
+  push:
+    branches:
+      - feature/multi-model-paths
+      - integration/mobile-multipath
+      - feature/official-2.1-mobile-multipath
+    paths:
+      - "engine-patches/**"
+      - "scripts/apply_tela_multi_model_paths.ps1"
+      - ".github/workflows/build-tela-multipath.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-2022
+    timeout-minutes: 100
+    steps:
+      - name: Checkout Studio
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned Tela source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          git clone https://github.com/sfumato-ai/tela.git tela-src
+          git -C tela-src checkout 5fd228e9062d23fe05c63dc1409cdd8e0e5c1285
+          git -C tela-src rev-parse HEAD
+          if ((git -C tela-src rev-parse HEAD).Trim() -ne "5fd228e9062d23fe05c63dc1409cdd8e0e5c1285") { throw "Unexpected Tela v0.5.24 revision." }
+
+      - name: Apply multi-model-root patch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          .\scripts\apply_tela_multi_model_paths.ps1 -TelaSource .\tela-src
+          git -C tela-src diff --check
+          git -C tela-src diff -- native/src/core/parse.h
+
+      - name: Install CUDA 12.8 Toolkit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = "$env:RUNNER_TEMP\cuda_cu128_windows_network.exe"
+          curl.exe -fsSL "https://developer.download.nvidia.com/compute/cuda/12.8.1/network_installers/cuda_12.8.1_windows_network.exe" -o $installer
+          $p = Start-Process -FilePath $installer -ArgumentList "-s nvcc_12.8 cudart_12.8 cublas_12.8 cublas_dev_12.8 nvml_dev_12.8" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "CUDA 12.8 installer failed: $($p.ExitCode)" }
+          $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8"
+          if (-not (Test-Path "$cudaPath\bin\nvcc.exe")) { throw "nvcc.exe missing" }
+          "CUDA_PATH=$cudaPath" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "CUDA_PATH_V12_8=$cudaPath" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "CUDACXX=$cudaPath\bin\nvcc.exe" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "$cudaPath\bin" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          & "$cudaPath\bin\nvcc.exe" --version
+
+      - name: Install FFmpeg
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          choco install ffmpeg --no-progress --yes
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg installation failed" }
+          $ffmpeg = (Get-Command ffmpeg -ErrorAction Stop).Source
+          Split-Path -Parent $ffmpeg | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          & $ffmpeg -version
+
+      - name: Setup MSVC 2022
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure Tela
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S tela-src/native -B tela-src/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CUDA_ARCHITECTURES="86;89;120" \
+            -DCMAKE_C_COMPILER=cl \
+            -DCMAKE_CXX_COMPILER=cl \
+            -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded \
+            -DTELA_TESTS=ON
+
+      - name: Build Tela binaries and CPU tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t cpu_targets < <(ctest --test-dir tela-src/build -L cpu -N | tr -d '\r' | awk '/#[0-9]+:/{print "test_" $3}')
+          cmake --build tela-src/build --parallel --target tela tela_w4a4 tela-cli tela-validate tela-bench "${cpu_targets[@]}"
+
+      - name: Run CPU tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir tela-src/build -L cpu --output-on-failure
+
+      - name: Package patched engine
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cmake --install tela-src/build --prefix tela-src/stage
+          $cudaBin = "$env:CUDA_PATH\bin"
+          Copy-Item "$cudaBin\cudart64_12.dll" tela-src\stage\bin\
+          Copy-Item "$cudaBin\cublasLt64_12.dll" tela-src\stage\bin\
+          Copy-Item tela-src\LICENSE, tela-src\THIRD_PARTY_NOTICES.txt tela-src\stage\
+          $help = (& .\tela-src\stage\bin\tela.exe --help 2>&1 | Out-String)
+          if ($help -notmatch "usage:") { throw "Patched tela.exe --help failed" }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path tela-src\stage\bin, tela-src\stage\lib, tela-src\stage\assets, tela-src\stage\presets, tela-src\stage\include, tela-src\stage\LICENSE, tela-src\stage\THIRD_PARTY_NOTICES.txt -DestinationPath dist\tela-windows-x86_64-cu128-multipath-v0.5.24.zip -Force
+
+      - name: Upload patched engine artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tela-windows-x86_64-cu128-multipath
+          path: dist/tela-windows-x86_64-cu128-multipath-v0.5.24.zip
+          if-no-files-found: error
