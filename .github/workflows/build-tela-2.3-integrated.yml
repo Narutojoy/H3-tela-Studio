@@ -9,6 +9,7 @@ on:
       - "scripts/apply_tela_multi_model_paths.ps1"
       - "scripts/apply_tela_windowed_latent_patch.py"
       - ".github/workflows/build-tela-2.3-integrated.yml"
+      - ".github/workflows/package-full-2.3-integrated.yml"
   workflow_dispatch:
 
 permissions:
