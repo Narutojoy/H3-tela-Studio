@@ -219,13 +219,19 @@ jobs:
           node --check "$pkg\webui\mobile\app.js"
           node --check "$pkg\webui\mobile\ux-refine.js"
           node --check "$pkg\webui\mobile\sw.js"
-          $doctor = (& (Join-Path $pkg "bin\tela.exe") doctor --json 2>$null | Out-String)
-          $global:LASTEXITCODE = 0
-          if ($doctor -notmatch '"codec_gazer"\s*:\s*true') { throw "Patched engine CodecGazer check failed: $doctor" }
-          if ($doctor -notmatch '"cuda_toolkit"\s*:\s*"12\.8') { throw "Patched engine CUDA 12.8 check failed: $doctor" }
+          $doctorText = (& (Join-Path $pkg "bin\tela.exe") doctor --json 2>$null | Out-String)
+          $doctorExit = $LASTEXITCODE
+          if ($doctorExit -ne 0) { throw "Patched engine doctor command failed with exit code $doctorExit : $doctorText" }
+          $doctor = $doctorText | ConvertFrom-Json
+          if ($doctor.build.cuda_toolkit -notmatch '^12\.8') { throw "Patched engine was not built with CUDA 12.8: $doctorText" }
+          if ($doctor.media.codec_gazer -ne $true) { throw "Patched engine CodecGazer runtime check failed: $doctorText" }
+          if ($doctor.media.ffmpeg -ne $true -or $doctor.media.ffprobe -ne $true) { throw "Packaged FFmpeg/ffprobe runtime check failed: $doctorText" }
           $dlls = Get-ChildItem (Join-Path $pkg "bin") -File
           foreach ($prefix in @("avformat-", "avcodec-", "avutil-")) {
             if (-not ($dlls | Where-Object { $_.Name.StartsWith($prefix) })) { throw "Missing CodecGazer runtime DLL $prefix" }
+          }
+          foreach ($exe in @("ffmpeg.exe", "ffprobe.exe")) {
+            if (-not (Test-Path (Join-Path $pkg "bin" $exe))) { throw "Missing packaged media executable $exe" }
           }
           $hasPatch = $false
           foreach ($file in (Get-ChildItem -Path (Join-Path $pkg "bin"), (Join-Path $pkg "lib") -File -Recurse)) {
