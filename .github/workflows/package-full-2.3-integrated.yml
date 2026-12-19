@@ -6,6 +6,7 @@ on:
       - integration/official-2.3-mobile-multipath-latent
     paths:
       - ".github/workflows/package-full-2.3-integrated.yml"
+      - ".github/workflows/build-tela-2.3-integrated.yml"
       - "README.md"
       - "tools/**"
       - "webui/**"
