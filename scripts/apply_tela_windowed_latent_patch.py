@@ -105,6 +105,13 @@ replace_once(
 )
 replace_once(
     "native/src/models/h3/dit_windowed.cpp",
+    "  if (const int needed = noise_count(base.sampler, base.sigmas); needed > 0) {\n",
+    "  const std::span<const float> sigmas = effective_sigmas(base);\n"
+    "  if (const int needed = noise_count(base.sampler, sigmas); needed > 0) {\n"
+)
+
+replace_once(
+    "native/src/models/h3/dit_windowed.cpp",
     "  const bool need_step_noise = noise_count(base.sampler, base.sigmas) > 0;\n",
     "  const std::span<const float> sigmas = effective_sigmas(base);\n"
     "  const bool need_step_noise = noise_count(base.sampler, sigmas) > 0;\n"
