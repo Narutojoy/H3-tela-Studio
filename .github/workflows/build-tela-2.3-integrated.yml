@@ -1,0 +1,142 @@
+name: Build integrated Tela 0.5.24 (CUDA 13.4)
+
+on:
+  push:
+    branches:
+      - integration/official-2.3-mobile-multipath-latent
+    paths:
+      - "engine-patches/**"
+      - "scripts/apply_tela_multi_model_paths.ps1"
+      - "scripts/apply_tela_windowed_latent_patch.py"
+      - ".github/workflows/build-tela-2.3-integrated.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-tela-2.3-integrated
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    runs-on: windows-2022
+    timeout-minutes: 150
+    steps:
+      - name: Checkout integrated Studio source
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned Tela 0.5.24 source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          git clone https://github.com/sfumato-ai/tela.git tela-src
+          git -C tela-src checkout 5fd228e9062d23fe05c63dc1409cdd8e0e5c1285
+          $actual = (git -C tela-src rev-parse HEAD).Trim()
+          if ($actual -ne "5fd228e9062d23fe05c63dc1409cdd8e0e5c1285") { throw "Unexpected Tela source revision: $actual" }
+          Write-Host "Tela source pinned at $actual"
+
+      - name: Apply multi-root and windowed latent split patches
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          .\scripts\apply_tela_multi_model_paths.ps1 -TelaSource .\tela-src
+          python .\scripts\apply_tela_windowed_latent_patch.py .\tela-src
+          git -C tela-src diff --check
+          if (-not (Select-String -Path .\tela-src\native\src\models\h3\dit_windowed.cpp -Pattern "effective_sigmas" -Quiet)) { throw "Windowed sigma truncation patch missing." }
+          if (Select-String -Path .\tela-src\native\src\models\h3\pipeline\encode.cpp -Pattern "cannot run with.*context windowing" -Quiet) { throw "Old latent split/window rejection remains." }
+          Write-Host "Both engine patches applied."
+
+      - name: Install CUDA 13.4.3 Toolkit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = "$env:RUNNER_TEMP\cuda_cu134_windows_network.exe"
+          curl.exe -fsSL --retry 5 --retry-delay 3 "https://developer.download.nvidia.com/compute/cuda/13.4.3/network_installers/cuda_13.4.3_windows_network.exe" -o $installer
+          if ((Get-Item $installer).Length -lt 20MB) { throw "CUDA 13.4 network installer download is incomplete." }
+          $p = Start-Process -FilePath $installer -ArgumentList "-s nvcc_13.4 cudart_13.4 cublas_13.4 cublas_dev_13.4 nvml_dev_13.4" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "CUDA 13.4.3 installer failed: $($p.ExitCode)" }
+          $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4"
+          if (-not (Test-Path "$cudaPath\bin\nvcc.exe")) { throw "nvcc.exe missing from CUDA 13.4.3 installation." }
+          "CUDA_PATH=$cudaPath" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "CUDA_PATH_V13_4=$cudaPath" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "CUDACXX=$cudaPath\bin\nvcc.exe" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "$cudaPath\bin" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          & "$cudaPath\bin\nvcc.exe" --version
+
+      - name: Setup MSVC 2022
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build CodecGazer FFmpeg runtime
+        shell: pwsh
+        env:
+          MSYSTEM: MSYS
+          MSYS2_PATH_TYPE: inherit
+          CHERE_INVOKING: "1"
+        run: |
+          $ErrorActionPreference = "Stop"
+          $prefix = ($env:RUNNER_TEMP -replace '\\', '/') + "/codec_gazer"
+          & C:\msys64\usr\bin\bash.exe -lc "set -euo pipefail; (command -v make >/dev/null && command -v patch >/dev/null) || pacman -Sy --noconfirm --needed make patch; cd tela-src && scripts/build_codec_gazer.sh '$prefix'"
+          if ($LASTEXITCODE -ne 0) { throw "build_codec_gazer.sh failed with exit code $LASTEXITCODE" }
+          $libs = Get-ChildItem "$env:RUNNER_TEMP\codec_gazer\lib\*.lib" -ErrorAction SilentlyContinue
+          if (-not ($libs | Where-Object Name -eq "avformat.lib") -or -not ($libs | Where-Object Name -eq "avcodec.lib") -or -not ($libs | Where-Object Name -eq "avutil.lib")) {
+            throw "CodecGazer import libraries are incomplete."
+          }
+
+      - name: Configure Tela
+        shell: bash
+        run: |
+          set -euo pipefail
+          codec_root="$(cygpath -m "$RUNNER_TEMP/codec_gazer")"
+          cmake -S tela-src/native -B tela-src/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CUDA_ARCHITECTURES="86;89;120" \
+            -DCMAKE_C_COMPILER=cl \
+            -DCMAKE_CXX_COMPILER=cl \
+            -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded \
+            -DTELA_TESTS=ON \
+            -DTELA_CODEC_GAZER_ROOT="$codec_root"
+
+      - name: Build Tela binaries and CPU tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t cpu_targets < <(ctest --test-dir tela-src/build -L cpu -N | tr -d '\r' | awk '/#[0-9]+:/{print "test_" $3}')
+          cmake --build tela-src/build --parallel --target tela tela_w4a4 tela-cli tela-validate tela-bench "${cpu_targets[@]}"
+
+      - name: Run CPU tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir tela-src/build -L cpu --output-on-failure
+
+      - name: Package patched CUDA 13.4 engine
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cmake --install tela-src/build --prefix tela-src/stage
+          $cudaBin = "$env:CUDA_PATH\bin"
+          foreach ($dll in @("cudart64_13.dll", "cublasLt64_13.dll")) {
+            $source = Join-Path $cudaBin $dll
+            if (-not (Test-Path $source)) { throw "Missing CUDA runtime DLL: $dll" }
+            Copy-Item $source tela-src\stage\bin\
+          }
+          $cgDlls = Get-ChildItem "$env:RUNNER_TEMP\codec_gazer\bin\*" -Include "avformat-*.dll","avcodec-*.dll","avutil-*.dll" -File
+          if ($cgDlls.Count -lt 3) { throw "Expected CodecGazer FFmpeg runtime DLLs." }
+          Copy-Item $cgDlls.FullName tela-src\stage\bin\
+          Copy-Item tela-src\LICENSE, tela-src\THIRD_PARTY_NOTICES.txt, tela-src\native\third_party\ffmpeg_gazer\LICENSE.LGPL-2.1 tela-src\stage\
+          $help = (& .\tela-src\stage\bin\tela.exe --help 2>&1 | Out-String)
+          if ($help -notmatch "usage:") { throw "Patched tela.exe --help failed." }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path tela-src\stage\bin, tela-src\stage\lib, tela-src\stage\assets, tela-src\stage\presets, tela-src\stage\include, tela-src\stage\LICENSE, tela-src\stage\THIRD_PARTY_NOTICES.txt, tela-src\stage\LICENSE.LGPL-2.1 -DestinationPath dist\tela-windows-x86_64-cu134-mobile-multipath-latent-v0.5.24.zip -Force
+          Get-FileHash dist\tela-windows-x86_64-cu134-mobile-multipath-latent-v0.5.24.zip -Algorithm SHA256
+
+      - name: Upload patched engine artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tela-windows-x86_64-cu134-mobile-multipath-latent
+          path: dist/tela-windows-x86_64-cu134-mobile-multipath-latent-v0.5.24.zip
+          if-no-files-found: error
+          retention-days: 14
