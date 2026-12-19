@@ -75,35 +75,27 @@ jobs:
         with:
           arch: x64
 
-      - name: Build CodecGazer FFmpeg runtime
+      - name: Install FFmpeg runtime
         shell: pwsh
-        env:
-          MSYSTEM: MSYS
-          MSYS2_PATH_TYPE: inherit
-          CHERE_INVOKING: "1"
         run: |
           $ErrorActionPreference = "Stop"
-          $prefix = ($env:RUNNER_TEMP -replace '\\', '/') + "/codec_gazer"
-          & C:\msys64\usr\bin\bash.exe -lc "set -euo pipefail; (command -v make >/dev/null && command -v patch >/dev/null) || pacman -Sy --noconfirm --needed make patch; cd tela-src && scripts/build_codec_gazer.sh '$prefix'"
-          if ($LASTEXITCODE -ne 0) { throw "build_codec_gazer.sh failed with exit code $LASTEXITCODE" }
-          $libs = Get-ChildItem "$env:RUNNER_TEMP\codec_gazer\lib\*.lib" -ErrorAction SilentlyContinue
-          if (-not ($libs | Where-Object Name -eq "avformat.lib") -or -not ($libs | Where-Object Name -eq "avcodec.lib") -or -not ($libs | Where-Object Name -eq "avutil.lib")) {
-            throw "CodecGazer import libraries are incomplete."
-          }
+          choco install ffmpeg --no-progress --yes
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg installation failed" }
+          $ffmpeg = (Get-Command ffmpeg -ErrorAction Stop).Source
+          Split-Path -Parent $ffmpeg | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          & $ffmpeg -version
 
       - name: Configure Tela
         shell: bash
         run: |
           set -euo pipefail
-          codec_root="$(cygpath -m "$RUNNER_TEMP/codec_gazer")"
           cmake -S tela-src/native -B tela-src/build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_CUDA_ARCHITECTURES="86;89;120" \
             -DCMAKE_C_COMPILER=cl \
             -DCMAKE_CXX_COMPILER=cl \
             -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded \
-            -DTELA_TESTS=ON \
-            -DTELA_CODEC_GAZER_ROOT="$codec_root"
+            -DTELA_TESTS=ON
 
       - name: Build Tela binaries and CPU tests
         shell: bash
@@ -129,14 +121,11 @@ jobs:
             if (-not (Test-Path $source)) { throw "Missing CUDA runtime DLL: $dll" }
             Copy-Item $source tela-src\stage\bin\
           }
-          $cgDlls = Get-ChildItem "$env:RUNNER_TEMP\codec_gazer\bin\*" -Include "avformat-*.dll","avcodec-*.dll","avutil-*.dll" -File
-          if ($cgDlls.Count -lt 3) { throw "Expected CodecGazer FFmpeg runtime DLLs." }
-          Copy-Item $cgDlls.FullName tela-src\stage\bin\
-          Copy-Item tela-src\LICENSE, tela-src\THIRD_PARTY_NOTICES.txt, tela-src\native\third_party\ffmpeg_gazer\LICENSE.LGPL-2.1 tela-src\stage\
+          Copy-Item tela-src\LICENSE, tela-src\THIRD_PARTY_NOTICES.txt tela-src\stage\
           $help = (& .\tela-src\stage\bin\tela.exe --help 2>&1 | Out-String)
           if ($help -notmatch "usage:") { throw "Patched tela.exe --help failed." }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path tela-src\stage\bin, tela-src\stage\lib, tela-src\stage\assets, tela-src\stage\presets, tela-src\stage\include, tela-src\stage\LICENSE, tela-src\stage\THIRD_PARTY_NOTICES.txt, tela-src\stage\LICENSE.LGPL-2.1 -DestinationPath dist\tela-windows-x86_64-cu128-mobile-multipath-latent-v0.5.24.zip -Force
+          Compress-Archive -Path tela-src\stage\bin, tela-src\stage\lib, tela-src\stage\assets, tela-src\stage\presets, tela-src\stage\include, tela-src\stage\LICENSE, tela-src\stage\THIRD_PARTY_NOTICES.txt -DestinationPath dist\tela-windows-x86_64-cu128-mobile-multipath-latent-v0.5.24.zip -Force
           Get-FileHash dist\tela-windows-x86_64-cu128-mobile-multipath-latent-v0.5.24.zip -Algorithm SHA256
 
       - name: Upload patched engine artifact
