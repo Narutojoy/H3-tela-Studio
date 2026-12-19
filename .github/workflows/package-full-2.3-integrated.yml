@@ -186,7 +186,7 @@ jobs:
           此组合已通过源码级 CPU 测试和 CUDA 引擎构建验证；RTX 4060 实机长视频出片仍需首次安装后验证。
 
           版本与更新
-          本包基于官方 2.3.0 累积更新并加入自定义功能。官方在线更新源已关闭，避免覆盖自定义手机控制、多目录和引擎补丁；后续请使用对应整合版更新包。
+          本包以官方 2.1 完整包为基础，校验并应用官方 2.1→2.3 专用补丁，再加入自定义功能。官方在线更新源已关闭，避免覆盖自定义手机控制、多目录和引擎补丁；后续请使用对应整合版更新包。
 
           注意：官方项目与引擎的许可条款仍然适用；本整合不改变上游许可范围。
           "@ | Set-Content -Path (Join-Path $pkg "使用说明.txt") -Encoding UTF8
@@ -208,7 +208,7 @@ jobs:
             "webui\server.py", "webui\updater.py", "webui\model_paths.py",
             "webui\mobile_server.py", "webui\mobile\index.html",
             "webui\static\qrcode.js", "bin\tela.exe",
-            "bin\LICENSE-tela.txt", "bin\THIRD_PARTY_NOTICES-tela.txt",
+            "bin\LICENSE-tela.txt", "bin\THIRD_PARTY_NOTICES-tela.txt"
           )) {
             if (-not (Test-Path (Join-Path $pkg $path))) { throw "Package is missing $path" }
           }
