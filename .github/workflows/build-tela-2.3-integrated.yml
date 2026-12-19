@@ -10,6 +10,11 @@ on:
       - "scripts/apply_tela_windowed_latent_patch.py"
       - ".github/workflows/build-tela-2.3-integrated.yml"
       - ".github/workflows/package-full-2.3-integrated.yml"
+      - "README.md"
+      - "tools/**"
+      - "webui/**"
+      - "tests/**"
+      - "scripts/**"
   workflow_dispatch:
 
 permissions:
