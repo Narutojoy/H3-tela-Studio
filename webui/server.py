@@ -3,6 +3,7 @@
 
 启停 tela serve、素材上传与素材库、视频截取与截帧、任务队列、进度、历史、设置、GPU 状态。
 """
+import errno
 import hashlib
 import ipaddress
 import json
@@ -145,7 +146,39 @@ try:
 except Exception:
     pass
 save_json(SETTINGS_FILE, SETTINGS)
-TELA_URL = f"http://127.0.0.1:{SETTINGS['tela_port']}"
+_TELA_PORT = [int(SETTINGS.get("tela_port") or 8765)]   # 这次 tela 实际监听的端口（设置的端口被占时会换）
+
+
+def tela_url():
+    return f"http://127.0.0.1:{_TELA_PORT[0]}"
+
+
+def _port_free(port):
+    """本机这个端口现在能不能监听。被别的程序占着、或被 Windows 保留（Hyper-V / WSL / Docker 会预留一段端口，
+    netstat 里看不到占用者）都会绑不上。"""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def pick_tela_port():
+    """设置里的端口能用就用它；用不了就往后找一个空的，再不行让系统分一个。"""
+    want = int(SETTINGS.get("tela_port") or 8765)
+    if _port_free(want):
+        return want
+    for port in range(want + 1, want + 60):
+        if _port_free(port):
+            return port
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
 
 
 def model_roots():
@@ -563,6 +596,9 @@ def tela_fail_hint(tail):
         what = {"text encoder": "文本编码器", "video vae": "视频 VAE", "audio vae": "音频 VAE", "image vae": "生图 VAE"}.get(m.group(1).lower(), "VAE")
         f = Path(m.group(2).strip())
         return f"模型目录里缺少{what}：把 {f.name} 放到 {f.parent}。这个文件在模型包里；自己下载的话，文件名必须完全一样。"
+    m = re.search(r"failed to bind [\d.]+:(\d+)", text)
+    if m:
+        return (f"tela 用不了端口 {m.group(1)}：刚好被别的程序抢先占了。再点一次生成，工作台会自动换一个空的端口")
     return ""
 
 
@@ -771,39 +807,37 @@ def prune_tela_view():
             save_json(view / "links.json", keep)
 
 
+def _view_link(P, link):
+    """在链接文件夹里给模型建一个链接。硬链接用解引用后的真实文件（模型本身是链接时，硬链接链接本身会坏）；
+    真实文件和链接文件夹不在一个盘上时硬链接建不了（WinError 17），改建符号链接（要开发者模式或管理员）。"""
+    real = Path(os.path.realpath(P))
+    try:
+        same = os.stat(real).st_dev == os.stat(link.parent).st_dev
+    except OSError:
+        same = True
+    if same:
+        try:
+            os.link(real, link)
+            return
+        except OSError as e:
+            if getattr(e, "winerror", None) != 17 and e.errno != errno.EXDEV:
+                raise
+    try:
+        os.symlink(real, link)
+    except OSError as e:
+        raise OSError(f"模型实际在 {real.anchor} 盘，链接文件夹在 {link.anchor} 盘，硬链接不能跨盘；"
+                      f"改建符号链接也没成（{e.strerror or e}），打开 Windows 开发者模式后再试") from None
+
+
 def asset_name(path, cat):
     """把模型文件映射成其所属模型根目录中的英文一层别名，避免跨盘硬链接。"""
     P = Path(path)
     if not P.is_file():
         raise RuntimeError(f"模型文件不在了：{P}")
-    resolved = P.resolve()
-    owner = None
-    for root in model_roots():
-        try:
-            rel = resolved.relative_to(root.resolve())
-            owner = root.resolve()
-            break
-        except ValueError:
-            continue
-    if owner is None:
-        # 模型根目录以外的绝对路径由新版 Tela 直接读取。
-        return ascii_path(P)
-
-    category = owner / cat
-    category.mkdir(parents=True, exist_ok=True)
-    try:
-        rel = resolved.relative_to(owner)
-    except ValueError:
-        rel = Path(cat) / P.name
-    safe = _is_ascii(P.name) and ":" not in P.name
-    # 若其它模型根目录有同名文件，不能只传裸文件名，否则 Tela 会优先命中别的盘。
-    collision = any(
-        (root.resolve() / cat / P.name).is_file()
-        and not os.path.samefile(root.resolve() / cat / P.name, P)
-        for root in model_roots()
-        if root.resolve() != owner
-    ) if safe else True
-    if len(rel.parts) == 2 and rel.parts[0].casefold() == cat.casefold() and safe and not collision:
+    root = models_dir().resolve()
+    # 第一层判断只解析文件夹、不解析文件本身：模型文件是指到别的盘的链接时，P.resolve() 会落到别的盘，
+    # 和模型根比不上，本来按名字就找得到的第一层模型被当成要建链接，跨盘建硬链接又报 WinError 17
+    if P.parent.resolve() == (models_dir() / cat).resolve() and _is_ascii(P.name) and ":" not in P.name:
         return P.name
 
     safe_name = P.name if safe else _ascii_name(P)
@@ -812,14 +846,11 @@ def asset_name(path, cat):
     alias = category / alias_name
     with _VIEW_LOCK:
         try:
-            if alias.exists() and not os.path.samefile(alias, P):
-                alias.unlink()
-            if not alias.exists():
-                os.link(P, alias)
-            manifest_path = category / ".h3tela_aliases.json"
-            manifest = load_json(manifest_path, {})
-            manifest[alias_name] = str(P)
-            save_json(manifest_path, manifest)
+            link.parent.mkdir(parents=True, exist_ok=True)
+            if link.exists() and not os.path.samefile(link, P):
+                link.unlink()
+            if not link.exists():
+                _view_link(P, link)
         except OSError as e:
             raise RuntimeError(f"{P.name} 无法在所属模型目录建立同盘兼容链接：{e}")
     return alias_name
@@ -1999,6 +2030,27 @@ def scan_models():
 
 
 EXTRA_DIRS = {"latent_upscalers": ("latent_upscale_models",), "controlnets": ("model_patches",), "dials": ("dials", "loras/dials")}
+
+
+LATENT_UPS_KEYS = ("conv_in.weight", "conv_in.bias", "in_blocks.0.emb_layers.1.weight", "in_blocks.1.dwconv.weight",
+                   "conv_out.weight", "conv_out.bias", "embed.0.weight", "embed.0.bias", "embed.2.weight", "embed.2.bias",
+                   "norm_out.weight", "norm_out.bias")      # tela latent_upscaler.cpp 里 probe() 要求的权重
+_LUPS_OK = {}
+
+
+def latent_upscaler_ok(p):
+    """这个文件是不是 tela 能用的 H3 latent 放大模型：只读文件头，按大小和修改时间缓存。"""
+    try:
+        st = p.stat()
+    except OSError:
+        return False
+    k = (str(p), st.st_size, st.st_mtime)
+    if k not in _LUPS_OK:
+        h = st_header(p)
+        _LUPS_OK[k] = bool(h) and all(x in h for x in LATENT_UPS_KEYS)
+    return _LUPS_OK[k]
+
+
 def scan_extras(m=None):
     """扫描单个模型根目录的扩展模型。"""
     m = m or models_dir()
@@ -2014,7 +2066,9 @@ def scan_extras(m=None):
                 if p.name.lower().startswith("_h3tela_"):
                     continue
                 if key == "latent_upscalers" and not ("h3" in low or "minimax" in low):
-                    continue
+                    continue                     # LTX 之类别家的放大模型 tela 用不了
+                if key == "latent_upscalers" and not latent_upscaler_ok(p):
+                    continue                     # 名字像、但不是 tela 认的格式（缺必需的权重），选了也会报错
                 if key == "controlnets" and not ("h3" in low or "minimax" in low):
                     continue
                 items.append({"file": str(p), "name": p.stem, "mb": round(p.stat().st_size / 2**20), "source": str(m)})
@@ -2142,6 +2196,41 @@ def trim_memory():
 
 
 GPUS = []     # 所有显卡：[{index, name, mem_total}]
+
+
+def vram_reserve_gb(total_mb):
+    """「自动」时给桌面和别的程序留多少显存：24 GB 以下的卡留 1~2 GB（8 GB 及以下留 1，其余留 1.5），24 GB 及以上留 2 GB。
+    nvidia-smi 报的总量比标称略少（24 GB 卡报 23.99），所以按四舍五入后的标称大小分档。"""
+    nominal = round(total_mb / 1024)
+    return 2.0 if nominal >= 24 else 1.0 if nominal <= 8 else 1.5
+
+
+def auto_vram_budget():
+    """设置里显存上限选「自动」时实际给 tela 的上限：显卡显存减去保留量，按 256 MB 取整。读不到显卡就交给 tela。
+    原因：不给上限时 tela 按 Windows 报的空闲显存几乎用满，桌面、浏览器、工作台窗口本身也要显存，
+    一满 Windows 就悄悄把一部分挪到内存里（共享 GPU 内存），生成会慢几十倍，看着像卡住。"""
+    g = next((x for x in GPUS if x["index"] == gpu_index()), GPUS[0] if GPUS else None)
+    mb = (g or {}).get("mem_total", 0)
+    if not mb:
+        return ""
+    return f"{max(3072, int(mb - vram_reserve_gb(mb) * 1024) // 256 * 256)}mb"
+
+
+def vram_flag():
+    """设置里的显存上限 → 传给 tela 的 --vram-budget 值；空 = 不传（不限制）。
+    设置值：auto（自动，留余量）/ unlimited（不限制）/ 9gb、9.5gb 这样的 GB 数（老版本也可能存 4500mb）。"""
+    v = str(SETTINGS.get("vram_budget") or "auto").strip().lower()
+    if v == "auto":
+        return auto_vram_budget()
+    if v == "unlimited":
+        return ""
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)(gb|mb)", v)
+    if not m:
+        return auto_vram_budget()
+    x = float(m.group(1))
+    if m.group(2) == "mb":
+        return f"{int(x)}mb"
+    return f"{int(x)}gb" if x == int(x) else f"{int(x * 1024)}mb"
 
 
 def gpu_index():
@@ -2316,8 +2405,13 @@ class TelaServe:
             cmd += ["--spark", self.spark, "--preview", "off"]
             if tela_caps().get("reblock") and SETTINGS.get("spark_reuse") in ("on", "off"):
                 cmd += ["--spark-reblock-reuse", SETTINGS["spark_reuse"]]
-            if SETTINGS.get("vram_budget", "auto") != "auto":
-                cmd += ["--vram-budget", SETTINGS["vram_budget"]]
+            vb = vram_flag()
+            if vb:
+                cmd += ["--vram-budget", vb]
+                if str(SETTINGS.get("vram_budget") or "auto") == "auto":
+                    log(f"显存上限选的自动：这块卡按 {vb} 给 tela，留出余量给桌面和别的程序，免得显存挤满后变得很慢")
+            else:
+                log("显存上限选的不限制：tela 会用满显存，桌面和别的程序抢显存时可能慢几十倍")
             if SETTINGS.get("preload_codecs", "auto") in ("on", "off"):
                 cmd += ["--preload-codecs", SETTINGS["preload_codecs"]]
             if not tela_caps().get("v1"):
@@ -2338,10 +2432,20 @@ class TelaServe:
                 if te_pick and te_pick.is_file():
                     cmd += ["--text-encoder", ascii_path(te_pick)]   # 自选的文本编码器直接指给 tela，格式由它自己认
             extra = (SETTINGS.get("extra_args") or "").split()
-            cmd += extra + ["--listen", f"127.0.0.1:{SETTINGS['tela_port']}"]
+            want = int(SETTINGS.get("tela_port") or 8765)
+            kill_stale_tela(want, quiet=True)                       # 先清掉占着端口的旧 tela，再看端口能不能用
+            if _TELA_PORT[0] != want:
+                kill_stale_tela(_TELA_PORT[0], quiet=True)
+            port = pick_tela_port()
+            if port != want:
+                msg = (f"端口 {want} 被别的程序占着，或者被 Windows 保留了（开过 Hyper-V、WSL、Docker 常见），"
+                       f"tela 改用端口 {port}")
+                log(msg)
+                self._push("[工作台] " + msg)
+            _TELA_PORT[0] = port
+            cmd += extra + ["--listen", f"127.0.0.1:{port}"]
             self._push("$ " + " ".join(f'"{c}"' if " " in c else c for c in cmd))
             self.last_launch = (list(cmd), {k: env.get(k, "") for k in ("TELA_CACHE", "TEMP", "TMP")})
-            kill_stale_tela(SETTINGS["tela_port"], quiet=True)
             try:
                 self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                              stdin=subprocess.DEVNULL, cwd=ascii_path(TELA_HOME),
@@ -2404,7 +2508,7 @@ class TelaServe:
 
     def fetch_health(self):
         try:
-            with urllib.request.urlopen(TELA_URL + "/health", timeout=2) as r:
+            with urllib.request.urlopen(tela_url() + "/health", timeout=2) as r:
                 self.health = json.loads(r.read().decode("utf-8"))
                 return self.health
         except Exception:
@@ -2413,7 +2517,7 @@ class TelaServe:
     def call(self, method, path, obj=None, timeout=None):
         """发一个请求给 tela，返回 JSON（出错时也尽量返回 tela 给的 JSON）。"""
         data = None if obj is None else json.dumps(tela_paths(obj), ensure_ascii=False).encode("utf-8")
-        req = urllib.request.Request(TELA_URL + path, data=data, method=method,
+        req = urllib.request.Request(tela_url() + path, data=data, method=method,
                                      headers={"Content-Type": "application/json"} if data is not None else {})
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -2459,6 +2563,7 @@ class TelaServe:
         if not vid:
             return {"ok": False, "error": self.err_text(r)}
         job["tela_id"] = vid
+        job["tela_pct"] = None             # tela 自己报的进度：编码 5–15，采样 18–85（按步、按块走），解码 86–95
         st, asked, miss = r, False, 0
         try:
             while True:
@@ -2476,6 +2581,9 @@ class TelaServe:
                         return {"ok": False, "error": "连不上 tela 了"}
                     continue
                 miss = 0
+                p = st.get("progress")
+                if isinstance(p, (int, float)) and not isinstance(p, bool):
+                    job["tela_pct"] = int(p)
                 s = st.get("status")
                 if s == "completed":
                     break
@@ -2484,7 +2592,7 @@ class TelaServe:
         finally:
             job.pop("tela_id", None)
         tmp = out.with_name(out.name + ".part")
-        with urllib.request.urlopen(TELA_URL + f"/v1/videos/{vid}/content", timeout=120) as r, open(tmp, "wb") as f:
+        with urllib.request.urlopen(tela_url() + f"/v1/videos/{vid}/content", timeout=120) as r, open(tmp, "wb") as f:
             shutil.copyfileobj(r, f, 1 << 20)
         os.replace(tmp, out)
         self.call("DELETE", f"/v1/videos/{vid}", timeout=10)          # 成片已经拿走，tela 那边的那份删掉
@@ -2507,7 +2615,7 @@ class TelaServe:
 
     def post(self, path, obj, timeout=None):
         data = json.dumps(tela_paths(obj), ensure_ascii=False).encode("utf-8")
-        req = urllib.request.Request(TELA_URL + path, data=data, method="POST",
+        req = urllib.request.Request(tela_url() + path, data=data, method="POST",
                                      headers={"Content-Type": "application/json",
                                               "Content-Length": str(len(data))})
         try:
@@ -2553,6 +2661,49 @@ def stage_from_log(lines, prev):
         elif "text_encoder" in low or low.startswith("cache prompt") or "codecs evicted" in low:
             stage = "编码" if stage in ("准备", "编码") else stage
     return stage
+
+
+TE_LOAD_TAGS = ("text_weights", "text_w4", "text_w4a8", "text_nvfp4", "text_bf16")
+
+
+def enc_detail(lines, prev=None):
+    """「编码」阶段再细分（按 tela 的日志，先后顺序大致是）：
+      text_encoder prefix=…      → 文本编码器：加载并编码提示词（没在显存里时要先从硬盘读 15–27 GB）
+      text_weights / text_w4 …   → 文本编码器读完了，在编码提示词
+      text_encoder prompt_cache=hit 或 codecs evicted/released text_encoder → 提示词好了，在编码参考图、参考视频、声音
+      cache prompt=… sheet=…     → 素材都编码完，加载主模型、准备采样
+    另外记两件让它变慢的事：内存不够转存到硬盘（weight_spill 等）。返回 {sub, slow}。"""
+    d = dict(prev or {})
+    for line in lines:
+        low = line.strip().lower()
+        if not low:
+            continue
+        tag = low.split(None, 1)[0].strip("[]:")
+        if tag == "text_encoder" and "prefix=" in low:
+            d["sub"] = "加载文本编码器、编码提示词"
+        elif tag in TE_LOAD_TAGS:
+            d["sub"] = "编码提示词"
+        elif (tag == "text_encoder" and "prompt_cache=hit" in low) or (tag == "codecs" and "text_encoder after encode" in low):
+            d["sub"] = "编码参考图和视频"
+        elif tag == "cache" and "prompt=" in low:
+            d["sub"] = "加载主模型、准备采样"
+        elif tag in ("dit_load", "dit_stream"):
+            d["sub"] = "加载主模型、准备采样"
+        if "weight_spill" in low or "degraded to disk" in low or ("host_ram_budget" in low and "stream" in low):
+            d["slow"] = "内存不够，tela 正在借硬盘中转，会慢很多"
+    return d
+
+
+def calib_running(lines):
+    """tela 正在做首次量化校准吗：最后一行「calibrating」在最后一行「calibrated」之后。"""
+    start = done = -1
+    for i, line in enumerate(lines):
+        low = line.lower()
+        if "calibrating" in low and "cache miss" in low:
+            start = i
+        elif "calibrated & cached" in low or "calibrated and cached" in low:
+            done = i
+    return start > done
 
 
 def win_from_log(lines, prev=None):
@@ -3726,8 +3877,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/settings":
             return self.send_json({"ok": True, "settings": SETTINGS, "version": app_version(),
-                                   "own_models": os.environ.get("TELA_STUDIO_MODELS") or str(OWN_MODELS), "own_tela": str(OWN_TELA), "cache_default": str(default_tela_cache()), "gpus": GPUS, "engine": engine_info(), "mcp": {"python": str(Path(sys.executable).resolve()), "script": str(Path(__file__).resolve().parent / "mcp_server.py")}, "text_encoders": text_encoders(), "te_default": TE_NAME, "vae": vae_info(), "depth": depth_info(), "model_links": MODEL_LINKS,
-                                   "models_ok": any((x / "diffusion_models").is_dir() for x in model_roots()), "model_dirs": [str(x) for x in model_roots()], "models_note": models_note(),
+                                   "own_models": os.environ.get("TELA_STUDIO_MODELS") or str(OWN_MODELS), "own_tela": str(OWN_TELA), "cache_default": str(default_tela_cache()), "gpus": GPUS, "auto_vram": auto_vram_budget(), "engine": engine_info(), "mcp": {"python": str(Path(sys.executable).resolve()), "script": str(Path(__file__).resolve().parent / "mcp_server.py")}, "text_encoders": text_encoders(), "te_default": TE_NAME, "vae": vae_info(), "depth": depth_info(), "model_links": MODEL_LINKS,
+                                   "models_ok": (models_dir() / "diffusion_models").is_dir(), "models_note": models_note(),
                                    "home": str(ROOT.parent), "host": os.environ.get("TELA_STUDIO_HOST", ""), "cloud": CLOUD})
         if path == "/api/refmods":
             return self.send_json({"ok": True, "refmods": list_refmods(), "dir": str(refmod_dir())})
@@ -3789,6 +3940,7 @@ class Handler(BaseHTTPRequestHandler):
                 if new > 0:
                     seen = lines[-min(new, len(lines)):]
                     cur["stage"] = stage_from_log(seen, cur.get("stage", "编码"))
+                    cur["enc"] = enc_detail(seen)            # 从这条任务开始的全部日志重新算，后出现的为准
                     w = win_from_log(seen)
                     if w:
                         old = cur.get("win") or {}
@@ -3797,9 +3949,18 @@ class Handler(BaseHTTPRequestHandler):
                         cur["win"] = w
                         if w.get("phase") and cur["stage"] in ("编码", "准备"):
                             cur["stage"] = "采样"
+                # 一般的单段生成采样时 tela 不打每步的日志，光看日志会一直停在「编码」：用 tela 报的进度定阶段
+                p = cur.get("tela_pct")
+                if p is not None and cur["stage"] in ("准备", "编码", "采样"):
+                    cur["stage"] = "解码" if p >= 86 else "采样" if p >= 18 else cur["stage"]
                 brief["stage"] = cur["stage"]
+                brief["tela_pct"] = p
+                e = cur.get("enc") or {}
+                brief["enc_sub"] = e.get("sub") if cur["stage"] == "编码" else None
+                brief["slow"] = e.get("slow")
                 brief["win"] = dict(cur["win"], age=round(time.time() - cur.get("win_t", time.time()), 2)) if cur.get("win") else None
             brief["last_log"] = lines[-1] if lines else ""
+            brief["calib"] = calib_running(lines[-80:])
         with QUEUE_LOCK:
             queued = [job_brief(j) for j in QUEUE]
         prof = TELA.profile
@@ -4370,6 +4531,16 @@ class Handler(BaseHTTPRequestHandler):
             if d and not Path(d).is_file():
                 return self.send_json({"ok": False, "error": f"找不到这个文件：{d}"})
             SETTINGS["depth_model"] = d
+        if "vram_budget" in body and body["vram_budget"] is not None:
+            vb = str(body["vram_budget"]).strip().lower()
+            if not (vb in ("auto", "unlimited") or re.fullmatch(r"\d+(\.\d+)?(gb|mb)", vb)):
+                return self.send_json({"ok": False, "error": f"显存上限的值不对：{body['vram_budget']}（可以是 auto、unlimited 或 9.5gb 这样的数）"})
+            body["vram_budget"] = vb
+        if "gpu_limit" in body and body["gpu_limit"] is not None:
+            gl = str(body["gpu_limit"]).strip().lower().rstrip("%")
+            if not (gl == "off" or (gl.isdigit() and 10 <= int(gl) <= 100)):
+                return self.send_json({"ok": False, "error": f"GPU 占用上限的值不对：{body['gpu_limit']}（10~100 或 off）"})
+            body["gpu_limit"] = "off" if gl in ("off", "100") else gl
         for k in ("tela_exe", "models_dir", "vram_budget", "preload_codecs", "extra_args", "notify", "spark", "crf", "text_encoder", "vae_enc", "vae_dec", "vae_file", "gpu_limit", "text_quant", "spark_reuse", "spectral", "step_cache", "video_codec"):
             if k in body and body[k] is not None and k != "models_dir":
                 SETTINGS[k] = body[k]

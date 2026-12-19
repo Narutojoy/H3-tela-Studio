@@ -78,9 +78,12 @@ const MAXF = VALID[VALID.length - 1];
 // 一次（不分窗口）大约能生成多少帧：按设置里的「显存上限」，选自动时按显卡显存。
 // tela 文档：开 Spark 单次最长约 651 帧（27 秒）；其他档位是估算。显存不够时 tela 自己也会自动分窗口
 let GPU_MB = 0;
+// 显存上限「自动」时留给桌面的量，和 server.py 的 vram_reserve_gb 一致：24 GB 以下留 1~2 GB，24 GB 及以上留 2 GB
+function vramReserve(mb) { const n = Math.round(mb / 1024); return n >= 24 ? 2 : n <= 8 ? 1 : 1.5; }
+function autoVramGb(mb) { return mb ? Math.max(3, Math.floor((mb - vramReserve(mb) * 1024) / 256) * 256 / 1024) : 0; }
 function singleMaxF() {
   const b = (SETTINGS && SETTINGS.vram_budget) || 'auto';
-  const v = b !== 'auto' ? parseFloat(b) : GPU_MB / 1024;
+  const v = b === 'auto' ? autoVramGb(GPU_MB) : b === 'unlimited' ? GPU_MB / 1024 : parseFloat(b) / (b.endsWith('mb') ? 1024 : 1);
   if (!v) return 362;
   return v >= 30 ? 651 : v >= 22 ? 481 : v >= 14 ? 362 : v >= 10 ? 243 : 141;
 }
@@ -1260,6 +1263,60 @@ async function setPrompt(txt) {
 
 // ================================================================== 参数检查器
 function rangeFill(el) { const p = (el.value - el.min) / (el.max - el.min) * 100; el.style.setProperty('--p', p + '%'); }
+// —— 设置：显存上限滑杆。最左「自动」（按显卡留余量），最右「不限制」，中间按 0.5 GB 一档
+let VR = null;     // {lo, hi, auto, steps}
+function vramScale(r) {
+  const g = (r.gpus || []).find(x => String(x.index) === String((SETTINGS && SETTINGS.gpu) || '0')) || (r.gpus || [])[0];
+  const mb = (g && g.mem_total) || 0, lo = isNew() ? 3 : 4, hi = mb ? Math.max(lo + 1, Math.floor(mb / 1024 * 2) / 2) : 32;
+  return { mb, lo, hi, auto: autoVramGb(mb), n: Math.round((hi - lo) * 2) + 1 };        // 滑杆位置：0 自动，1..n 具体值，n+1 不限制
+}
+function vramPos(v) {
+  if (!v || v === 'auto') return 0;
+  if (v === 'unlimited') return VR.n + 1;
+  const gb = parseFloat(v) / (v.endsWith('mb') ? 1024 : 1);
+  return clamp(Math.round((gb - VR.lo) * 2) + 1, 1, VR.n);
+}
+function vramVal(pos) { return pos <= 0 ? 'auto' : pos > VR.n ? 'unlimited' : (VR.lo + (pos - 1) / 2) + 'gb'; }
+function vramText(pos) {
+  if (pos <= 0) return VR.auto ? `自动 · ${+VR.auto.toFixed(2)} GB` : '自动';
+  if (pos > VR.n) return '不限制';
+  return `${VR.lo + (pos - 1) / 2} GB`;
+}
+function vramRow(r, s) {
+  VR = vramScale(r);
+  const pos = vramPos(s.vram_budget), max = VR.n + 1, at = p => p / max * 100;
+  const marks = [];
+  for (let g = Math.ceil(VR.lo / 4) * 4; g < VR.hi; g += VR.hi > 24 ? 8 : 4) { const a = at((g - VR.lo) * 2 + 1); if (a > 9 && a < 88) marks.push(g); }   // 离两端太近的刻度会和「自动」「不限制」叠在一起
+  return `<div class="set-row set-sl"><div class="t"><b>显存上限<span class="val num" id="s_vramV">${vramText(pos)}</span></b>
+      <span>限制 tela 最多用多少显存。默认「自动」：${VR.mb ? `这块 ${Math.round(VR.mb / 1024)} GB 的卡留出 ${vramReserve(VR.mb)} GB 给桌面和别的程序` : '按显卡大小留出 1~2 GB 给桌面和别的程序'}，免得显存挤满后 Windows 把一部分挪到内存里，生成慢几十倍、看着像卡住</span></div>
+    <div class="ctl"><input type="range" min="0" max="${max}" step="1" value="${pos}" id="s_vram" class="rng-win">
+      <div class="ticks num at notch"><span style="left:0%">自动</span>${marks.map(g => `<span style="left:${at((g - VR.lo) * 2 + 1)}%">${g}G</span>`).join('')}<span style="left:100%">不限制</span></div></div></div>
+    <div class="set-danger" id="s_vramW" ${pos > VR.n ? '' : 'hidden'}>${ic('alert')}<div><b>已关掉显存上限</b>tela 会把显存用到满。桌面、浏览器和这个窗口也要显存，一旦挤满，Windows 会悄悄把显存挪到内存里，生成慢几十倍甚至像卡死。只有显卡专门给 tela 用、不接显示器时才建议这样设，否则拉回「自动」。</div></div>`;
+}
+function vramPick() { const el = $('#s_vram'); return el && VR ? vramVal(+el.value) : undefined; }
+function bindVramRow(r, saveNow) {
+  const el = $('#s_vram'); if (!el) return;
+  rangeFill(el);
+  el.oninput = () => { rangeFill(el); $('#s_vramV').textContent = vramText(+el.value); $('#s_vramW').hidden = +el.value <= VR.n; el.classList.toggle('danger', +el.value > VR.n); };
+  el.onchange = () => saveNow();
+  el.classList.toggle('danger', +el.value > VR.n);
+}
+// —— 设置：GPU 占用上限滑杆。10%~95% 每 5% 一档，最右「不限」（tela 的 auto 也是不限，所以只有这一个特殊档）
+function gpulPos(v) { return v && v !== 'off' && /^\d+$/.test(v) ? clamp(Math.round(+v / 5) * 5, 10, 100) : 100; }
+function gpulText(p) { return p >= 100 ? '不限' : p + '%'; }
+function gpulRow(s) {
+  const p = gpulPos(s.gpu_limit), at = v => (v - 10) / 90 * 100;
+  return `<div class="set-row set-sl"><div class="t"><b>GPU 占用上限<span class="val num" id="s_gpulV">${gpulText(p)}</span></b><span>让 tela 生成时别把显卡吃满，留一点给别的程序。往左拉越省、越慢；默认「不限」最快</span></div>
+    <div class="ctl"><input type="range" min="10" max="100" step="5" value="${p}" id="s_gpul" class="rng-win">
+      <div class="ticks num at notch">${[10, 25, 50, 75].map(v => `<span style="left:${at(v)}%">${v}%</span>`).join('')}<span style="left:100%">不限</span></div></div></div>`;
+}
+function gpulPick() { const el = $('#s_gpul'); return el ? (+el.value >= 100 ? 'off' : String(el.value)) : undefined; }
+function bindGpulRow(saveNow) {
+  const el = $('#s_gpul'); if (!el) return;
+  rangeFill(el);
+  el.oninput = () => { rangeFill(el); $('#s_gpulV').textContent = gpulText(+el.value); };
+  el.onchange = () => saveNow();
+}
 function ratioIcon(w, h) { const m = 18, k = m / Math.max(w, h); return `<i style="width:${Math.round(w * k)}px;height:${Math.round(h * k)}px"></i>`; }
 function currentSize(t = tab) {
   const s = ST[t], T = TABS[t];
@@ -2288,7 +2345,7 @@ function renderStatus() {
     if (est && cur.render_elapsed) {
       const f = cur.render_elapsed / est.total;
       // 历史里没记采样耗时（smp≈0）时不按时间猜阶段，不然刚编码完就会跳到「解码」
-      if (!WN && est.smp > 0.15) {
+      if (!WN && est.smp > 0.15 && cur.tela_pct == null) {
         if (stage === '编码' && f > est.enc + 0.02) stage = '采样';
         if (stage === '采样' && f > est.enc + est.smp + 0.02) stage = '解码';
       }
@@ -2300,6 +2357,10 @@ function renderStatus() {
     } else if (cur.stage === '加载模型') eta = '第一次加载约 25 秒';
     else if (cur.stage === '截取视频') eta = '用 ffmpeg 截取片段';
     else if (cur.stage === '人脸白模') eta = '逐帧找脸、算深度';
+    else if (cur.tela_pct != null) {           // 第一次跑这种设置：没有预估时间，用 tela 自己报的进度
+      pct = clamp(cur.tela_pct, 2, 98);
+      eta = stage === '采样' ? `采样 ${Math.round(clamp((cur.tela_pct - 18) / 67, 0, 1) * 100)}%` : '第一次跑这种设置，暂无预估';
+    }
     else eta = '第一次跑这种设置，暂无预估';
     if (WN && (cur.stage === '采样' || cur.stage === '编码')) stage = '采样';      // context_window 一出来就是在采样了
     const idx = STEPS.indexOf(stage);
@@ -2318,7 +2379,10 @@ function renderStatus() {
     run.innerHTML = `<div class="run-top"><span class="tt">${esc(TABS[cur.tab].short)}${cur.chain ? `<b class="run-ch">${chOf(cur)}</b>` : ''}<span>${cur.frames ? cur.frames + ' 帧' : ''}${cur.size ? ' · ' + cur.size : ''}</span></span><span class="grow"></span>
       <span class="eta">${eta}</span><span class="time num">${mmss(cur.elapsed)}</span><button class="xbtn" id="runX" title="只取消正在跑的这一条，排队的继续">取消</button>${(STATUS.queue || []).length ? `<button class="xbtn all" id="runXA" title="正在跑的取消，排队的全部撤掉">全部停止 · ${(STATUS.queue || []).length + 1}</button>` : ''}</div>
       <div class="run-bar ${fills != null ? '' : pct == null ? 'indet' : ''}"><i style="width:${fills != null ? Math.max(2, fills * 100) : pct || 30}%"></i></div>
-      <div class="run-steps">${stage === '截取视频' || stage === '人脸白模' ? `<span class="on">${stage}</span><em></em>` : ''}${STEPS.map((x, i) => `<span class="${i === idx ? 'on' : i < idx ? 'done' : ''}">${i < idx ? ic('check', 's') : ''}${x}${x === '采样' && WN && WN.phase ? `<small class="run-win">${WN.phase === 'joint' ? `${WN.n} 个窗口一起算 · 第 ${WN.s}/${WN.steps} 步` : `窗口 ${WN.w}/${WN.n} · 第 ${WN.s}/${WN.steps} 步`}</small>` : ''}</span>`).join('<em></em>')}</div>`;
+      <div class="run-steps">${stage === '截取视频' || stage === '人脸白模' ? `<span class="on">${stage}</span><em></em>` : ''}${STEPS.map((x, i) => `<span class="${i === idx ? 'on' : i < idx ? 'done' : ''}">${i < idx ? ic('check', 's') : ''}${x}${x === '编码' && i === idx && cur.enc_sub ? `<small class="run-win">${esc(cur.enc_sub)}</small>` : ''}${x === '采样' && WN && WN.phase ? `<small class="run-win">${WN.phase === 'joint' ? `${WN.n} 个窗口一起算 · 第 ${WN.s}/${WN.steps} 步` : `窗口 ${WN.w}/${WN.n} · 第 ${WN.s}/${WN.steps} 步`}</small>` : ''}</span>`).join('<em></em>')}</div>`;
+    const notes = [cur.calib ? `<p class="run-note calib">${ic('clock', 's')}<span><b>首次校准中</b>第一次用这个模型或量化方式，tela 要先校准一遍，可能要几分钟到十几分钟。做完会存进缓存，以后不用再等；别清缓存，也别中途取消</span></p>` : '',
+      cur.slow ? `<p class="run-note">${ic('alert', 's')}<span>${esc(cur.slow)}。把缓存位置（设置里）放到固态硬盘、关掉别的占内存的程序会好些</span></p>` : ''].join('');
+    if (notes) run.insertAdjacentHTML('beforeend', notes);
     $('#runX').onclick = () => cancelJob(cur.id);
     if ($('#runXA')) $('#runXA').onclick = () => cancelAll();
   } else run.classList.add('hidden');
@@ -2859,11 +2923,8 @@ async function openSettings() {
       return `<b>${E.version ? 'tela 内核 ' + esc(E.version) : '没找到 tela 程序'}</b><span>${E.cuda ? `CUDA ${esc(E.cuda)} 版 · ` : ''}显卡驱动 ${esc(E.driver || '读不到')}${low ? `<em class="set-warn">驱动太旧：这个内核要 ${E.need_driver} 以上的驱动，tela 会启动不了。先更新显卡驱动</em>` : E.need_driver ? ` · 要求 ${E.need_driver} 以上` : ''}</span>`; })()}</div>
     <div class="set-row"><div class="t"><b>显卡</b><span>${(r.gpus || []).length > 1 ? '有多块显卡时选 tela 用哪一块。一次生成只能用一块显卡；换了以后下次启动 tela 时生效。顶上的显卡占用也显示这一块' : '只检测到一块显卡。装了多块显卡时可以在这里选 tela 用哪一块'}</span></div>
       <div class="ctl"><select class="inp" id="s_gpu" style="width:auto;min-width:160px" ${(r.gpus || []).length > 1 ? '' : 'disabled'}>${(r.gpus || []).length ? r.gpus.map(g => `<option value="${g.index}" ${String(s.gpu || '0') === String(g.index) ? 'selected' : ''}>${g.index}：${esc(g.name)} · ${Math.round(g.mem_total / 1024)} GB</option>`).join('') : '<option value="">没检测到 NVIDIA 显卡</option>'}</select></div></div>
-    <div class="set-row"><div class="t"><b>显存上限</b><span>显存不够时限制 tela 占用；5090 用 auto 即可</span></div>
-      <div class="ctl"><select class="inp" id="s_vram" style="width:auto;min-width:110px">${['auto', '24gb', '16gb', '12gb', '8gb', '6gb', ...(isNew() ? ['4gb', '3gb'] : []), ...(['auto', '24gb', '16gb', '12gb', '8gb', '6gb', '4gb', '3gb'].includes(s.vram_budget) ? [] : [s.vram_budget])].map(v => `<option value="${v}" ${s.vram_budget === v ? 'selected' : ''}>${v === 'auto' ? '自动' : v.replace('gb', ' GB')}</option>`).join('')}</select></div></div>
-    ${isNew() ? `<div class="set-row"><div class="t"><b>GPU 占用上限</b><span>让 tela 生成时别把显卡吃满，留一点给别的程序。会变慢一些；不限最快</span></div>
-      <div class="ctl"><div class="seg" id="s_gpul">${[['off', '不限'], ['90', '90%'], ['75', '75%'], ['50', '50%']].map(([v, n]) => `<button data-v="${v}" class="${(s.gpu_limit || 'off') === v ? 'on' : ''}">${n}</button>`).join('')}</div></div></div>
-` : ''}
+    ${vramRow(r, s)}
+    ${isNew() ? gpulRow(s) : ''}
     <div class="set-row"><div class="t"><b>编码器常驻内存</b><span>开了编码更快，但要 40GB 以上空闲内存</span></div>
       <div class="ctl"><div class="seg" id="s_pre">${[['auto', '自动'], ['on', '开'], ['off', '关']].map(([v, n]) => `<button data-v="${v}" class="${s.preload_codecs === v ? 'on' : ''}">${n}</button>`).join('')}</div></div></div>
     <div class="set-row"><div class="t"><b>Spark 加速</b><span>tela 的稀疏注意力：除开头 2 步外只算最相关的 20% 注意力。开着快，关掉画质更接近 ComfyUI，但明显变慢，长视频更慢</span></div>
@@ -2923,7 +2984,7 @@ async function openSettings() {
     const st = $('#s_state'); if (!st) return;
     st.textContent = '保存中…'; st.className = 'set-saved';
     try {
-      const x = await api('/api/settings', { tela_exe: $('#s_exe').value.trim(), model_dirs: $('#s_models').value.split(/\r?\n/).map(x => x.trim()).filter(Boolean), vram_budget: $('#s_vram').value, gpu_limit: $('#s_gpul') ? segPick('s_gpul') : undefined, gpu: $('#s_gpu') && !$('#s_gpu').disabled ? $('#s_gpu').value : undefined, text_quant: $('#s_tq') ? segPick('s_tq') : undefined, preload_codecs: segPick('s_pre'), extra_args: $('#s_extra').value.trim(), spark: segPick('s_spark'), spark_reuse: $('#s_reuse') ? segPick('s_reuse') : undefined, spectral: $('#s_spec') ? segPick('s_spec') : undefined, step_cache: $('#s_lite') ? segPick('s_lite') : undefined, video_codec: $('#s_enc') ? segPick('s_enc') : undefined, crf: +segPick('s_crf'), text_encoder: $('#s_te') ? $('#s_te').value : '', vae_file: $('#s_vaeF') ? $('#s_vaeF').value : '', vae_enc: segPick('s_vaeE'), vae_dec: segPick('s_vaeD'), cache_dir: $('#s_cache').value.trim(), notify: $('#s_notify').classList.contains('on') });
+      const x = await api('/api/settings', { tela_exe: $('#s_exe').value.trim(), models_dir: $('#s_models').value.trim(), vram_budget: vramPick(), gpu_limit: $('#s_gpul') ? gpulPick() : undefined, gpu: $('#s_gpu') && !$('#s_gpu').disabled ? $('#s_gpu').value : undefined, text_quant: $('#s_tq') ? segPick('s_tq') : undefined, preload_codecs: segPick('s_pre'), extra_args: $('#s_extra').value.trim(), spark: segPick('s_spark'), spark_reuse: $('#s_reuse') ? segPick('s_reuse') : undefined, spectral: $('#s_spec') ? segPick('s_spec') : undefined, step_cache: $('#s_lite') ? segPick('s_lite') : undefined, video_codec: $('#s_enc') ? segPick('s_enc') : undefined, crf: +segPick('s_crf'), text_encoder: $('#s_te') ? $('#s_te').value : '', vae_file: $('#s_vaeF') ? $('#s_vaeF').value : '', vae_enc: segPick('s_vaeE'), vae_dec: segPick('s_vaeD'), cache_dir: $('#s_cache').value.trim(), notify: $('#s_notify').classList.contains('on') });
       if (!x || x.ok === false) throw new Error((x && x.error) || '保存失败');
       SETTINGS = x.settings;
       if (JSON.stringify(SETTINGS.model_dirs || [SETTINGS.models_dir || '']) !== lastDir) {
@@ -2961,9 +3022,10 @@ async function openSettings() {
     if (b.dataset.miss) { e.stopImmediatePropagation(); modelBox('缺少这个精度的视频 VAE', `模型目录的 vae 文件夹里没有 ${b.dataset.v} 版的视频 VAE${b.dataset.v === 'fp16' ? '（' + r.vae.fp16_file + '）' : ''}，或者文件不对。`, `下载后放到 ${r.vae.dir}`); }
     else if (b.dataset.nogpu) { e.stopImmediatePropagation(); modelBox('这块显卡不支持 int4 解码', 'tela 的 int4 解码只支持 RTX 40 系及更早的显卡，RTX 50 系上选了会启动失败。', '用默认或 int8 即可。', false); }
   }, true));
-  $('#s_vram').onchange = () => saveNow();
+  bindVramRow(r, saveNow);
+  bindGpulRow(saveNow);
   if ($('#s_gpu')) $('#s_gpu').onchange = () => saveNow();
-  $$('#s_gpul button, #s_tq button, #s_pre button, #s_spark button, #s_reuse button, #s_spec button, #s_lite button, #s_enc button, #s_crf button, #s_vaeE button, #s_vaeD button').forEach(b => b.onclick = () => { $$('button', b.parentNode).forEach(x => x.classList.toggle('on', x === b)); saveNow(); });
+  $$('#s_tq button, #s_pre button, #s_spark button, #s_reuse button, #s_spec button, #s_lite button, #s_enc button, #s_crf button, #s_vaeE button, #s_vaeD button').forEach(b => b.onclick = () => { $$('button', b.parentNode).forEach(x => x.classList.toggle('on', x === b)); saveNow(); });
   $('#s_notify').onclick = e => { e.currentTarget.classList.toggle('on'); saveNow(); };
   ['s_exe', 's_models', 's_extra'].forEach(id => { const el = $('#' + id); el.addEventListener('input', () => { clearTimeout(saveT); saveT = setTimeout(saveNow, 600); }); el.addEventListener('change', saveNow); });
   $('#s_out').onclick = () => api('/api/open_dir', { dir: 'outputs' });

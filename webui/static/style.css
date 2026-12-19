@@ -657,6 +657,19 @@ details.adv[open] summary svg { transform:rotate(90deg); }
 .set-row .t b { display:block; font-weight:700; }
 .set-row .t span { display:block; font-size:12px; color:var(--muted); margin-top:2px; }
 .set-row .ctl { width:210px; flex:none; }
+/* 设置里的滑杆行：滑杆宽一些，当前值跟在标题后面 */
+.set-row.set-sl { flex-wrap:wrap; row-gap:8px; }
+.set-row.set-sl .t { flex:1 1 100%; }
+.set-row.set-sl .ctl { width:100%; }
+.set-row.set-sl .t b .val { margin-left:10px; font-size:12.5px; font-weight:700; color:var(--accent); }
+.set-row.set-sl .ticks.at { margin-left:10px; margin-right:10px; }
+input.rng-win.danger::-webkit-slider-runnable-track { background:linear-gradient(90deg, #e0703a, #e04848) 0 0/var(--p,50%) 100% no-repeat, color-mix(in srgb, var(--text) 15%, transparent); }
+input.rng-win.danger::-webkit-slider-thumb { box-shadow:0 0 0 4px color-mix(in srgb, #e04848 40%, transparent), 0 2px 6px rgba(0,0,0,.3); }
+.set-danger { display:flex; gap:10px; align-items:flex-start; margin:2px 0 10px; padding:11px 13px; border-radius:12px; font-size:12.5px; line-height:1.65;
+  color:#e04848; background:color-mix(in srgb, #e04848 12%, transparent); border:1px solid color-mix(in srgb, #e04848 45%, transparent); }
+.set-danger[hidden] { display:none; }
+.set-danger .i { flex:none; width:18px; height:18px; margin-top:2px; }
+.set-danger b { display:block; font-weight:800; font-size:13px; margin-bottom:1px; }
 .set-col { padding:14px 0; border-bottom:1px dashed var(--line-2); }
 .set-col b { display:block; font-weight:700; margin-bottom:2px; }
 .set-col span { display:block; font-size:12px; color:var(--muted); margin-bottom:8px; }
@@ -1406,6 +1419,11 @@ html.theme-dark select.inp option { background:#1c1929; color:#f1edfa; }
 html:not(.theme-dark) .wtpl b { color:#c46a00; }
 /* 分窗口生成的分段进度 */
 .run-win { margin-left:6px; font-size:11px; color:var(--muted); font-weight:600; }
+.run-note { display:flex; align-items:flex-start; gap:8px; margin:10px 0 0; padding:8px 10px; border-radius:10px; font-size:12px; line-height:1.55; color:var(--text-2); background:color-mix(in srgb, var(--warn) 12%, transparent); }
+.run-note .i { flex:none; margin-top:2px; color:var(--warn); }
+.run-note b { color:var(--text); margin-right:6px; }
+.run-note.calib { background:color-mix(in srgb, var(--accent) 12%, transparent); }
+.run-note.calib .i { color:var(--accent); }
 
 /* 设置：AI 控制（MCP） */
 .mcp-cfg { margin:8px 0; padding:10px 12px; border-radius:10px; background:rgba(0,0,0,.28); border:1px solid var(--line); font:12px/1.5 ui-monospace, Consolas, monospace; white-space:pre-wrap; word-break:break-all; color:var(--text); }

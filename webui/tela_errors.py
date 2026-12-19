@@ -54,6 +54,8 @@ def _win32(m, t):
 
 # (英文片段的正则, 中文说明 或 生成说明的函数)。从上到下第一个匹配的生效，具体的放前面。
 _TABLE = [
+    (r"latent_upscaler: missing required tensor|latent_upscaler: invalid conv_in",
+     "选的 latent 放大模型不是 tela 能用的格式（缺必需的权重）。到「放大」里换成 minimax_h3_latent_upscaler_3d_bf16.safetensors；名字像但来源不同的文件用不了。"),
     # ---- 新版 tela：局部重绘 / 脸部修复
     (r"mask has no active pixels",
      "脸部修复：遮罩里没有要重画的地方（整张都是黑的）。检查遮罩是不是画反了（白色 = 重画），或者打开「反转遮罩」；用“自动找脸”时说明这一段没找到脸。"),
