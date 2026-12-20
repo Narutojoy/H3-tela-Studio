@@ -51,32 +51,16 @@ replace_once(
 # from run_latent_upscale_handoff.
 replace_once(
     "native/src/models/h3/dit_windowed.cpp",
-    "Request build_window_request(const Request& base, const ContextWindow& win, bool with_pins, bool full_buffers) {",
-    'std::span<const float> effective_sigmas(const Request& base) {\n'
-    '  if (base.stop_after_step <= 0)\n'
-    '    return {base.sigmas.data(), base.sigmas.size()};\n'
-    '  const int total_steps = int(base.sigmas.size()) - 1;\n'
-    '  if (base.stop_after_step >= total_steps)\n'
-    '    throw std::runtime_error("sampler: stop_after_step must be in [1, steps - 1]");\n'
-    '  return {base.sigmas.data(), std::size_t(base.stop_after_step) + 1};\n'
-    '}\n\n'
-    'Request build_window_request(const Request& base, const ContextWindow& win, bool with_pins, bool full_buffers) {'
-)
-replace_once(
-    "native/src/models/h3/dit_windowed.cpp",
-    "  r.sigmas = base.sigmas;\n",
-    "  const std::span<const float> sigmas = effective_sigmas(base);\n"
-    "  r.sigmas.assign(sigmas.begin(), sigmas.end());\n"
-)
-replace_once(
-    "native/src/models/h3/dit_windowed.cpp",
     "  ctx.steps = int(base.sigmas.size()) - 1;\n"
     "  ctx.seq_steps = seq_steps;\n"
     "  ctx.evals = eval_schedule(base.sampler, base.sigmas);\n",
-    "  const std::span<const float> sigmas = effective_sigmas(base);\n"
-    "  ctx.steps = int(sigmas.size()) - 1;\n"
-    "  ctx.seq_steps = std::min(seq_steps, ctx.steps);\n"
-    "  ctx.evals = eval_schedule(base.sampler, sigmas);\n"
+    "  const int total_steps = int(base.sigmas.size()) - 1;\n"
+    "  if (base.stop_after_step > 0 && base.stop_after_step >= total_steps)\n"
+    "    throw std::runtime_error(\"sampler: stop_after_step must be in [1, steps - 1]\");\n"
+    "  ctx.steps = base.stop_after_step > 0 ? base.stop_after_step : total_steps;\n"
+    "  ctx.seq_steps = std::clamp(seq_steps, 0, ctx.steps);\n"
+    "  ctx.evals = eval_schedule(base.sampler, base.sigmas);\n"
+    "  std::erase_if(ctx.evals, [&](const EvalPoint& ev) { return ev.step >= ctx.steps; });\n"
 )
 replace_once(
     "native/src/models/h3/dit_windowed.cpp",
@@ -115,12 +99,12 @@ replace_once(
 replace_once(
     "native/src/models/h3/dit_windowed.cpp",
     "  const int steps = int(base.sigmas.size()) - 1;\n"
-    '  if (steps < 1) throw std::runtime_error("sampler: render_windowed needs at least 2 sigmas");\n\n'
-    "  const int eval_count = nfe_count(base.sampler, base.sigmas);\n",
-    "  const std::span<const float> sigmas = effective_sigmas(base);\n"
-    "  const int steps = int(sigmas.size()) - 1;\n"
-    '  if (steps < 1) throw std::runtime_error("sampler: render_windowed needs at least 2 sigmas");\n\n'
-    "  const int eval_count = nfe_count(base.sampler, sigmas);\n"
+    '  if (steps < 1) throw std::runtime_error("sampler: render_windowed needs at least 2 sigmas");\n'
+    "  if (base.stop_after_step > 0 && base.stop_after_step >= steps)\n"
+    '    throw std::runtime_error("sampler: stop_after_step must be in [1, steps - 1]");\n'
+    "  const int run_steps = base.stop_after_step > 0 ? base.stop_after_step : steps;\n"
+    "  const std::vector<float> run_sigmas(base.sigmas.begin(), base.sigmas.begin() + run_steps + 1);\n"
+    "  const int eval_count = nfe_count(base.sampler, run_sigmas);\n"
 )
 replace_once(
     "native/src/models/h3/dit_windowed.cpp",
@@ -156,6 +140,15 @@ replace_once(
     '        "context windowing; use --window-frames 0, or :denoise=<d> / upscale-only with windows",\n'
     '        "latent-upscaler");',
     '  // H3_WINDOWED_LATENT_SPLIT_GUARD_REMOVED: stage-1 stop_after_step is handled by render_windowed.'
+)
+
+# Preserve the successful 2.0 stage-two invariant on the refactored 0.5.24 API.
+# In 0.5.20 the call passed stop_after_step=0; 0.5.24 removed that argument,
+# so the equivalent is to explicitly reset the packed stage-two request.
+replace_once(
+    "native/src/models/h3/pipeline/upscale.cpp",
+    "    s.request.stop_after_step = 0;\\n  } else {\\n    s.wpacked.base_request.dwd_adapter = opts.dwd_adapter;\\n    s.wpacked.base_request.stop_after_step = 0;\\n",
+    "    s.request.stop_after_step = 0; // H3_20_STAGE2_FULL_STEPS\\n  } else {\\n    s.wpacked.base_request.dwd_adapter = opts.dwd_adapter;\\n    s.wpacked.base_request.stop_after_step = 0; // H3_20_STAGE2_FULL_STEPS\\n"
 )
 
 print("Applied windowed latent split patch to Tela 0.5.24 source.")
