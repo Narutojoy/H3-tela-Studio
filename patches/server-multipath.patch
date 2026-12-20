@@ -703,7 +703,7 @@ diff --git a/webui/server.py b/webui/server.py
          print("手机控制已启动：" + "；".join(urls))
          if failures:
              print("部分网络地址未能监听：" + "; ".join(failures[:3]))
-@@ -3542,8 +3661,7 @@
+@@ -3542,7 +3661,6 @@
      MOBILE_HTTPDS = []
      MOBILE_ACCESS.update(enabled=False, url="", urls=[], token="")
  
