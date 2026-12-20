@@ -42,17 +42,31 @@ jobs:
           if ($actual -ne "5fd228e9062d23fe05c63dc1409cdd8e0e5c1285") { throw "Unexpected Tela source revision: $actual" }
           Write-Host "Tela source pinned at $actual"
 
-      - name: Apply multi-root patch; retain upstream windowed latent split guard
+      - name: Apply multi-root and 2.0-compatible windowed latent split patches
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           .\scripts\apply_tela_multi_model_paths.ps1 -TelaSource .\tela-src
           python .\scripts\apply_tela_windowed_latent_patch.py .\tela-src
           git -C tela-src diff --check
-          if (-not (Select-String -Path .\tela-src\native\src\models\h3\dit_windowed.cpp -Pattern "effective_sigmas" -Quiet)) { throw "Windowed sigma truncation patch missing." }
-          if (-not (Select-String -Path .\tela-src\native\src\models\h3\pipeline\encode.cpp -Pattern "H3_WINDOWED_LATENT_SPLIT_GUARD_REMOVED" -Quiet)) { throw "2.0-compatible windowed latent split guard replacement is missing." }
-          if (-not (Select-String -Path .\tela-src\native\src\models\h3\dit_windowed.cpp -Pattern "effective_sigmas" -Quiet)) { throw "Windowed sampler is missing truncated sigma handling." }
-          Write-Host "Multi-root patch applied; 2.0-compatible windowed split latent path enabled."
+          $windowed = Get-Content .\tela-src\native\src\models\h3\dit_windowed.cpp -Raw
+          $upscale = Get-Content .\tela-src\native\src\models\h3\pipeline\upscale.cpp -Raw
+          $encode = Get-Content .\tela-src\native\src\models\h3\pipeline\encode.cpp -Raw
+          if ($windowed -notmatch 'ctx\.seq_steps = std::clamp\(seq_steps, 0, ctx\.steps\)' -or
+              $windowed -notmatch 'std::erase_if\(ctx\.evals' -or
+              $windowed -notmatch 'const std::vector<float> run_sigmas') {
+            throw "The 2.0-equivalent truncated stage-one window schedule is incomplete."
+          }
+          if ($windowed -match 'render_windowed does not support --stop-after-step') {
+            throw "Upstream windowed stop-after-step rejection is still present."
+          }
+          if ($encode -notmatch 'H3_WINDOWED_LATENT_SPLIT_GUARD_REMOVED') {
+            throw "Windowed latent split compatibility guard was not removed."
+          }
+          if ($upscale -notmatch 'H3_20_STAGE2_FULL_STEPS') {
+            throw "The proven 2.0 full-step stage-two handoff is missing."
+          }
+          Write-Host "Multi-root patch and 2.0-equivalent stage-one/stage-two windowed latent logic applied."
 
       - name: Install CUDA 12.8.1 Toolkit
         shell: pwsh
