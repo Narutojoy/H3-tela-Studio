@@ -414,7 +414,7 @@ diff --git a/webui/server.py b/webui/server.py
          return f, top
      out = {}
      for name, vk in (("relayvsr", "relayvsr"), ("relayvsr-x4", "relayvsr-x4"), ("seedvr2", "seedvr2-vae"), ("seedvr2-7b", "seedvr2-vae"),
-@@ -1456,5 +1527,14 @@ def make_ups_job(src, name, params=None):
+@@ -1456,6 +1527,15 @@ def make_ups_job(src, name, params=None):
      out = str(src.get("out") or "")
      if src.get("status") != "done" or not out or not Path(out).is_file():
          raise RuntimeError("这条成片不在了")
@@ -703,7 +703,7 @@ diff --git a/webui/server.py b/webui/server.py
          print("手机控制已启动：" + "；".join(urls))
          if failures:
              print("部分网络地址未能监听：" + "; ".join(failures[:3]))
-@@ -3542,7 +3661,6 @@
+@@ -3542,8 +3661,7 @@
      MOBILE_HTTPDS = []
      MOBILE_ACCESS.update(enabled=False, url="", urls=[], token="")
  
