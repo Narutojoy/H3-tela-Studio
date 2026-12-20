@@ -29,6 +29,15 @@ replace_once(
     "    if (ws.seq_steps < active_steps)\n"
 )
 
+# Keep the cross-translation-unit declaration in sync with the definition.
+replace_once(
+    "native/src/models/h3/pipeline/internal.h",
+    "                               const engine::GazeSet* gazes, double gaze_ms, std::size_t eff_budget_bytes,\n"
+    "                               cudaStream_t stream, RenderState& s, engine::RenderResult& out);",
+    "                               const engine::GazeSet* gazes, double gaze_ms, std::size_t eff_budget_bytes,\n"
+    "                               int stop_after_step, cudaStream_t stream, RenderState& s, engine::RenderResult& out);"
+)
+
 # Pass the stage-specific stop step explicitly. The stage-two handoff must pass 0;
 # s.two_stage.active remains true during stage two and cannot identify the stage.
 replace_once(
