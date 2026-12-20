@@ -1,4 +1,4 @@
-name: Package integrated Studio 2.3 (mobile + multi-root + windowed latent split)
+name: Package integrated Studio 2.3 (mobile + multi-root; windowed latent split guarded)
 
 on:
   push:
@@ -184,7 +184,7 @@ jobs:
           Copy-Item "webui\mobile" $mobileTarget -Recurse -Force
 
           @"
-          小肥猴 H3-tela Studio 2.3.0 · 局域网手机控制 / 多模型目录 / 长视频 + Latent 二采
+          小肥猴 H3-tela Studio 2.3.0 · 局域网手机控制 / 多模型目录 / 长视频窗口采样
 
           安装
           1. 解压整个压缩包到一个新目录，不要覆盖现有 1.7 或 2.1 安装。
@@ -219,7 +219,7 @@ jobs:
           Studio base: FX-FeiHou/H3-tela-Studio v2.3 (main 0245a80619d7a0ead9895b4064ac0a138bcdc7b1)
           Tela source: 5fd228e9062d23fe05c63dc1409cdd8e0e5c1285 (0.5.24)
           Engine: Windows x86_64 / CUDA 12.8 / sm_86, sm_89, sm_120
-          Engine patches: TELA_MODEL_PATHS multi-root; windowed latent split early-stop schedule
+          Engine patches: TELA_MODEL_PATHS multi-root; upstream safety guard retained for windowed latent split
           "@ | Set-Content -Path (Join-Path $pkg "构建信息.txt") -Encoding UTF8
 
       - name: Validate integrated package
