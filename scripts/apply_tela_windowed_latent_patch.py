@@ -11,8 +11,7 @@ def replace_once(rel, old, new):
         raise SystemExit(f"{rel}: expected one patch target, found {count}: {old[:100]!r}")
     path.write_text(source.replace(old, new, 1), encoding="utf-8", newline="\n")
 
-# Keep upstream's explicit rejection of windowed split latent-upscaling.
-# This combination is not validated; fail fast rather than generating corrupted output.
+# Remove the upstream rejection only after restoring the 2.0 stage-one window sampler and stage-two full-step handoff.
 replace_once(
     "native/src/models/h3/pack.cpp",
     '  if (c.stop_after_step > 0)\n'
@@ -136,7 +135,7 @@ replace_once(
 replace_once(
     "native/src/models/h3/pipeline/upscale.cpp",
     "    s.request.stop_after_step = 0;\n  } else {\n    s.wpacked.base_request.dwd_adapter = opts.dwd_adapter;\n    s.wpacked.base_request.stop_after_step = 0;\n",
-    "    s.request.stop_after_step = 0; // H3_20_STAGE2_FULL_STEPS\\n  } else {\\n    s.wpacked.base_request.dwd_adapter = opts.dwd_adapter;\\n    s.wpacked.base_request.stop_after_step = 0; // H3_20_STAGE2_FULL_STEPS\\n"
+    "    s.request.stop_after_step = 0; // H3_20_STAGE2_FULL_STEPS\n  } else {\n    s.wpacked.base_request.dwd_adapter = opts.dwd_adapter;\n    s.wpacked.base_request.stop_after_step = 0; // H3_20_STAGE2_FULL_STEPS\n"
 )
 
 print("Applied windowed latent split patch to Tela 0.5.24 source.")
