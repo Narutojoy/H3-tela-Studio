@@ -46,9 +46,9 @@ replace_once(
     "                  s.window_schedule.seq_steps, window_steps, carry_tok, carry_f));\n"
 )
 
-# Limit the per-window sigma schedule without copying the full Request (which
-# contains large latent/audio buffers). Stage 2 receives its own full schedule
-# from run_latent_upscale_handoff.
+# Match the proven 2.0 window sampler: preserve full sigma arrays in the
+# per-window requests, while bounding WindowContext steps/evals and progress
+# to stage 1. The stage-two handoff uses a full schedule and stop_after_step=0.
 replace_once(
     "native/src/models/h3/dit_windowed.cpp",
     "  ctx.steps = int(base.sigmas.size()) - 1;\n"
@@ -77,19 +77,7 @@ replace_once(
     "    ctx.win_reqs.push_back(build_window_request(base, w, seq_steps > 0, false));\n",
     "    ctx.win_reqs.push_back(build_window_request(base, w, ctx.seq_steps > 0, false));\n"
 )
-replace_once(
-    "native/src/models/h3/dit_windowed.cpp",
-    "  if (const int needed = noise_count(base.sampler, base.sigmas); needed > 0) {\n",
-    "  const std::span<const float> sigmas = effective_sigmas(base);\n"
-    "  if (const int needed = noise_count(base.sampler, sigmas); needed > 0) {\n"
-)
 
-replace_once(
-    "native/src/models/h3/dit_windowed.cpp",
-    "  const bool need_step_noise = noise_count(base.sampler, base.sigmas) > 0;\n",
-    "  const std::span<const float> sigmas = effective_sigmas(base);\n"
-    "  const bool need_step_noise = noise_count(base.sampler, sigmas) > 0;\n"
-)
 replace_once(
     "native/src/models/h3/dit_windowed.cpp",
     '  if (base.stop_after_step > 0)\n'
@@ -147,7 +135,7 @@ replace_once(
 # so the equivalent is to explicitly reset the packed stage-two request.
 replace_once(
     "native/src/models/h3/pipeline/upscale.cpp",
-    "    s.request.stop_after_step = 0;\\n  } else {\\n    s.wpacked.base_request.dwd_adapter = opts.dwd_adapter;\\n    s.wpacked.base_request.stop_after_step = 0;\\n",
+    "    s.request.stop_after_step = 0;\n  } else {\n    s.wpacked.base_request.dwd_adapter = opts.dwd_adapter;\n    s.wpacked.base_request.stop_after_step = 0;\n",
     "    s.request.stop_after_step = 0; // H3_20_STAGE2_FULL_STEPS\\n  } else {\\n    s.wpacked.base_request.dwd_adapter = opts.dwd_adapter;\\n    s.wpacked.base_request.stop_after_step = 0; // H3_20_STAGE2_FULL_STEPS\\n"
 )
 
