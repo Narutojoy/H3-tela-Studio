@@ -147,20 +147,26 @@ jobs:
           $depthBackup = Join-Path $env:RUNNER_TEMP "studio-depth-assets"
           Copy-Item $depthSource $depthBackup -Recurse -Force
 
-          foreach ($dir in @("bin", "lib", "assets", "presets", "include")) {
+          foreach ($dir in @("bin", "lib", "include")) {
             $source = Join-Path $engine $dir
             if (-not (Test-Path $source)) { throw "Engine archive is missing $dir." }
             $target = Join-Path $pkg $dir
             if (Test-Path $target) { Remove-Item $target -Recurse -Force }
             Copy-Item $source $target -Recurse -Force
           }
+
+          # Merge engine-owned assets and presets into the Studio package.
+          # Do not delete the official 2.3 Studio assets (including assets/skill,
+          # depth graphs, and other Studio-managed resources) when overlaying Tela.
+          foreach ($dir in @("assets", "presets")) {
+            $source = Join-Path $engine $dir
+            if (-not (Test-Path $source)) { throw "Engine archive is missing $dir." }
+            $target = Join-Path $pkg $dir
+            New-Item -ItemType Directory -Force -Path $target | Out-Null
+            Copy-Item (Join-Path $source "*") $target -Recurse -Force
+          }
           Copy-Item (Join-Path $engine "LICENSE") (Join-Path $pkg "bin\LICENSE-tela.txt") -Force
           Copy-Item (Join-Path $engine "THIRD_PARTY_NOTICES.txt") (Join-Path $pkg "bin\THIRD_PARTY_NOTICES-tela.txt") -Force
-
-          # Restore the Studio-owned depth graphs after overlaying Tela's assets.
-          $depthTarget = Join-Path $pkg "assets\depth"
-          New-Item -ItemType Directory -Force -Path $depthTarget | Out-Null
-          Copy-Item (Join-Path $depthBackup "*") $depthTarget -Recurse -Force
 
           Get-ChildItem "webui" -File -Filter "*.py" | ForEach-Object {
             Copy-Item $_.FullName (Join-Path $pkg "webui") -Force
@@ -231,6 +237,9 @@ jobs:
           )) {
             if (-not (Test-Path (Join-Path $pkg $path))) { throw "Package is missing $path" }
           }
+          $skillDir = Join-Path $pkg "assets\skill"
+          if (-not (Test-Path $skillDir -PathType Container)) { throw "Package is missing official Studio assets/skill directory." }
+          if (-not (Get-ChildItem $skillDir -File -Recurse | Select-Object -First 1)) { throw "Official Studio assets/skill directory is empty." }
           $version = Get-Content (Join-Path $pkg "webui\version.json") -Raw | ConvertFrom-Json
           if ($version.version -ne "2.3.0") { throw "Unexpected integrated Studio version: $($version.version)" }
           python -m py_compile "$pkg\webui\server.py" "$pkg\webui\updater.py" "$pkg\webui\model_paths.py" "$pkg\webui\mobile_server.py"
