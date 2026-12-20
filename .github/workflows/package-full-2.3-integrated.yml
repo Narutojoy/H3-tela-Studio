@@ -222,6 +222,8 @@ jobs:
           $doctorText = (& (Join-Path $pkg "bin\tela.exe") doctor --json 2>$null | Out-String)
           $doctorExit = $LASTEXITCODE
           if ($doctorExit -ne 0) { Write-Warning "tela doctor returned exit code $doctorExit; hosted runners have no NVIDIA driver, so GPU diagnostics are informational only." }
+          # A non-zero native exit code is expected on GPU-less hosted runners; clear it so pwsh does not report this validation step as failed after all checks pass.
+          $global:LASTEXITCODE = 0
           $doctor = $doctorText | ConvertFrom-Json
           if ($doctor.build.cuda_toolkit -notmatch '^12\.8') { throw "Patched engine was not built with CUDA 12.8: $doctorText" }
           if ($doctor.media.codec_gazer -ne $true) { Write-Warning "CodecGazer runtime probe is unavailable on the GPU-less hosted runner; shared FFmpeg DLLs are validated below and GPU codec support remains a local RTX 4060 test." }
