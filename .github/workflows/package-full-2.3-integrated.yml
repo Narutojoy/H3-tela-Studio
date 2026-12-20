@@ -1,4 +1,4 @@
-name: Package integrated Studio 2.3 (mobile + multi-root; windowed latent split guarded)
+name: Package integrated Studio 2.3 (mobile + multi-root; 2.0-compatible windowed latent split)
 
 on:
   push:
@@ -180,21 +180,6 @@ jobs:
           Copy-Item (Join-Path $engine "LICENSE") (Join-Path $pkg "bin\LICENSE-tela.txt") -Force
           Copy-Item (Join-Path $engine "THIRD_PARTY_NOTICES.txt") (Join-Path $pkg "bin\THIRD_PARTY_NOTICES-tela.txt") -Force
 
-          Get-ChildItem "webui" -File -Filter "*.py" | ForEach-Object {
-            Copy-Item $_.FullName (Join-Path $pkg "webui") -Force
-          }
-          foreach ($file in @("启动.bat", "version.json", "update-sources.json", "update-trust.json")) {
-            if (Test-Path (Join-Path "webui" $file)) {
-              Copy-Item (Join-Path "webui" $file) (Join-Path $pkg "webui") -Force
-            }
-          }
-          $staticTarget = Join-Path $pkg "webui\static"
-          if (Test-Path $staticTarget) { Remove-Item $staticTarget -Recurse -Force }
-          Copy-Item "webui\static" $staticTarget -Recurse -Force
-          $mobileTarget = Join-Path $pkg "webui\mobile"
-          if (Test-Path $mobileTarget) { Remove-Item $mobileTarget -Recurse -Force }
-          Copy-Item "webui\mobile" $mobileTarget -Recurse -Force
-
           @"
           小肥猴 H3-tela Studio 2.3.0 · 局域网手机控制 / 多模型目录 / 长视频窗口采样
 
@@ -218,7 +203,7 @@ jobs:
 
           长视频 + Latent 二采
           保留长视频多窗口、窗口重叠融合和 Latent split 二阶段采样。引擎侧按每个窗口截断第一阶段 sigma schedule，再执行 Latent 放大和第二阶段；不以关闭长视频或改用普通像素超分作为替代。
-          此组合已通过源码级 CPU 测试和 CUDA 引擎构建验证；RTX 4060 实机长视频出片仍需首次安装后验证。
+          构建流程会检查第一阶段窗口步数截断和第二阶段完整步数交接，并运行引擎 CPU 测试；这些检查不等同于 GPU 画面实测。RTX 4060 实机长视频出片仍需验收。
 
           版本与更新
           本包以官方 2.1 完整包为基础，校验并应用官方 2.1→2.3 专用补丁，再加入自定义功能。官方在线更新源已关闭，避免覆盖自定义手机控制、多目录和引擎补丁；后续请使用对应整合版更新包。
@@ -231,7 +216,7 @@ jobs:
           Studio base: FX-FeiHou/H3-tela-Studio v2.3 (main 0245a80619d7a0ead9895b4064ac0a138bcdc7b1)
           Tela source: 5fd228e9062d23fe05c63dc1409cdd8e0e5c1285 (0.5.24)
           Engine: Windows x86_64 / CUDA 12.8 / sm_86, sm_89, sm_120
-          Engine patches: TELA_MODEL_PATHS multi-root; upstream safety guard retained for windowed latent split
+          Engine patches: TELA_MODEL_PATHS multi-root; 2.0-compatible windowed stage-one stop and stage-two full-step handoff
           "@ | Set-Content -Path (Join-Path $pkg "构建信息.txt") -Encoding UTF8
 
       - name: Validate integrated package
@@ -245,7 +230,7 @@ jobs:
               $serverText -notmatch 'SETTINGS\["model_dirs"\]\s*=\s*clean') {
             throw "Integrated multi-root settings backend was not packaged."
           }
-          if ($appText -notmatch 'model_dirs:\s*\$\(''#s_models''\)\.value\.split') {
+          if (-not $appText.Contains('model_dirs: $(''#s_models'').value.split')) {
             throw "Integrated multi-root settings UI was not packaged."
           }
           foreach ($path in @(
