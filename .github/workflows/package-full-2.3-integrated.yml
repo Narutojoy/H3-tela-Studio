@@ -135,6 +135,18 @@ jobs:
           $engine = "$env:RUNNER_TEMP\patched-engine"
           Expand-Archive -Path $engineZip.FullName -DestinationPath $engine -Force
 
+          # Studio's face-white feature uses Depth-Anything graph files shipped by the
+          # official full package. Replacing the entire assets directory with Tela's
+          # engine assets would silently remove these Studio-owned files.
+          $depthSource = Join-Path $pkg "assets\depth"
+          foreach ($name in @("depth_anything_v2_vitl_graph.onnx", "depth_anything_v2_vitl_graph.json")) {
+            if (-not (Test-Path (Join-Path $depthSource $name) -PathType Leaf)) {
+              throw "Official Studio base package is missing assets/depth/$name; refusing to build an incomplete package."
+            }
+          }
+          $depthBackup = Join-Path $env:RUNNER_TEMP "studio-depth-assets"
+          Copy-Item $depthSource $depthBackup -Recurse -Force
+
           foreach ($dir in @("bin", "lib", "assets", "presets", "include")) {
             $source = Join-Path $engine $dir
             if (-not (Test-Path $source)) { throw "Engine archive is missing $dir." }
@@ -144,6 +156,11 @@ jobs:
           }
           Copy-Item (Join-Path $engine "LICENSE") (Join-Path $pkg "bin\LICENSE-tela.txt") -Force
           Copy-Item (Join-Path $engine "THIRD_PARTY_NOTICES.txt") (Join-Path $pkg "bin\THIRD_PARTY_NOTICES-tela.txt") -Force
+
+          # Restore the Studio-owned depth graphs after overlaying Tela's assets.
+          $depthTarget = Join-Path $pkg "assets\depth"
+          New-Item -ItemType Directory -Force -Path $depthTarget | Out-Null
+          Copy-Item (Join-Path $depthBackup "*") $depthTarget -Recurse -Force
 
           Get-ChildItem "webui" -File -Filter "*.py" | ForEach-Object {
             Copy-Item $_.FullName (Join-Path $pkg "webui") -Force
@@ -208,7 +225,9 @@ jobs:
             "webui\server.py", "webui\updater.py", "webui\model_paths.py",
             "webui\mobile_server.py", "webui\mobile\index.html",
             "webui\static\qrcode.js", "bin\tela.exe",
-            "bin\LICENSE-tela.txt", "bin\THIRD_PARTY_NOTICES-tela.txt"
+            "bin\LICENSE-tela.txt", "bin\THIRD_PARTY_NOTICES-tela.txt",
+            "assets\depth\depth_anything_v2_vitl_graph.onnx",
+            "assets\depth\depth_anything_v2_vitl_graph.json"
           )) {
             if (-not (Test-Path (Join-Path $pkg $path))) { throw "Package is missing $path" }
           }
