@@ -29,20 +29,43 @@ replace_once(
     "    if (ws.seq_steps < active_steps)\n"
 )
 
+# Pass the stage-specific stop step explicitly. The stage-two handoff must pass 0;
+# s.two_stage.active remains true during stage two and cannot identify the stage.
+replace_once(
+    "native/src/models/h3/pipeline/encode.cpp",
+    "                               const engine::GazeSet* gazes, double gaze_ms, std::size_t eff_budget_bytes,\n"
+    "                               cudaStream_t stream, RenderState& s, engine::RenderResult& out) {",
+    "                               const engine::GazeSet* gazes, double gaze_ms, std::size_t eff_budget_bytes,\n"
+    "                               int stop_after_step, cudaStream_t stream, RenderState& s, engine::RenderResult& out) {"
+)
 replace_once(
     "native/src/models/h3/pipeline/encode.cpp",
     "  const int steps = std::max(1, int(s.wpacked.base_request.sigmas.size()) - 1);\n"
     "  s.window_schedule = engine::resolve_window_schedule(opts.window_blend, steps, has_guide);\n",
     "  const int steps = std::max(1, int(s.wpacked.base_request.sigmas.size()) - 1);\n"
-    "  const int window_steps = s.two_stage.active && s.two_stage.stage1_stop_after_step > 0\n"
-    "                               ? std::min(steps, s.two_stage.stage1_stop_after_step)\n"
-    "                               : steps;\n"
+    "  const int window_steps = stop_after_step > 0 ? std::min(steps, stop_after_step) : steps;\n"
     "  s.window_schedule = engine::resolve_window_schedule(opts.window_blend, window_steps, has_guide);\n"
 )
 replace_once(
     "native/src/models/h3/pipeline/encode.cpp",
     "                  s.window_schedule.seq_steps, steps, carry_tok, carry_f));\n",
     "                  s.window_schedule.seq_steps, window_steps, carry_tok, carry_f));\n"
+)
+replace_once(
+    "native/src/models/h3/pipeline/encode.cpp",
+    "  pack_request_from_encoded(opts, model, codecs, cond.source(), cond.has_guide, cond.is_pcrg,\n"
+    "                            cond.gazes ? &*cond.gazes : nullptr, cond.gaze_ms, eff_budget_bytes, stream, s, out);\n"
+    "  const bool stage1_two = s.two_stage.active;\n"
+    "  const int stop_step = stage1_two ? s.two_stage.stage1_stop_after_step : opts.stop_after_step;\n",
+    "  const bool stage1_two = s.two_stage.active;\n"
+    "  const int stop_step = stage1_two ? s.two_stage.stage1_stop_after_step : opts.stop_after_step;\n"
+    "  pack_request_from_encoded(opts, model, codecs, cond.source(), cond.has_guide, cond.is_pcrg,\n"
+    "                            cond.gazes ? &*cond.gazes : nullptr, cond.gaze_ms, eff_budget_bytes, stop_step, stream, s, out);\n"
+)
+replace_once(
+    "native/src/models/h3/pipeline/upscale.cpp",
+    "                            s.stage2_gazes ? &*s.stage2_gazes : nullptr, s.stage2_gaze_ms, eff_budget, stream, s, out);",
+    "                            s.stage2_gazes ? &*s.stage2_gazes : nullptr, s.stage2_gaze_ms, eff_budget, 0, stream, s, out);"
 )
 
 # Match the proven 2.0 window sampler: preserve full sigma arrays in the
