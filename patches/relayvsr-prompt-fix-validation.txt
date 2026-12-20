@@ -1,0 +1,2 @@
+Validation trigger for the RelayVSR historical-output upscale prompt fix.
+The functional change is in server-multipath.patch.
