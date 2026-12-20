@@ -697,7 +697,7 @@ diff --git a/webui/server.py b/webui/server.py
 diff --git a/webui/server.py b/webui/server.py
 --- a/webui/server.py
 +++ b/webui/server.py
-@@ -1456,5 +1456,13 @@ def make_ups_job(src, name, params=None):
+@@ -1456,6 +1456,15 @@ def make_ups_job(src, name, params=None):
      out = str(src.get("out") or "")
      if src.get("status") != "done" or not out or not Path(out).is_file():
          raise RuntimeError("这条成片不在了")
