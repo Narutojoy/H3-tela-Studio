@@ -694,9 +694,6 @@ diff --git a/webui/server.py b/webui/server.py
  def main():
      port = int(SETTINGS["webui_port"])
      try:
-diff --git a/webui/server.py b/webui/server.py
---- a/webui/server.py
-+++ b/webui/server.py
 @@ -1456,4 +1456,13 @@ def make_ups_job(src, name, params=None):
      out = str(src.get("out") or "")
      if src.get("status") != "done" or not out or not Path(out).is_file():
