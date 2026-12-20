@@ -237,9 +237,14 @@ jobs:
           )) {
             if (-not (Test-Path (Join-Path $pkg $path))) { throw "Package is missing $path" }
           }
-          $skillDir = Join-Path $pkg "assets\skill"
-          if (-not (Test-Path $skillDir -PathType Container)) { throw "Package is missing official Studio assets/skill directory." }
-          if (-not (Get-ChildItem $skillDir -File -Recurse | Select-Object -First 1)) { throw "Official Studio assets/skill directory is empty." }
+          # Official Studio 2.3 skill artwork lives under webui/static/brand/skills,
+          # not assets/skill. Validate the actual upstream paths and installer.
+          $skillDir = Join-Path $pkg "webui\static\brand\skills"
+          if (-not (Test-Path $skillDir -PathType Container)) { throw "Package is missing webui/static/brand/skills." }
+          foreach ($name in @("dance.webp", "drama.webp", "human.webp", "motion.webp", "mv.webp", "refmod.webp")) {
+            if (-not (Test-Path (Join-Path $skillDir $name) -PathType Leaf)) { throw "Package is missing official skill artwork: $name" }
+          }
+          if (-not (Test-Path (Join-Path $pkg "webui\skills_install.py") -PathType Leaf)) { throw "Package is missing webui/skills_install.py." }
           $version = Get-Content (Join-Path $pkg "webui\version.json") -Raw | ConvertFrom-Json
           if ($version.version -ne "2.3.0") { throw "Unexpected integrated Studio version: $($version.version)" }
           python -m py_compile "$pkg\webui\server.py" "$pkg\webui\updater.py" "$pkg\webui\model_paths.py" "$pkg\webui\mobile_server.py"
