@@ -63,10 +63,16 @@ jobs:
           if ($encode -notmatch 'H3_WINDOWED_LATENT_SPLIT_GUARD_REMOVED') {
             throw "Windowed latent split compatibility guard was not removed."
           }
-          if ($upscale -notmatch 'H3_20_STAGE2_FULL_STEPS') {
-            throw "The proven 2.0 full-step stage-two handoff is missing."
+          if ($encode -notmatch 'int stop_after_step, cudaStream_t stream' -or
+              $encode -notmatch 'window_steps = stop_after_step > 0' -or
+              $encode -notmatch 'eff_budget_bytes, stop_step, stream') {
+            throw "Stage-one window schedule is not using its explicit stop-after-step value."
           }
-          Write-Host "Multi-root patch and 2.0-equivalent stage-one/stage-two windowed latent logic applied."
+          if ($upscale -notmatch 'H3_20_STAGE2_FULL_STEPS' -or
+              $upscale -notmatch 'eff_budget, 0, stream') {
+            throw "Stage-two handoff is not explicitly using the full-step window schedule."
+          }
+          Write-Host "Multi-root patch and explicit stage-one/stage-two window-step handoff verified."
 
       - name: Install CUDA 12.8.1 Toolkit
         shell: pwsh
