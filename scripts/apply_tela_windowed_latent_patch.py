@@ -179,51 +179,62 @@ replace_once(
 # corruption without dumping tensor contents.
 replace_once(
     "native/src/models/h3/pipeline/upscale.cpp",
-    "  const auto up_t0 = Clock::now();\\n  std::vector<float> video_up;\\n",
-    "  const auto up_t0 = Clock::now();\\n"
-    "  auto log_latent_stats = [](const char* label, std::span<const float> values) {\\n"
-    "    std::size_t nonfinite = 0;\\n"
-    "    float lo = 0.f, hi = 0.f;\\n"
-    "    double sum_sq = 0.0;\\n"
-    "    bool have_finite = false;\\n"
-    "    for (float v : values) {\\n"
-    "      if (!std::isfinite(v)) { ++nonfinite; continue; }\\n"
-    "      if (!have_finite) { lo = hi = v; have_finite = true; }\\n"
-    "      else { lo = std::min(lo, v); hi = std::max(hi, v); }\\n"
-    "      sum_sq += double(v) * double(v);\\n"
-    "    }\\n"
-    "    const double rms = have_finite && values.size() > nonfinite\\n"
-    "                           ? std::sqrt(sum_sq / double(values.size() - nonfinite)) : 0.0;\\n"
-    "    log(\\"latent_handoff\\", std::format(\\"{} count={} nonfinite={} min={:.6g} max={:.6g} rms={:.6g}\\",\\n"
-    "                                           label, values.size(), nonfinite, lo, hi, rms));\\n"
-    "  };\\n"
-    "  log_latent_stats(\\"stage1_window_output\\", lr_video);\\n"
-    "  std::vector<float> video_up;\\n"
-);
+    """  const auto up_t0 = Clock::now();
+  std::vector<float> video_up;
+""",
+    """  const auto up_t0 = Clock::now();
+  auto log_latent_stats = [](const char* label, std::span<const float> values) {
+    std::size_t nonfinite = 0;
+    float lo = 0.f, hi = 0.f;
+    double sum_sq = 0.0;
+    bool have_finite = false;
+    for (float v : values) {
+      if (!std::isfinite(v)) { ++nonfinite; continue; }
+      if (!have_finite) { lo = hi = v; have_finite = true; }
+      else { lo = std::min(lo, v); hi = std::max(hi, v); }
+      sum_sq += double(v) * double(v);
+    }
+    const double rms = have_finite && values.size() > nonfinite
+                           ? std::sqrt(sum_sq / double(values.size() - nonfinite)) : 0.0;
+    log("latent_handoff", std::format("{} count={} nonfinite={} min={:.6g} max={:.6g} rms={:.6g}",
+                                     label, values.size(), nonfinite, lo, hi, rms));
+  };
+  log_latent_stats("stage1_window_output", lr_video);
+  std::vector<float> video_up;
+"""
+)
 replace_once(
     "native/src/models/h3/pipeline/upscale.cpp",
-    "    s.upscale_ms = since_ms(up_t0);\\n",
-    "    s.upscale_ms = since_ms(up_t0);\\n"
-    "    log_latent_stats(\\"latent_upscaler_output\\", video_up);\\n"
-);
+    """    s.upscale_ms = since_ms(up_t0);
+""",
+    """    s.upscale_ms = since_ms(up_t0);
+    log_latent_stats("latent_upscaler_output", video_up);
+"""
+)
 replace_once(
     "native/src/models/h3/dit_windowed.cpp",
-    "  plan::sync(model.plan);\\n  if (model.ref_lora) model.ref_lora->sync();\\n  gpu::sync_download(stream);\\n",
-    "  plan::sync(model.plan);\\n  if (model.ref_lora) model.ref_lora->sync();\\n  gpu::sync_download(stream);\\n"
-    "  std::size_t nonfinite = 0;\\n"
-    "  float latent_min = 0.f, latent_max = 0.f;\\n"
-    "  double latent_sum_sq = 0.0;\\n"
-    "  bool have_finite = false;\\n"
-    "  for (float v : x_video) {\\n"
-    "    if (!std::isfinite(v)) { ++nonfinite; continue; }\\n"
-    "    if (!have_finite) { latent_min = latent_max = v; have_finite = true; }\\n"
-    "    else { latent_min = std::min(latent_min, v); latent_max = std::max(latent_max, v); }\\n"
-    "    latent_sum_sq += double(v) * double(v);\\n"
-    "  }\\n"
-    "  const double latent_rms = have_finite && x_video.size() > nonfinite\\n"
-    "                                ? std::sqrt(latent_sum_sq / double(x_video.size() - nonfinite)) : 0.0;\\n"
-    "  log(\\"windowed_output_stats\\", std::format(\\"count={} nonfinite={} min={:.6g} max={:.6g} rms={:.6g}\\",\\n"
-    "                                                   x_video.size(), nonfinite, latent_min, latent_max, latent_rms));\\n"
-);
+    """  plan::sync(model.plan);
+  if (model.ref_lora) model.ref_lora->sync();
+  gpu::sync_download(stream);
+""",
+    """  plan::sync(model.plan);
+  if (model.ref_lora) model.ref_lora->sync();
+  gpu::sync_download(stream);
+  std::size_t nonfinite = 0;
+  float latent_min = 0.f, latent_max = 0.f;
+  double latent_sum_sq = 0.0;
+  bool have_finite = false;
+  for (float v : x_video) {
+    if (!std::isfinite(v)) { ++nonfinite; continue; }
+    if (!have_finite) { latent_min = latent_max = v; have_finite = true; }
+    else { latent_min = std::min(latent_min, v); latent_max = std::max(latent_max, v); }
+    latent_sum_sq += double(v) * double(v);
+  }
+  const double latent_rms = have_finite && x_video.size() > nonfinite
+                                ? std::sqrt(latent_sum_sq / double(x_video.size() - nonfinite)) : 0.0;
+  log("windowed_output_stats", std::format("count={} nonfinite={} min={:.6g} max={:.6g} rms={:.6g}",
+                                           x_video.size(), nonfinite, latent_min, latent_max, latent_rms));
+"""
+)
 
 print("Applied windowed latent split patch to Tela 0.5.24 source.")
