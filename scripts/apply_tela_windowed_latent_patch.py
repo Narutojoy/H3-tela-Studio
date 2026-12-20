@@ -142,7 +142,20 @@ replace_once(
 replace_once(
     "native/tests/cpu/engine_failfast_guards.cpp",
     '{"windowed + stop-after-step", &g_t2v, &win, {.audio_mode = AM::generate, .stop_after_step = 6}, "pass --window-frames 0"},',
-    '{"windowed + stop-after-step", &g_t2v, &win, {.audio_mode = AM::generate, .stop_after_step = 6}, "pass --window-frames 0"},'
+    '{"windowed + stop-after-step", &g_t2v, &win, {.audio_mode = AM::generate, .stop_after_step = 6}, ""},'
+)
+
+# Restore the 2.0 behavior: a split latent upscale uses a truncated stage-1
+# schedule, then pipeline/upscale.cpp rebuilds the stage-2 window plan.
+replace_once(
+    "native/src/models/h3/pipeline/encode.cpp",
+    '  if (s.wplan.is_windowed() && opts.latent_upscaler.active() &&\n'
+    '      opts.latent_upscaler.mode == model::LatentUpscaleMode::split)\n'
+    '    throw engine::ValidationError(\n'
+    '        "latent-upscaler: split mode (:<S1>+<S2>) holds stage 1 at step S1 via --stop-after-step and cannot run with "\n'
+    '        "context windowing; use --window-frames 0, or :denoise=<d> / upscale-only with windows",\n'
+    '        "latent-upscaler");',
+    '  // H3_WINDOWED_LATENT_SPLIT_GUARD_REMOVED: stage-1 stop_after_step is handled by render_windowed.'
 )
 
 print("Applied windowed latent split patch to Tela 0.5.24 source.")
