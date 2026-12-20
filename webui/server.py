@@ -834,10 +834,34 @@ def asset_name(path, cat):
     P = Path(path)
     if not P.is_file():
         raise RuntimeError(f"模型文件不在了：{P}")
-    root = models_dir().resolve()
-    # 第一层判断只解析文件夹、不解析文件本身：模型文件是指到别的盘的链接时，P.resolve() 会落到别的盘，
-    # 和模型根比不上，本来按名字就找得到的第一层模型被当成要建链接，跨盘建硬链接又报 WinError 17
-    if P.parent.resolve() == (models_dir() / cat).resolve() and _is_ascii(P.name) and ":" not in P.name:
+    resolved = P.resolve()
+    owner = None
+    for root in model_roots():
+        try:
+            rel = resolved.relative_to(root.resolve())
+            owner = root.resolve()
+            break
+        except ValueError:
+            continue
+    if owner is None:
+        # 模型根目录以外的绝对路径由新版 Tela 直接读取。
+        return ascii_path(P)
+
+    category = owner / cat
+    category.mkdir(parents=True, exist_ok=True)
+    try:
+        rel = resolved.relative_to(owner)
+    except ValueError:
+        rel = Path(cat) / P.name
+    safe = _is_ascii(P.name) and ":" not in P.name
+    # 若其它模型根目录有同名文件，不能只传裸文件名，否则 Tela 会优先命中别的盘。
+    collision = any(
+        (root.resolve() / cat / P.name).is_file()
+        and not os.path.samefile(root.resolve() / cat / P.name, P)
+        for root in model_roots()
+        if root.resolve() != owner
+    ) if safe else True
+    if len(rel.parts) == 2 and rel.parts[0].casefold() == cat.casefold() and safe and not collision:
         return P.name
 
     safe_name = P.name if safe else _ascii_name(P)
@@ -846,11 +870,14 @@ def asset_name(path, cat):
     alias = category / alias_name
     with _VIEW_LOCK:
         try:
-            link.parent.mkdir(parents=True, exist_ok=True)
-            if link.exists() and not os.path.samefile(link, P):
-                link.unlink()
-            if not link.exists():
-                _view_link(P, link)
+            if alias.exists() and not os.path.samefile(alias, P):
+                alias.unlink()
+            if not alias.exists():
+                os.link(P, alias)
+            manifest_path = category / ".h3tela_aliases.json"
+            manifest = load_json(manifest_path, {})
+            manifest[alias_name] = str(P)
+            save_json(manifest_path, manifest)
         except OSError as e:
             raise RuntimeError(f"{P.name} 无法在所属模型目录建立同盘兼容链接：{e}")
     return alias_name
@@ -881,6 +908,9 @@ def prune_model_aliases():
                     pass
             if keep != manifest:
                 save_json(manifest_path, keep)
+_ABS_TOK = re.compile(r"(?:(?<=^)|(?<=[:=]))([A-Za-z]:[\\/][^:]+)" if os.name == "nt" else r"(?:(?<=^)|(?<=[:=]))(/[^:]+)")
+
+
 def tela_asset_opts(opts):
     """options 里按名字找的模型（含 upscaler 的 vae=）从完整路径换成 tela 认的名字。旧历史里存的完整路径也照样换。"""
     out = []
