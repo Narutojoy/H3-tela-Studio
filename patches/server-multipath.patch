@@ -414,7 +414,7 @@ diff --git a/webui/server.py b/webui/server.py
          return f, top
      out = {}
      for name, vk in (("relayvsr", "relayvsr"), ("relayvsr-x4", "relayvsr-x4"), ("seedvr2", "seedvr2-vae"), ("seedvr2-7b", "seedvr2-vae"),
-@@ -1456,6 +1527,15 @@ def make_ups_job(src, name, params=None):
+@@ -1456,8 +1527,17 @@ def make_ups_job(src, name, params=None):
      out = str(src.get("out") or "")
      if src.get("status") != "done" or not out or not Path(out).is_file():
          raise RuntimeError("这条成片不在了")
@@ -430,6 +430,8 @@ diff --git a/webui/server.py b/webui/server.py
 +    ).strip() or "视频超分"
 +    req = {"prompt": prompt, "refs": [out], "options": [ups_option({**(params or {}), "name": name})], "seed": -1}
      return {"id": uuid.uuid4().hex, "tab": src.get("tab") or "ref", "status": "queued", "request": req, "trim": None, "cut": None,
+             "expand": False, "profile": src.get("profile") or {}, "form": src.get("form"), "created_at": time.time(),
+             "ups_of": src.get("id"), "thumb": src.get("poster")}
  
 @@ -1527,36 +1599,37 @@
  
