@@ -694,3 +694,22 @@ diff --git a/webui/server.py b/webui/server.py
  def main():
      port = int(SETTINGS["webui_port"])
      try:
+diff --git a/webui/server.py b/webui/server.py
+--- a/webui/server.py
++++ b/webui/server.py
+@@ -1456,5 +1456,13 @@ def make_ups_job(src, name, params=None):
+     out = str(src.get("out") or "")
+     if src.get("status") != "done" or not out or not Path(out).is_file():
+         raise RuntimeError("这条成片不在了")
+-    req = {"refs": [out], "options": [ups_option({**(params or {}), "name": name})], "seed": -1}
++    # tela 的 /render 接口要求 prompt，即使这是只对已有成片做像素超分的任务也必须提供。
++    # 历史记录中优先沿用原始生成提示词；兼容旧记录时再从 prompt_sent / form.prompt 取值。
++    form = src.get("form") or {}
++    prompt = str(
++        (src.get("request") or {}).get("prompt")
++        or src.get("prompt_sent")
++        or (form.get("prompt") if isinstance(form, dict) else "")
++        or "视频超分"
++    ).strip() or "视频超分"
++    req = {"prompt": prompt, "refs": [out], "options": [ups_option({**(params or {}), "name": name})], "seed": -1}
+     return {"id": uuid.uuid4().hex, "tab": src.get("tab") or "ref", "status": "queued", "request": req, "trim": None, "cut": None,
