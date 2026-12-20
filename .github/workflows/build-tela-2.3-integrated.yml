@@ -50,8 +50,9 @@ jobs:
           python .\scripts\apply_tela_windowed_latent_patch.py .\tela-src
           git -C tela-src diff --check
           if (-not (Select-String -Path .\tela-src\native\src\models\h3\dit_windowed.cpp -Pattern "effective_sigmas" -Quiet)) { throw "Windowed sigma truncation patch missing." }
-          if (-not (Select-String -Path .\tela-src\native\src\models\h3\pipeline\encode.cpp -Pattern "cannot run with.*context windowing" -Quiet)) { throw "Safety guard for windowed latent split is missing." }
-          Write-Host "Multi-root patch applied; unsafe windowed latent split combination remains blocked."
+          if (-not (Select-String -Path .\tela-src\native\src\models\h3\pipeline\encode.cpp -Pattern "H3_WINDOWED_LATENT_SPLIT_GUARD_REMOVED" -Quiet)) { throw "2.0-compatible windowed latent split guard replacement is missing." }
+          if (-not (Select-String -Path .\tela-src\native\src\models\h3\dit_windowed.cpp -Pattern "effective_sigmas" -Quiet)) { throw "Windowed sampler is missing truncated sigma handling." }
+          Write-Host "Multi-root patch applied; 2.0-compatible windowed split latent path enabled."
 
       - name: Install CUDA 12.8.1 Toolkit
         shell: pwsh
