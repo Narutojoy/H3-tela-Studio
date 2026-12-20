@@ -130,6 +130,18 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $pkg = $env:PACKAGE_ROOT
+          # The package starts from the official 2.1 + 2.3 payload, but all
+          # integrated Studio runtime files must come from this branch. Without
+          # this overlay the multi-root settings UI/backend and mobile gateway
+          # stay at the official baseline even though the repo contains fixes.
+          $studioWebui = Join-Path $env:GITHUB_WORKSPACE "webui"
+          if (-not (Test-Path (Join-Path $studioWebui "server.py")) -or
+              -not (Test-Path (Join-Path $studioWebui "mobile_server.py")) -or
+              -not (Test-Path (Join-Path $studioWebui "static\app.js"))) {
+            throw "Integrated Studio webui source is incomplete."
+          }
+          Copy-Item (Join-Path $studioWebui "*") (Join-Path $pkg "webui") -Recurse -Force
+          Write-Host "Overlaid integrated Studio webui runtime from commit $env:GITHUB_SHA"
           $engineZip = Get-ChildItem "engine-artifact" -Filter "*.zip" -File | Select-Object -First 1
           if (-not $engineZip) { throw "Patched CUDA 12.8 engine ZIP was not downloaded." }
           $engine = "$env:RUNNER_TEMP\patched-engine"
@@ -227,6 +239,15 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $pkg = $env:PACKAGE_ROOT
+          $serverText = Get-Content (Join-Path $pkg "webui\server.py") -Raw
+          $appText = Get-Content (Join-Path $pkg "webui\static\app.js") -Raw
+          if ($serverText -notmatch '"model_dirs"\s*:\s*\[\]' -or
+              $serverText -notmatch 'SETTINGS\["model_dirs"\]\s*=\s*clean') {
+            throw "Integrated multi-root settings backend was not packaged."
+          }
+          if ($appText -notmatch 'model_dirs:\s*\$\(''#s_models''\)\.value\.split') {
+            throw "Integrated multi-root settings UI was not packaged."
+          }
           foreach ($path in @(
             "webui\server.py", "webui\updater.py", "webui\model_paths.py",
             "webui\mobile_server.py", "webui\mobile\index.html",
