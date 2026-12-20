@@ -430,7 +430,7 @@ diff --git a/webui/server.py b/webui/server.py
 +    ).strip() or "视频超分"
 +    req = {"prompt": prompt, "refs": [out], "options": [ups_option({**(params or {}), "name": name})], "seed": -1}
      return {"id": uuid.uuid4().hex, "tab": src.get("tab") or "ref", "status": "queued", "request": req, "trim": None, "cut": None,
-
+ 
 @@ -1527,36 +1599,37 @@
  
  
