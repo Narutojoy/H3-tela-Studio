@@ -4531,8 +4531,11 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError as e:
                     return self.send_json({"ok": False, "error": f"这个文件夹建不了或者写不进去：{e}"})
             SETTINGS["cache_dir"] = d
-        if "model_dirs" in body:
-            raw = body.get("model_dirs")
+        if "model_dirs" in body or "models_dir" in body:
+            # 新版前端发送 model_dirs 数组；兼容旧版前端把多行文本放在 models_dir 的情况。
+            raw = body.get("model_dirs") if "model_dirs" in body else str(body.get("models_dir") or "").splitlines()
+            if isinstance(raw, str):
+                raw = raw.splitlines()
             if not isinstance(raw, list) or not raw:
                 return self.send_json({"ok": False, "error": "至少保留一个模型目录"})
             clean, seen = [], set()
