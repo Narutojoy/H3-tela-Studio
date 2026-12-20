@@ -11,8 +11,8 @@ def replace_once(rel, old, new):
         raise SystemExit(f"{rel}: expected one patch target, found {count}: {old[:100]!r}")
     path.write_text(source.replace(old, new, 1), encoding="utf-8", newline="\n")
 
-# Permit stage-1 early stopping in windowed validation. The windowed sampler
-# below applies the stop by truncating its sigma span, not by copying Request.
+# Keep upstream's explicit rejection of windowed split latent-upscaling.
+# This combination is not validated; fail fast rather than generating corrupted output.
 replace_once(
     "native/src/models/h3/pack.cpp",
     '  if (c.stop_after_step > 0)\n'
@@ -30,16 +30,6 @@ replace_once(
     "    if (ws.seq_steps < active_steps)\n"
 )
 
-replace_once(
-    "native/src/models/h3/pipeline/encode.cpp",
-    '  if (s.wplan.is_windowed() && opts.latent_upscaler.active() &&\n'
-    '      opts.latent_upscaler.mode == model::LatentUpscaleMode::split)\n'
-    '    throw engine::ValidationError(\n'
-    '        "latent-upscaler: split mode (:<S1>+<S2>) holds stage 1 at step S1 via --stop-after-step and cannot run with "\n'
-    '        "context windowing; use --window-frames 0, or :denoise=<d> / upscale-only with windows",\n'
-    '        "latent-upscaler");\n',
-    ""
-)
 replace_once(
     "native/src/models/h3/pipeline/encode.cpp",
     "  const int steps = std::max(1, int(s.wpacked.base_request.sigmas.size()) - 1);\n"
@@ -152,7 +142,7 @@ replace_once(
 replace_once(
     "native/tests/cpu/engine_failfast_guards.cpp",
     '{"windowed + stop-after-step", &g_t2v, &win, {.audio_mode = AM::generate, .stop_after_step = 6}, "pass --window-frames 0"},',
-    '{"windowed + stop-after-step", &g_t2v, &win, {.audio_mode = AM::generate, .stop_after_step = 6}, ""},'
+    '{"windowed + stop-after-step", &g_t2v, &win, {.audio_mode = AM::generate, .stop_after_step = 6}, "pass --window-frames 0"},'
 )
 
 print("Applied windowed latent split patch to Tela 0.5.24 source.")
