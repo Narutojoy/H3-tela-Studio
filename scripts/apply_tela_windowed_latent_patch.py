@@ -86,6 +86,9 @@ replace_once(
 replace_once(
     "native/src/models/h3/dit_windowed.cpp",
     "  const int steps = int(base.sigmas.size()) - 1;\n"
+    '  if (steps < 1) throw std::runtime_error("sampler: render_windowed needs at least 2 sigmas");\n\n'
+    "  const int eval_count = nfe_count(base.sampler, base.sigmas);\n",
+    "  const int steps = int(base.sigmas.size()) - 1;\n"
     '  if (steps < 1) throw std::runtime_error("sampler: render_windowed needs at least 2 sigmas");\n'
     "  if (base.stop_after_step > 0 && base.stop_after_step >= steps)\n"
     '    throw std::runtime_error("sampler: stop_after_step must be in [1, steps - 1]");\n'
