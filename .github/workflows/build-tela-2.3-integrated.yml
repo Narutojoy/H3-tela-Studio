@@ -42,7 +42,7 @@ jobs:
           if ($actual -ne "5fd228e9062d23fe05c63dc1409cdd8e0e5c1285") { throw "Unexpected Tela source revision: $actual" }
           Write-Host "Tela source pinned at $actual"
 
-      - name: Apply multi-root and windowed latent split patches
+      - name: Apply multi-root patch; retain upstream windowed latent split guard
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -50,8 +50,8 @@ jobs:
           python .\scripts\apply_tela_windowed_latent_patch.py .\tela-src
           git -C tela-src diff --check
           if (-not (Select-String -Path .\tela-src\native\src\models\h3\dit_windowed.cpp -Pattern "effective_sigmas" -Quiet)) { throw "Windowed sigma truncation patch missing." }
-          if (Select-String -Path .\tela-src\native\src\models\h3\pipeline\encode.cpp -Pattern "cannot run with.*context windowing" -Quiet) { throw "Old latent split/window rejection remains." }
-          Write-Host "Both engine patches applied."
+          if (-not (Select-String -Path .\tela-src\native\src\models\h3\pipeline\encode.cpp -Pattern "cannot run with.*context windowing" -Quiet)) { throw "Safety guard for windowed latent split is missing." }
+          Write-Host "Multi-root patch applied; unsafe windowed latent split combination remains blocked."
 
       - name: Install CUDA 12.8.1 Toolkit
         shell: pwsh
