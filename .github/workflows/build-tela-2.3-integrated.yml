@@ -57,6 +57,12 @@ jobs:
               $windowed -notmatch 'const std::vector<float> run_sigmas') {
             throw "The 2.0-equivalent truncated stage-one window schedule is incomplete."
           }
+          $terminalHandoffs = [regex]::Matches($windowed, 'const bool stop_here = base\.stop_after_step > 0 && step \+ 1 == ctx\.steps;')
+          if ($terminalHandoffs.Count -ne 3 -or
+              $windowed -notmatch 'if \(stop_here\) \{\s*x_video = acc_video;\s*x_audio = acc_audio;' -or
+              $windowed -notmatch 'CUDA_CHECK\(cudaMemcpyAsync\(b\.x, b\.denoised, ctx\.win_floats \* sizeof\(float\), cudaMemcpyDeviceToDevice, stream\)\)') {
+            throw "The 2.0 stage-one terminal denoised-latent handoff was not restored in sequential and joint window phases."
+          }
           if ($windowed -match 'render_windowed does not support --stop-after-step') {
             throw "Upstream windowed stop-after-step rejection is still present."
           }
