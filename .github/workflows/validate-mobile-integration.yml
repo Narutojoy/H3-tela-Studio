@@ -20,6 +20,7 @@ on:
       - "webui/static/qrcode.js"
       - ".github/workflows/validate-mobile-integration.yml"
       - "scripts/apply_tela_windowed_latent_patch.py"
+      - "third_party/**"
       - "README.md"
   workflow_dispatch:
 
