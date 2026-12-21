@@ -7,6 +7,8 @@ on:
     paths:
       - ".github/workflows/package-full-2.5-integrated.yml"
       - ".github/workflows/build-tela-2.5-integrated.yml"
+      - "third_party/**"
+      - "engine-patches/**"
       - "README.md"
       - "tools/**"
       - "webui/**"

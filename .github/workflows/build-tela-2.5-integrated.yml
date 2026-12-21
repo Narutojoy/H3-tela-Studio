@@ -47,9 +47,11 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          git -C tela-src apply --check .\third_party\tela-serve-preview-0.5.25.patch
+          $previewPatch = Join-Path $env:GITHUB_WORKSPACE "third_party\tela-serve-preview-0.5.25.patch"
+          if (-not (Test-Path $previewPatch -PathType Leaf)) { throw "Missing Tela 0.5.25 sampling-preview patch: $previewPatch" }
+          git -C tela-src apply --check $previewPatch
           if ($LASTEXITCODE -ne 0) { throw "Tela 0.5.25 sampling-preview patch does not apply." }
-          git -C tela-src apply .\third_party\tela-serve-preview-0.5.25.patch
+          git -C tela-src apply $previewPatch
           if ($LASTEXITCODE -ne 0) { throw "Failed to apply Tela 0.5.25 sampling-preview patch." }
           .\scripts\apply_tela_multi_model_paths.ps1 -TelaSource .\tela-src
           python .\scripts\apply_tela_windowed_latent_patch.py .\tela-src
