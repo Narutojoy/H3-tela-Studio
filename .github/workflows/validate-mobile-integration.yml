@@ -1,0 +1,63 @@
+name: Validate official 2.3 integrated Studio
+
+on:
+  push:
+    branches:
+      - integration/official-2.1-mobile-gateway
+      - integration/official-2.3-mobile-multipath-latent
+    paths:
+      - "webui/server.py"
+      - "webui/updater.py"
+      - "webui/model_paths.py"
+      - "tools/make_release.py"
+      - "tools/build_update.py"
+      - "tools/发布说明.md"
+      - "tests/**"
+      - "webui/mobile_server.py"
+      - "webui/mobile/**"
+      - "webui/static/app.js"
+      - "webui/static/index.html"
+      - "webui/static/qrcode.js"
+      - ".github/workflows/validate-mobile-integration.yml"
+      - "scripts/apply_tela_windowed_latent_patch.py"
+      - "README.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check Python syntax
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m py_compile webui/server.py webui/updater.py webui/mobile_server.py webui/model_paths.py tools/make_release.py tools/build_update.py scripts/apply_tela_windowed_latent_patch.py
+
+      - name: Run model path tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m unittest discover -s tests -v
+
+      - name: Check JavaScript syntax
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          node --check webui/static/app.js
+          node --check webui/mobile/app.js
+          node --check webui/mobile/ux-refine.js
+          node --check webui/mobile/sw.js
+
+      - name: Check whitespace errors
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          git diff --check origin/feature/official-2.1-mobile-multipath...HEAD

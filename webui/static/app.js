@@ -65,6 +65,7 @@ const P = {
   frame: '<path d="M16 5h6M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/><circle cx="9" cy="9" r="2"/>',
   stop: '<rect width="14" height="14" x="5" y="5" rx="2"/>',
   cpu: '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/>',
+  smartphone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
 };
 const ic = (n, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24">${P[n] || ''}</svg>`;
 
@@ -509,6 +510,7 @@ function ckptOf(t = tab) {
 }
 const presetOf = (t = tab) => TABS[t].presets.find(p => p.id === ST[t].preset) || TABS[t].presets[0];
 const baseName = p => (p || '').split(/[\\/]/).pop();
+const loraPathLabel = l => { const f = allLoras().find(x => x.file === l.file); return f && f.source ? `${sourceHint(f.source)} / ${shortName(l.file)}` : `loras/${l.file}`; };
 const allLoras = () => [...CFG.loras, ...(CFG.loras_more || [])];
 const loraByName = f => { const a = allLoras(); return (a.find(l => l.file === f) || a.find(l => baseName(l.file) === baseName(f)) || {}).file; };
 const LMODE = { '': '自动', fold: '融合', branch: '分支', ref: '仅参考' };
@@ -547,6 +549,7 @@ function profileOf(t = tab) {
   return { checkpoint: ck, loras };
 }
 const shortName = p => (p || '').split(/[\\/]/).pop().replace(/\.safetensors$/, '');
+const sourceHint = p => { const a = String(p || '').split(/[\\/]/).filter(Boolean); const d = /^[A-Za-z]:$/.test(a[0] || '') ? a[0] : ''; return [d, a[a.length - 1] || ''].filter(Boolean).join(' · '); };
 
 // ================================================================== 素材
 // 一个素材槽最多放几个。音频参考要新版 tela 才能放多段，旧引擎只认一段
@@ -1616,7 +1619,7 @@ function sheetBtn() { $('#bReset').innerHTML = sheetKey === 'model' ? ic('redo',
 async function pickCkpt(anchor) {
   await refreshModels(true);
   const re = TABS[tab].rec || TABS[tab].ckpt;
-  const items = CFG.checkpoints.map(c => ({ value: c.path, title: shortName(c.name), sub: `${c.gb} GB · ${c.rel}`, bad: !!c.bad }))
+  const items = CFG.checkpoints.map(c => ({ value: c.path, title: shortName(c.name), sub: [c.gb + " GB", c.rel, (() => { const p = String(c.source || "").split(/[\\/]/).filter(Boolean); const d = /^[A-Za-z]:$/.test(p[0] || "") ? p[0] : ""; return [d, p[p.length - 1] || ""].filter(Boolean).join(" · "); })()].filter(Boolean).join(" · "), bad: !!c.bad }))
     .sort((a, b) => (a.bad - b.bad) || a.title.localeCompare(b.title, 'en', { sensitivity: 'base', numeric: true }));
   const nb = items.filter(i => i.bad).length;
   items.forEach(i => i.group = i.bad ? `不支持 · ${nb} 个（未剪枝，tela 加载不了）` : `支持 · ${items.length - nb} 个`);
@@ -1646,7 +1649,7 @@ async function makeRefmod() {
 async function pickLora(anchor, idx, pi) {
   await refreshModels(true);
   const cur = pi !== undefined ? presetLoras()[pi].file : idx === null ? null : S().loras[idx].file;
-  const row = l => ({ value: l.file, title: l.name, sub: `${l.mb} MB · ${l.file.split('/').slice(0, -1).join('/') || 'loras'}`, group: l.file.includes('/') ? l.file.split('/')[0] : 'loras' });
+  const row = l => ({ value: l.file, title: l.name, sub: `${l.mb} MB · ${sourceHint(l.source) || 'loras'}`, group: sourceHint(l.source) || 'loras' });
   const items = CFG.loras.map(row), extra = (CFG.loras_more || []).map(row);
   popover(anchor, {
     items, value: cur, placeholder: `搜索 ${items.length + extra.length} 个 LoRA`,
@@ -2051,7 +2054,7 @@ async function pickDial(anchor, idx) {
   const L = CFG.dials || [];
   if (!L.length) return toast('模型目录里还没有 dial 文件。放进 models/dials（或 models/loras/dials）后再点', 'info', 5200);
   const s = S();
-  popover(anchor, { items: L.map(x => ({ value: x.file, title: x.name, sub: `${x.mb} MB · ${x.file.split('/').slice(0, -1).join('/')}` })), value: idx === null ? null : s.dials[idx].file, placeholder: `搜索 ${L.length} 个 dial`,
+  popover(anchor, { items: L.map(x => ({ value: x.file, title: x.name, sub: `${x.mb} MB · ${sourceHint(x.source) || 'models/dials'}` })), value: idx === null ? null : s.dials[idx].file, placeholder: `搜索 ${L.length} 个 dial`,
     onPick: v => { if (idx === null) s.dials.push({ file: v, strength: 1, hold: false }); else s.dials[idx].file = v; save(); renderInspector(); } });
 }
 const cnBlocked = (s = S()) => s.winOn && refFrames() > +s.winFrames ? '开了长视频分窗口，tela 的 ControlNet 不支持分窗口。关掉分窗口，或把时长缩到一个窗口以内' : inpMode() ? '开了局部重绘，tela 的 ControlNet 不能和它一起用' : '';
@@ -2075,7 +2078,7 @@ async function pickCn(anchor) {
   await refreshModels(true);
   const L = CFG.controlnets || [];
   if (!L.length) return toast('models/model_patches 里没有 H3 的 ControlNet。要放 minimax_h3_fun_controlnet_union_2.0_pruned（int8 或 bf16）', 'info', 6000);
-  popover(anchor, { items: L.map(x => ({ value: x.file, title: x.name, sub: `${x.mb} MB · ${x.file.split('/').slice(0, -1).join('/')}` })), value: S().cn.file, placeholder: '搜索 ControlNet', onPick: v => { S().cn.file = v; save(); renderInspector(); } });
+  popover(anchor, { items: L.map(x => ({ value: x.file, title: x.name, sub: `${x.mb} MB · ${sourceHint(x.source) || 'models/model_patches'}` })), value: S().cn.file, placeholder: '搜索 ControlNet', onPick: v => { S().cn.file = v; save(); renderInspector(); } });
 }
 const UPS = [['relayvsr', 'RelayVSR ×2', 'relayvsr-x2', 'relayvsr_x2_lightx2v_int8_convrot.safetensors + vae/relayvsr_flash_vae_x2_fp32.safetensors'], ['relayvsr-x4', 'RelayVSR ×4', 'relayvsr-x4', 'relayvsr_x4_int8_convrot.safetensors + vae/relayvsr_flash_vae_x4_fp32.safetensors'],
   ['seedvr2', 'SeedVR2 3B', 'seedvr2', 'Comfy-Org 版 seedvr2_3b_fp16.safetensors + vae/seedvr2_ema_vae_fp16（numz 插件版和 gguf 不行）'], ['seedvr2-7b', 'SeedVR2 7B', 'seedvr2-7b', 'Comfy-Org 版 seedvr2_7b_fp16.safetensors + vae/seedvr2_ema_vae_fp16（numz 插件版和 gguf 不行）'],
@@ -2123,7 +2126,7 @@ function upSec() {
     const L = CFG.latent_upscalers || [], f = L.find(x => x.file === U.file) || L[0], bl = upBlocked();
     const sc = +U.scale || 1.5, fin = m ? `${Math.round(m[1] * sc / 32) * 32} × ${Math.round(m[2] * sc / 32) * 32}` : `约 ×${sc}`;
     h += `${bl ? `<div class="hint warn">${bl}。</div>` : ''}
-      <div class="f"><button class="picker" id="lupPick"><div class="t"><b>${f ? esc(f.name) : '没有 latent 放大模型'}</b><span>${f ? `${f.mb} MB · latent_upscale_models` : '把 minimax_h3_latent_upscaler_3d_bf16.safetensors 放进 models\\latent_upscale_models（没有这个文件夹就新建），重开软件。网盘「附加模型包 / models」里有'}</span></div>${ic('chevD')}</button></div>
+      <div class="f"><button class="picker" id="lupPick"><div class="t"><b>${f ? esc(f.name) : '没有 latent 放大模型'}</b><span>${f ? `${f.mb} MB · ${sourceHint(f.source) || 'latent_upscale_models'}` : '把 minimax_h3_latent_upscaler_3d_bf16.safetensors 放进 models\\latent_upscale_models（没有这个文件夹就新建），重开软件。网盘「附加模型包 / models」里有'}</span></div>${ic('chevD')}</button></div>
       <div class="f"><div class="lb">放大倍数<span class="val num">${m ? `${m[1]} × ${m[2]} → ` : ''}${fin}</span></div><div class="row"><div class="seg" style="flex:1">${[1.25, 1.5, 1.75, 2].map(v => `<button data-lsc="${v}" class="${sc === v ? 'on' : ''}">×${v}</button>`).join('')}</div><input class="inp num" type="number" min="1" max="4" step="0.05" id="lupSc" value="${sc}" style="width:74px"></div></div>
       <div class="f"><div class="lb">二采方式</div><div class="seg">${[['split', '分段续采'], ['refine', '整片重采'], ['up', '只放大']].map(([v, n]) => `<button data-lmd="${v}" class="${U.lmode === v ? 'on' : ''}">${n}</button>`).join('')}</div>`;
     if (U.lmode === 'split') {
@@ -2908,7 +2911,7 @@ async function openSettings() {
     <div class="upd" id="updBox"></div>
     <div class="set-tabs" role="tablist"><button data-stab="gen" class="${ptab === 'gen' ? 'on' : ''}">常规</button><button data-stab="gpu" class="${ptab === 'gpu' ? 'on' : ''}">显卡与速度</button><button data-stab="model" class="${ptab === 'model' ? 'on' : ''}">模型精度</button><button data-stab="cache" class="${ptab === 'cache' ? 'on' : ''}">缓存</button><button data-stab="ai" class="${ptab === 'ai' ? 'on' : ''}">AI 控制</button>${r.cloud ? '' : `<button data-stab="skills" class="${ptab === 'skills' ? 'on' : ''}">配套 Skills</button>`}</div>
     <div class="set-pane" data-pane="gen" ${ptab === 'gen' ? '' : 'hidden'}>
-    <div class="set-col"><b>模型目录</b><span>留空 = 用本程序文件夹里的 models（把模型包解压到那里，结构和 ComfyUI 的 models 一样：diffusion_models、loras、text_encoders、vae…）。也可以填别处的 models 文件夹，比如 ComfyUI 的；文本编码器和 VAE 名字不一样（比如 uncensored 版）会自动认</span><input class="inp" id="s_models" value="${esc(s.models_dir)}" placeholder="${esc(r.own_models || '')}">
+    <div class="set-col"><b>模型目录（每行一个，可跨硬盘）</b><span>按优先级排列。每个目录都是 ComfyUI models 结构，支持不同硬盘上的多个目录；不会移动或复制模型。旧版单目录设置会自动兼容。</span><textarea class="inp" id="s_models" rows="4" spellcheck="false">${esc((s.model_dirs && s.model_dirs.length ? s.model_dirs : [s.models_dir || r.own_models || '']).join('\n'))}</textarea>
       <span class="set-warn" id="s_mwarn" ${modelsNote(r) ? '' : 'hidden'}>${esc(modelsNote(r))}</span></div>
     <div class="set-col"><b>tela 程序</b><span>留空 = 用自带的 bin\\tela.exe</span><input class="inp" id="s_exe" value="${esc(s.tela_exe)}" placeholder="${esc(r.own_tela || '')}"></div>
     <div class="set-row"><div class="t"><b>成片码率</b><span>H.264 的 CRF，数字越小画质越好、文件越大。0 是无损，文件很大，有些播放器和剪辑软件打不开</span></div>
@@ -2941,12 +2944,12 @@ async function openSettings() {
       <div class="ctl"><div class="seg" id="s_tq">${[['auto', '自动'], ['int8', 'int8'], ['w4a8', '4 位 w4a8'], ['nvfp4a8', 'NVFP4 · 50 系']].map(([v, n]) => `<button data-v="${v}" class="${(s.text_quant || 'auto') === v ? 'on' : ''}">${n}</button>`).join('')}</div></div></div>` : ''}
     <div class="set-col"><b>文本编码器</b><span>tela 只能加载 Qwen3-VL 32B 的 int8 版。这里列出 models\\text_encoders 里的文件，并按文件内容检测过：✓ 能用，？ 格式有差别、没验证过，✗ 用不了</span>
       <select class="inp" id="s_te">${(() => { const L = r.text_encoders || [], cur = s.text_encoder || '';
-        return `<option value="">默认（${esc(r.te_default || '')}）</option>` + L.filter(x => !x.default).map(x => `<option value="${esc(x.name)}" ${cur === x.name ? 'selected' : ''}>${{ ok: '✓ ', maybe: '？ ', no: '✗ ' }[x.level] || ''}${esc(x.name)}${{ ok: '', maybe: '（没验证过）', no: '（用不了）' }[x.level] || ''}</option>`).join('')
+        return `<option value="">默认（${esc(r.te_default || '')}）</option>` + L.filter(x => !x.default).map(x => `<option value="${esc(x.name)}" ${cur === x.name ? 'selected' : ''}>${{ ok: '✓ ', maybe: '？ ', no: '✗ ' }[x.level] || ''}${esc(x.label || x.name)}${{ ok: '', maybe: '（没验证过）', no: '（用不了）' }[x.level] || ''}</option>`).join('')
           + (cur && !L.some(x => x.name === cur) ? `<option value="${esc(cur)}" selected>${esc(cur)}（文件不在了）</option>` : ''); })()}</select></div>
     <div class="hint" id="s_teNote"></div>
     <div class="set-col"><b>视频 VAE 文件</b><span>默认自动扫描模型目录的 vae 文件夹。文件改过名、扫不出来时在这里手动选；按文件内容检测，不看文件名。fp16 的文件只用来读参考素材，出片仍然要 int8 版</span>
       <select class="inp" id="s_vaeF">${(() => { const L = (r.vae && r.vae.files) || [], cur = s.vae_file || '';
-        return `<option value="">自动扫描（默认）</option>` + L.map(x => `<option value="${esc(x.name)}" ${cur === x.name ? 'selected' : ''}>${x.level === 'no' ? '✗ ' : '✓ '}${esc(x.name)}${x.level === 'no' ? '（用不了）' : '（' + x.kind + '）'}</option>`).join('')
+        return `<option value="">自动扫描（默认）</option>` + L.map(x => `<option value="${esc(x.name)}" ${cur === x.name ? 'selected' : ''}>${x.level === 'no' ? '✗ ' : '✓ '}${esc(x.label || x.name)}${x.level === 'no' ? '（用不了）' : '（' + x.kind + '）'}</option>`).join('')
           + (cur && !L.some(x => x.name === cur) ? `<option value="${esc(cur)}" selected>${esc(cur)}（文件不在了）</option>` : ''); })()}</select></div>
     ${(() => { const D = r.depth || {}; return `<div class="set-col"><b>人脸白模的深度模型</b><span>「原片人脸」选白模时要用 Depth-Anything-V2 Large（${esc(D.hint || 'depth_anything_v2_vitl.pth')}，约 1.3 GB，和 ComfyUI 里深度节点用的是同一个文件）。软件不带这个模型：自己下载后放进模型目录的 depthanything 文件夹会自动找到；放在别处就把文件的完整路径填在这里</span>
       <input class="inp" id="s_depth" list="s_depthL" value="${esc(D.chosen || '')}" placeholder="${esc(D.use ? '留空 = 自动：' + D.use : '留空 = 在模型目录里找')}"><datalist id="s_depthL">${(D.files || []).map(f => `<option value="${esc(f)}">`).join('')}</datalist></div>
@@ -2975,17 +2978,17 @@ async function openSettings() {
   if ($('#skGrid')) loadSkills();
   const segPick = id => $(`#${id} .on`).dataset.v;
   // 改了就存，不用点保存。输入框停手半秒或离开输入框时存；模型目录变了要重新扫描模型
-  let saveT = null, lastDir = s.models_dir, lastCache = s.cache_dir || '';
+  let saveT = null, lastDir = JSON.stringify(s.model_dirs || [s.models_dir || '']), lastCache = s.cache_dir || '';
   const saveNow = async () => {
     clearTimeout(saveT);
     const st = $('#s_state'); if (!st) return;
     st.textContent = '保存中…'; st.className = 'set-saved';
     try {
-      const x = await api('/api/settings', { tela_exe: $('#s_exe').value.trim(), models_dir: $('#s_models').value.trim(), vram_budget: vramPick(), gpu_limit: $('#s_gpul') ? gpulPick() : undefined, gpu: $('#s_gpu') && !$('#s_gpu').disabled ? $('#s_gpu').value : undefined, text_quant: $('#s_tq') ? segPick('s_tq') : undefined, preload_codecs: segPick('s_pre'), extra_args: $('#s_extra').value.trim(), spark: segPick('s_spark'), spark_reuse: $('#s_reuse') ? segPick('s_reuse') : undefined, spectral: $('#s_spec') ? segPick('s_spec') : undefined, step_cache: $('#s_lite') ? segPick('s_lite') : undefined, video_codec: $('#s_enc') ? segPick('s_enc') : undefined, crf: +segPick('s_crf'), text_encoder: $('#s_te') ? $('#s_te').value : '', vae_file: $('#s_vaeF') ? $('#s_vaeF').value : '', vae_enc: segPick('s_vaeE'), vae_dec: segPick('s_vaeD'), cache_dir: $('#s_cache').value.trim(), notify: $('#s_notify').classList.contains('on') });
+      const x = await api('/api/settings', { tela_exe: $('#s_exe').value.trim(), model_dirs: $('#s_models').value.split(/\r?\n/).map(x => x.trim()).filter(Boolean), vram_budget: vramPick(), gpu_limit: $('#s_gpul') ? gpulPick() : undefined, gpu: $('#s_gpu') && !$('#s_gpu').disabled ? $('#s_gpu').value : undefined, text_quant: $('#s_tq') ? segPick('s_tq') : undefined, preload_codecs: segPick('s_pre'), extra_args: $('#s_extra').value.trim(), spark: segPick('s_spark'), spark_reuse: $('#s_reuse') ? segPick('s_reuse') : undefined, spectral: $('#s_spec') ? segPick('s_spec') : undefined, step_cache: $('#s_lite') ? segPick('s_lite') : undefined, video_codec: $('#s_enc') ? segPick('s_enc') : undefined, crf: +segPick('s_crf'), text_encoder: $('#s_te') ? $('#s_te').value : '', vae_file: $('#s_vaeF') ? $('#s_vaeF').value : '', vae_enc: segPick('s_vaeE'), vae_dec: segPick('s_vaeD'), cache_dir: $('#s_cache').value.trim(), notify: $('#s_notify').classList.contains('on') });
       if (!x || x.ok === false) throw new Error((x && x.error) || '保存失败');
       SETTINGS = x.settings;
-      if (SETTINGS.models_dir !== lastDir) {
-        lastDir = SETTINGS.models_dir; CFG = await api('/api/config'); renderInspector(); renderComposerBar();
+      if (JSON.stringify(SETTINGS.model_dirs || [SETTINGS.models_dir || '']) !== lastDir) {
+        lastDir = JSON.stringify(SETTINGS.model_dirs || [SETTINGS.models_dir || '']); CFG = await api('/api/config'); renderInspector(); renderComposerBar();
         const w = $('#s_mwarn'); if (w) { const n = modelsNote(await api('/api/settings')); w.textContent = n; w.hidden = !n; }
       }
       if ((SETTINGS.cache_dir || '') !== lastCache) { lastCache = SETTINGS.cache_dir || ''; cacheSum(); }
@@ -3114,6 +3117,45 @@ addEventListener('message', e => {
 });
 function renderThemeBtn() { $('#bTheme').innerHTML = ic(document.documentElement.classList.contains('theme-dark') ? 'sun' : 'moon'); }
 
+async function openMobileAccess() {
+  let access;
+  try { access = await api('/api/mobile/access'); }
+  catch (_) { toast('读取手机控制状态失败', 'err'); return; }
+  if (!access || !access.enabled) {
+    openDrawer('手机控制', `<div class="set-col"><b>手机服务暂不可用</b><span>${esc(access && access.error || '请确认电脑已连接局域网后重启小肥猴。')}</span></div>`);
+    return;
+  }
+  const urls = Array.isArray(access.urls) && access.urls.length ? access.urls : [access.url];
+  const options = urls.map((url, i) => `<option value="${esc(url)}">${esc(url)}</option>`).join('');
+  openDrawer('手机控制', `
+    <div class="set-col"><b>扫码连接手机</b><span>用手机相机扫描二维码即可打开手机控制页面并自动登录。二维码在本机生成，包含本次运行的访问令牌，只扫描你自己的设备，不要公开分享。</span></div>
+    <div id="mobileQr" style="display:flex;justify-content:center;align-items:center;padding:18px;background:#fff;border-radius:14px;margin:8px auto 18px;width:260px;min-height:260px;box-sizing:border-box"></div>
+    <div class="set-col"><b>选择手机可访问的网络地址</b><select id="mobileAddress">${options}</select></div>
+    <div class="set-col"><b>手机访问地址</b><input id="mobileAccessUrl" readonly><button class="btn" id="mobileCopyUrl">复制地址</button></div>
+    <div class="set-col"><b>首次登录令牌</b><input id="mobileAccessToken" readonly value="${esc(access.token)}"><button class="btn" id="mobileCopyToken">复制令牌</button><span>令牌每次启动小肥猴时重新生成，关闭桌面端后失效。</span></div>
+  `);
+  const renderPairingQr = () => {
+    const url = $('#mobileAddress').value;
+    $('#mobileAccessUrl').value = url;
+    try {
+      if (typeof qrcode !== 'function') throw new Error('二维码组件未加载');
+      const qr = qrcode(0, 'M');
+      qr.addData(url + '#token=' + encodeURIComponent(access.token));
+      qr.make();
+      $('#mobileQr').innerHTML = qr.createSvgTag(5, 8);
+      const svg = $('#mobileQr').querySelector('svg');
+      if (svg) { svg.style.width = '224px'; svg.style.height = '224px'; svg.style.maxWidth = '100%'; }
+    } catch (_) {
+      $('#mobileQr').textContent = '二维码暂时无法生成，请复制地址和令牌手动登录。';
+    }
+  };
+  renderPairingQr();
+  $('#mobileAddress').onchange = renderPairingQr;
+  $('#mobileCopyUrl').onclick = async () => { try { await navigator.clipboard.writeText($('#mobileAccessUrl').value); toast('手机地址已复制', 'ok'); } catch (_) { toast('请手动复制地址', 'info'); } };
+  $('#mobileCopyToken').onclick = async () => { try { await navigator.clipboard.writeText(access.token); toast('登录令牌已复制', 'ok'); } catch (_) { toast('请手动复制令牌', 'info'); } };
+}
+
+
 async function init() {
   loadState();
   $('#bLib').innerHTML = ic('layers'); $('#bLog').innerHTML = ic('terminal'); $('#bFree').innerHTML = ic('zap'); $('#bFree').onclick = e => { e.stopPropagation(); freeMenu(); }; $('#bSet').innerHTML = ic('sliders'); renderThemeBtn();
@@ -3122,6 +3164,8 @@ async function init() {
   renderTabs();
   try { [CFG, SETTINGS] = await Promise.all([api('/api/config'), api('/api/settings').then(r => { APP_VER = vs(r.version || ''); CLOUD = !!r.cloud; document.documentElement.classList.toggle('cloud', CLOUD); return r.settings; })]); } catch (e) { toast('读取模型列表失败', 'err'); }
   bindAssets(); bindComposer(); bindInspector(); bindDock();
+  $('#bMobile').innerHTML = ic('smartphone');
+  $('#bMobile').onclick = openMobileAccess;
   $('#bLib').onclick = () => openLib(); $('#bLib2').onclick = () => openLib();
   $('#bLog').onclick = openLog; $('#bSet').onclick = openSettings;
   $('#status').onclick = statusMenu;
