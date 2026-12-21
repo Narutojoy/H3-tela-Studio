@@ -1,0 +1,350 @@
+name: Package integrated Studio 2.5 (mobile + multi-root; 2.0-compatible windowed latent split)
+
+on:
+  push:
+    branches:
+      - integration/official-2.5-mobile-multipath-latent
+    paths:
+      - ".github/workflows/package-full-2.5-integrated.yml"
+      - ".github/workflows/build-tela-2.5-integrated.yml"
+      - "README.md"
+      - "tools/**"
+      - "webui/**"
+      - "tests/**"
+      - "scripts/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: package-full-2.5-integrated
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - name: Checkout integrated Studio source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Wait for matching patched engine build
+        id: engine
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $repo = $env:GITHUB_REPOSITORY
+          $encodedSha = [uri]::EscapeDataString($env:EXPECTED_SHA)
+          $headers = @{
+            Accept = "application/vnd.github+json"
+            Authorization = "Bearer $env:GITHUB_TOKEN"
+            "X-GitHub-Api-Version" = "2022-11-28"
+          }
+          Write-Host "Waiting for CUDA 12.8 engine build at $($env:EXPECTED_SHA)"
+          $deadline = (Get-Date).AddMinutes(150)
+          $matched = $null
+          while ((Get-Date) -lt $deadline -and -not $matched) {
+            $runs = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$repo/actions/workflows/build-tela-2.5-integrated.yml/runs?head_sha=$encodedSha&per_page=30"
+            $matching = @($runs.workflow_runs | Where-Object { $_.head_sha -eq $env:EXPECTED_SHA })
+            $matched = $matching | Where-Object { $_.status -eq "completed" -and $_.conclusion -eq "success" } | Select-Object -First 1
+            if (-not $matched) {
+              $failed = $matching | Where-Object { $_.status -eq "completed" -and $_.conclusion -ne "success" } | Select-Object -First 1
+              if ($failed) { throw "Matching CUDA 12.8 engine build failed: $($failed.html_url)" }
+              Write-Host "Matching engine build is not complete yet; checking again in 60 seconds."
+              Start-Sleep -Seconds 60
+            }
+          }
+          if (-not $matched) { throw "No successful patched engine build for $($env:EXPECTED_SHA) before timeout." }
+          "run_id=$($matched.id)" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Using engine workflow run $($matched.id)"
+
+      - name: Download patched CUDA 12.8 engine artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tela-windows-x86_64-cu128-mobile-multipath-latent
+          path: engine-artifact
+          run-id: ${{ steps.engine.outputs.run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+
+      - name: Download official 2.1 full package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url = "https://github.com/FX-FeiHou/H3-tela-Studio/releases/download/v2.1/H3-tela-Studio-Win-2.1-full.zip"
+          $archive = "$env:RUNNER_TEMP\official-2.1-full.zip"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          if ((Get-Item $archive).Length -lt 500MB) { throw "Official 2.1 full package download looks incomplete." }
+          $extract = "$env:RUNNER_TEMP\official-2.1"
+          Expand-Archive -Path $archive -DestinationPath $extract -Force
+          $pkg = Get-ChildItem $extract -Directory | Where-Object {
+            Test-Path (Join-Path $_.FullName "webui\server.py")
+          } | Select-Object -First 1
+          if (-not $pkg) { throw "Could not locate official Studio folder inside the 2.1 full package." }
+          "PACKAGE_ROOT=$($pkg.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Official 2.1 baseline: $($pkg.FullName)"
+
+      - name: Apply official 2.1-to-2.3 patch payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url = "https://github.com/FX-FeiHou/H3-tela-Studio/releases/download/v2.3/H3-tela-Studio-2.1-to-2.3-patch.zip"
+          $archive = "$env:RUNNER_TEMP\official-2.3-update.zip"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $expected = "923f70e6e9476c8538f0f3c7e7f7e358019b6e7e65ed81f77f7d44eb046a8d68"
+          $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "Official 2.3 update SHA256 mismatch: $actual" }
+          if ((Get-Item $archive).Length -lt 100KB) { throw "Official 2.1-to-2.3 patch download looks incomplete." }
+          $extract = "$env:RUNNER_TEMP\official-2.3-update"
+          Expand-Archive -Path $archive -DestinationPath $extract -Force
+          $envelope = Get-Content (Join-Path $extract "manifest.json") -Raw | ConvertFrom-Json
+          $manifestBytes = [Convert]::FromBase64String($envelope.manifest)
+          $plan = [Text.Encoding]::UTF8.GetString($manifestBytes) | ConvertFrom-Json
+          if ($plan.product -ne "h3-tela-studio" -or $plan.version -ne "2.3.0" -or $plan.minimumVersion -ne "2.1.0") { throw "Unexpected official 2.1-to-2.3 patch manifest: $($plan | ConvertTo-Json -Compress)" }
+          $pkg = $env:PACKAGE_ROOT
+          foreach ($item in $plan.files) {
+            $relative = [string]$item.path
+            if ([string]::IsNullOrWhiteSpace($relative) -or $relative.Contains("..") -or $relative.Contains(":") -or $relative.Contains("\")) {
+              throw "Unsafe path in official update manifest: $relative"
+            }
+            $source = Join-Path $extract ("payload\" + ($relative -replace "/", "\"))
+            if (-not (Test-Path $source -PathType Leaf)) { throw "Official update payload missing: $relative" }
+            if ((Get-Item $source).Length -ne [int64]$item.size) { throw "Official update size mismatch: $relative" }
+            $hash = (Get-FileHash $source -Algorithm SHA256).Hash.ToLower()
+            if ($hash -ne [string]$item.sha256) { throw "Official update hash mismatch: $relative" }
+            $destination = Join-Path $pkg ($relative -replace "/", "\")
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
+            Copy-Item $source $destination -Force
+          }
+          Write-Host "Verified and applied official 2.1-to-2.3 update files: $($plan.files.Count)"
+
+      - name: Apply official 2.3-to-2.5 patch payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url = "https://github.com/FX-FeiHou/H3-tela-Studio/releases/download/v2.5/H3-tela-Studio-2.3-to-2.5-patch.zip"
+          $archive = "$env:RUNNER_TEMP\official-2.3-to-2.5-update.zip"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $expected = "647b6e7a2682934bc44c49e67d03bc0c0476a5a4dd7ba13bd4784bd0b7410035"
+          $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "Official 2.3-to-2.5 update SHA256 mismatch: $actual" }
+          if ((Get-Item $archive).Length -lt 100KB) { throw "Official 2.3-to-2.5 patch download looks incomplete." }
+          $extract = "$env:RUNNER_TEMP\official-2.5-update"
+          Expand-Archive -Path $archive -DestinationPath $extract -Force
+          $envelope = Get-Content (Join-Path $extract "manifest.json") -Raw | ConvertFrom-Json
+          $manifestBytes = [Convert]::FromBase64String($envelope.manifest)
+          $plan = [Text.Encoding]::UTF8.GetString($manifestBytes) | ConvertFrom-Json
+          if ($plan.product -ne "h3-tela-studio" -or $plan.version -ne "2.5.0" -or $plan.minimumVersion -ne "2.3.0") { throw "Unexpected official 2.3-to-2.5 patch manifest: $($plan | ConvertTo-Json -Compress)" }
+          $pkg = $env:PACKAGE_ROOT
+          foreach ($item in $plan.files) {
+            $relative = [string]$item.path
+            if ([string]::IsNullOrWhiteSpace($relative) -or $relative.Contains("..") -or $relative.Contains(":") -or $relative.Contains("\\")) {
+              throw "Unsafe path in official update manifest: $relative"
+            }
+            $source = Join-Path $extract ("payload\\" + ($relative -replace "/", "\\"))
+            if (-not (Test-Path $source -PathType Leaf)) { throw "Official update payload missing: $relative" }
+            if ((Get-Item $source).Length -ne [int64]$item.size) { throw "Official update size mismatch: $relative" }
+            $hash = (Get-FileHash $source -Algorithm SHA256).Hash.ToLower()
+            if ($hash -ne [string]$item.sha256) { throw "Official update hash mismatch: $relative" }
+            $destination = Join-Path $pkg ($relative -replace "/", "\\")
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
+            Copy-Item $source $destination -Force
+          }
+          Write-Host "Verified and applied official 2.3-to-2.5 update files: $($plan.files.Count)"
+
+      - name: Overlay integrated Studio source and patched engine
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pkg = $env:PACKAGE_ROOT
+          # The package starts from the official 2.1 + 2.3 + 2.5 payload, but all
+          # integrated Studio runtime files must come from this branch. Without
+          # this overlay the multi-root settings UI/backend and mobile gateway
+          # stay at the official baseline even though the repo contains fixes.
+          $studioWebui = Join-Path $env:GITHUB_WORKSPACE "webui"
+          if (-not (Test-Path (Join-Path $studioWebui "server.py")) -or
+              -not (Test-Path (Join-Path $studioWebui "mobile_server.py")) -or
+              -not (Test-Path (Join-Path $studioWebui "static\app.js"))) {
+            throw "Integrated Studio webui source is incomplete."
+          }
+          Copy-Item (Join-Path $studioWebui "*") (Join-Path $pkg "webui") -Recurse -Force
+          Write-Host "Overlaid integrated Studio webui runtime from commit $env:GITHUB_SHA"
+          $engineZip = Get-ChildItem "engine-artifact" -Filter "*.zip" -File | Select-Object -First 1
+          if (-not $engineZip) { throw "Patched CUDA 12.8 engine ZIP was not downloaded." }
+          $engine = "$env:RUNNER_TEMP\patched-engine"
+          Expand-Archive -Path $engineZip.FullName -DestinationPath $engine -Force
+
+          # Studio's face-white feature uses Depth-Anything graph files shipped by the
+          # official full package. Replacing the entire assets directory with Tela's
+          # engine assets would silently remove these Studio-owned files.
+          $depthSource = Join-Path $pkg "assets\depth"
+          foreach ($name in @("depth_anything_v2_vitl_graph.onnx", "depth_anything_v2_vitl_graph.json")) {
+            if (-not (Test-Path (Join-Path $depthSource $name) -PathType Leaf)) {
+              throw "Official Studio base package is missing assets/depth/$name; refusing to build an incomplete package."
+            }
+          }
+          $depthBackup = Join-Path $env:RUNNER_TEMP "studio-depth-assets"
+          Copy-Item $depthSource $depthBackup -Recurse -Force
+
+          foreach ($dir in @("bin", "lib", "include")) {
+            $source = Join-Path $engine $dir
+            if (-not (Test-Path $source)) { throw "Engine archive is missing $dir." }
+            $target = Join-Path $pkg $dir
+            if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+            Copy-Item $source $target -Recurse -Force
+          }
+
+          # Merge engine-owned assets and presets into the Studio package.
+          # Do not delete the official 2.5 Studio assets (including assets/skill,
+          # depth graphs, and other Studio-managed resources) when overlaying Tela.
+          foreach ($dir in @("assets", "presets")) {
+            $source = Join-Path $engine $dir
+            if (-not (Test-Path $source)) { throw "Engine archive is missing $dir." }
+            $target = Join-Path $pkg $dir
+            New-Item -ItemType Directory -Force -Path $target | Out-Null
+            Copy-Item (Join-Path $source "*") $target -Recurse -Force
+          }
+          Copy-Item (Join-Path $engine "LICENSE") (Join-Path $pkg "bin\LICENSE-tela.txt") -Force
+          Copy-Item (Join-Path $engine "THIRD_PARTY_NOTICES.txt") (Join-Path $pkg "bin\THIRD_PARTY_NOTICES-tela.txt") -Force
+
+          @"
+          小肥猴 H3-tela Studio 2.5.0 · 局域网手机控制 / 多模型目录 / 长视频窗口采样
+
+          安装
+          1. 解压整个压缩包到一个新目录，不要覆盖现有 1.7 或 2.1 安装。
+          2. 双击“小肥猴H3-tela Studio.exe”启动。
+          3. 原有模型、素材、成片和设置不包含在本包内；需要延续旧版数据时，只复制旧版 webui\data、webui\inputs、webui\outputs 到新目录对应位置。
+
+          多模型目录
+          设置 → 模型目录，每行一个模型根目录，按顺序作为搜索优先级。默认预填：
+          %LOCALAPPDATA%\Comfy-Desktop\ComfyUI-Shared\models
+          E:\0programs\comfort_ui_model
+          F:\models
+          可按实际情况修改。支持不同硬盘，不会复制或移动模型文件。
+
+          手机控制
+          桌面端启动后，点击右上角手机图标，扫码或在手机浏览器打开显示的局域网地址，再输入配对令牌。
+          手机和电脑需要已有网络连通。服务只监听检测到的私有 IPv4 地址，使用 HTTP，不要求额外网络组件或 HTTPS 证书。
+          Windows 防火墙首次提示时允许专用网络访问；手机连接不上时，检查是否允许 TCP 8788 入站。
+          普通 HTTP 局域网地址下网页控制正常；浏览器可能禁用 PWA 安装和离线 Service Worker。
+
+          长视频 + Latent 二采
+          保留长视频多窗口、窗口重叠融合和 Latent split 二阶段采样。引擎侧按每个窗口截断第一阶段 sigma schedule，再执行 Latent 放大和第二阶段；不以关闭长视频或改用普通像素超分作为替代。
+          构建流程会检查第一阶段窗口步数截断和第二阶段完整步数交接，并运行引擎 CPU 测试；这些检查不等同于 GPU 画面实测。RTX 4060 实机长视频出片仍需验收。
+
+          版本与更新
+          本包以官方 2.1 完整包为基础，校验并应用官方 2.1→2.3 专用补丁，再加入自定义功能。官方在线更新源已关闭，避免覆盖自定义手机控制、多目录和引擎补丁；后续请使用对应整合版更新包。
+
+          注意：官方项目与引擎的许可条款仍然适用；本整合不改变上游许可范围。
+          "@ | Set-Content -Path (Join-Path $pkg "使用说明.txt") -Encoding UTF8
+
+          @"
+          Studio source commit: $env:GITHUB_SHA
+          Studio base: FX-FeiHou/H3-tela-Studio v2.5 (main 26e257c179b12df09a734e574c441b162c3a2c1f)
+          Tela source: 5fd228e9062d23fe05c63dc1409cdd8e0e5c1285 (0.5.24)
+          Engine: Windows x86_64 / CUDA 12.8 / sm_86, sm_89, sm_120
+          Engine patches: TELA_MODEL_PATHS multi-root; 2.0-compatible windowed stage-one stop and stage-two full-step handoff
+          "@ | Set-Content -Path (Join-Path $pkg "构建信息.txt") -Encoding UTF8
+
+      - name: Validate integrated package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pkg = $env:PACKAGE_ROOT
+          $serverText = Get-Content (Join-Path $pkg "webui\server.py") -Raw
+          $appText = Get-Content (Join-Path $pkg "webui\static\app.js") -Raw
+          if ($serverText -notmatch '"model_dirs"\s*:\s*\[\]' -or
+              $serverText -notmatch 'SETTINGS\["model_dirs"\]\s*=\s*clean') {
+            throw "Integrated multi-root settings backend was not packaged."
+          }
+          if (-not $appText.Contains('model_dirs: $(''#s_models'').value.split')) {
+            throw "Integrated multi-root settings UI was not packaged."
+          }
+          foreach ($path in @(
+            "webui\server.py", "webui\updater.py", "webui\model_paths.py",
+            "webui\mobile_server.py", "webui\mobile\index.html",
+            "webui\static\qrcode.js", "bin\tela.exe",
+            "bin\LICENSE-tela.txt", "bin\THIRD_PARTY_NOTICES-tela.txt",
+            "assets\depth\depth_anything_v2_vitl_graph.onnx",
+            "assets\depth\depth_anything_v2_vitl_graph.json"
+          )) {
+            if (-not (Test-Path (Join-Path $pkg $path))) { throw "Package is missing $path" }
+          }
+          # Official Studio 2.3 skill artwork lives under webui/static/brand/skills,
+          # not assets/skill. Validate the actual upstream paths and installer.
+          $skillDir = Join-Path $pkg "webui\static\brand\skills"
+          if (-not (Test-Path $skillDir -PathType Container)) { throw "Package is missing webui/static/brand/skills." }
+          foreach ($name in @("dance.webp", "drama.webp", "human.webp", "motion.webp", "mv.webp", "refmod.webp")) {
+            if (-not (Test-Path (Join-Path $skillDir $name) -PathType Leaf)) { throw "Package is missing official skill artwork: $name" }
+          }
+          if (-not (Test-Path (Join-Path $pkg "webui\skills_install.py") -PathType Leaf)) { throw "Package is missing webui/skills_install.py." }
+          $version = Get-Content (Join-Path $pkg "webui\version.json") -Raw | ConvertFrom-Json
+          if ($version.version -ne "2.5.0") { throw "Unexpected integrated Studio version: $($version.version)" }
+          python -m py_compile "$pkg\webui\server.py" "$pkg\webui\updater.py" "$pkg\webui\model_paths.py" "$pkg\webui\mobile_server.py"
+          node --check "$pkg\webui\static\app.js"
+          node --check "$pkg\webui\mobile\app.js"
+          node --check "$pkg\webui\mobile\ux-refine.js"
+          node --check "$pkg\webui\mobile\sw.js"
+          $doctorText = (& (Join-Path $pkg "bin\tela.exe") doctor --json 2>$null | Out-String)
+          $doctorExit = $LASTEXITCODE
+          if ($doctorExit -ne 0) { Write-Warning "tela doctor returned exit code $doctorExit; hosted runners have no NVIDIA driver, so GPU diagnostics are informational only." }
+          # A non-zero native exit code is expected on GPU-less hosted runners; clear it so pwsh does not report this validation step as failed after all checks pass.
+          $global:LASTEXITCODE = 0
+          $doctor = $doctorText | ConvertFrom-Json
+          if ($doctor.build.cuda_toolkit -notmatch '^12\.8') { throw "Patched engine was not built with CUDA 12.8: $doctorText" }
+          if ($doctor.media.codec_gazer -ne $true) { Write-Warning "CodecGazer runtime probe is unavailable on the GPU-less hosted runner; shared FFmpeg DLLs are validated below and GPU codec support remains a local RTX 4060 test." }
+          if ($doctor.media.ffmpeg -ne $true -or $doctor.media.ffprobe -ne $true) { throw "Packaged FFmpeg/ffprobe runtime check failed: $doctorText" }
+          $dlls = Get-ChildItem (Join-Path $pkg "bin") -File
+          foreach ($prefix in @("avformat-", "avcodec-", "avutil-")) {
+            if (-not ($dlls | Where-Object { $_.Name.StartsWith($prefix) })) { throw "Missing CodecGazer runtime DLL $prefix" }
+          }
+          foreach ($exe in @("ffmpeg.exe", "ffprobe.exe")) {
+            if (-not (Test-Path (Join-Path $pkg "bin" $exe))) { throw "Missing packaged media executable $exe" }
+          }
+          $hasPatch = $false
+          foreach ($file in (Get-ChildItem -Path (Join-Path $pkg "bin"), (Join-Path $pkg "lib") -File -Recurse)) {
+            try {
+              $bytes = [IO.File]::ReadAllBytes($file.FullName)
+              $ascii = [Text.Encoding]::ASCII.GetString($bytes)
+              if ($ascii.Contains("TELA_MODEL_PATHS")) { $hasPatch = $true; break }
+            } catch {}
+          }
+          if (-not $hasPatch) { throw "Engine binary does not contain the TELA_MODEL_PATHS multi-root marker." }
+          Write-Host "Integrated 2.5 package validation passed."
+
+      - name: Run integration tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m unittest discover -s tests -v
+
+      - name: Create full ZIP and checksum
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Get-ChildItem (Join-Path $env:PACKAGE_ROOT "webui") -Directory -Filter "__pycache__" -Recurse | Remove-Item -Recurse -Force
+          $zip = Join-Path $env:GITHUB_WORKSPACE "dist\H3-tela-Studio-Win-2.5.0-mobile-multipath-latent-full.zip"
+          Compress-Archive -Path $env:PACKAGE_ROOT -DestinationPath $zip -CompressionLevel Optimal -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $([IO.Path]::GetFileName($zip))" | Set-Content (Join-Path $env:GITHUB_WORKSPACE "dist\SHA256.txt") -Encoding ASCII
+          Write-Host "ZIP: $zip"
+          Write-Host "SIZE: $((Get-Item $zip).Length)"
+          Write-Host "SHA256: $hash"
+
+      - name: Upload complete package
+        uses: actions/upload-artifact@v4
+        with:
+          name: H3-tela-Studio-2.5.0-mobile-multipath-latent-full
+          path: |
+            dist/H3-tela-Studio-Win-2.5.0-mobile-multipath-latent-full.zip
+            dist/SHA256.txt
+          if-no-files-found: error
+          retention-days: 14
