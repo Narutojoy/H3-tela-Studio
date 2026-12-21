@@ -1,4 +1,4 @@
-name: Validate official 2.3 integrated Studio
+name: Validate official 2.5 integrated Studio
 
 on:
   push:
