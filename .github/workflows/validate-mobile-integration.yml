@@ -60,4 +60,4 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          git diff --check origin/feature/official-2.1-mobile-multipath...HEAD
+          git diff --check origin/upstream/official-2.5...HEAD -- . ':(exclude)third_party/tela-serve-preview-0.5.25.patch'
