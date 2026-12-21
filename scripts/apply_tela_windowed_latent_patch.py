@@ -109,14 +109,36 @@ replace_once(
 )
 replace_once(
     "native/src/models/h3/dit_windowed.cpp",
+    "    if (sub) {\\n"
+    "      d1_video = acc_video;\\n"
+    "      d1_audio = acc_audio;\\n"
+    "      const StepCoeffs sc = substep_coeffs(base.sampler, base.sigmas, step);\\n"
+    "      for (std::size_t i = 0; i < ctx.total_v_floats; ++i) x_mid_video[i] = sc.c_x * x_video[i] + sc.w0 * d1_video[i];\\n"
+    "      for (std::size_t i = 0; i < ctx.total_a_floats; ++i) x_mid_audio[i] = sc.c_x * x_audio[i] + sc.w0 * d1_audio[i];\\n"
+    "      eval_joint_stage(eval_idx + 1, ctx.evals[std::size_t(eval_idx + 1)], x_mid_video, x_mid_audio, seam_sum, seam_max, seam_pairs);\\n"
+    "      apply_host_step(base, ctx, step, step_coeffs(base.sampler, base.sigmas, step, base.shift_video),\\n"
+    "                      acc_video, acc_audio, &d1_video, &d1_audio, x_video, x_audio);\\n"
+    "    } else {\\n"
+    "      apply_host_step(base, ctx, step, step_coeffs(base.sampler, base.sigmas, step, base.shift_video),\\n"
+    "                      acc_video, acc_audio, nullptr, nullptr, x_video, x_audio);\\n"
+    "    }",
+    "    const bool stop_here = base.stop_after_step > 0 && step + 1 == ctx.steps;\\n"
     "    if (stop_here) {\\n"
     "      x_video = acc_video;\\n"
     "      x_audio = acc_audio;\\n"
-    "    } else if (sub) {",
-    "    if (stop_here) {\\n"
-    "      x_video = acc_video;\\n"
-    "      x_audio = acc_audio;\\n"
-    "    } else if (sub) {"
+    "    } else if (sub) {\\n"
+    "      d1_video = acc_video;\\n"
+    "      d1_audio = acc_audio;\\n"
+    "      const StepCoeffs sc = substep_coeffs(base.sampler, base.sigmas, step);\\n"
+    "      for (std::size_t i = 0; i < ctx.total_v_floats; ++i) x_mid_video[i] = sc.c_x * x_video[i] + sc.w0 * d1_video[i];\\n"
+    "      for (std::size_t i = 0; i < ctx.total_a_floats; ++i) x_mid_audio[i] = sc.c_x * x_audio[i] + sc.w0 * d1_audio[i];\\n"
+    "      eval_joint_stage(eval_idx + 1, ctx.evals[std::size_t(eval_idx + 1)], x_mid_video, x_mid_audio, seam_sum, seam_max, seam_pairs);\\n"
+    "      apply_host_step(base, ctx, step, step_coeffs(base.sampler, base.sigmas, step, base.shift_video),\\n"
+    "                      acc_video, acc_audio, &d1_video, &d1_audio, x_video, x_audio);\\n"
+    "    } else {\\n"
+    "      apply_host_step(base, ctx, step, step_coeffs(base.sampler, base.sigmas, step, base.shift_video),\\n"
+    "                      acc_video, acc_audio, nullptr, nullptr, x_video, x_audio);\\n"
+    "    }"
 )
 # Match the proven 2.0 window sampler: preserve full sigma arrays in the
 # per-window requests, while bounding WindowContext steps/evals and progress
