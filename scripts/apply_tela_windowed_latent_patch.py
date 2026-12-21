@@ -109,13 +109,13 @@ replace_once(
 )
 replace_once(
     "native/src/models/h3/dit_windowed.cpp",
-    "    eval_joint_stage(eval_idx, ctx.evals[std::size_t(eval_idx)], x_video, x_audio, seam_sum, seam_max, seam_pairs);\\n"
+    "    eval_joint_stage(eval_idx, ctx.evals[std::size_t(eval_idx)], x_video, x_audio, seam_sum, seam_max, seam_pairs);\n"
     "    if (sub) {",
-    "    eval_joint_stage(eval_idx, ctx.evals[std::size_t(eval_idx)], x_video, x_audio, seam_sum, seam_max, seam_pairs);\\n"
-    "    const bool stop_here = base.stop_after_step > 0 && step + 1 == ctx.steps;\\n"
-    "    if (stop_here) {\\n"
-    "      x_video = acc_video;\\n"
-    "      x_audio = acc_audio;\\n"
+    "    eval_joint_stage(eval_idx, ctx.evals[std::size_t(eval_idx)], x_video, x_audio, seam_sum, seam_max, seam_pairs);\n"
+    "    const bool stop_here = base.stop_after_step > 0 && step + 1 == ctx.steps;\n"
+    "    if (stop_here) {\n"
+    "      x_video = acc_video;\n"
+    "      x_audio = acc_audio;\n"
     "    } else if (sub) {"
 )
 # Match the proven 2.0 window sampler: preserve full sigma arrays in the
