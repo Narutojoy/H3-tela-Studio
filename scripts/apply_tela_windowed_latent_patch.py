@@ -77,6 +77,47 @@ replace_once(
     "                            s.stage2_gazes ? &*s.stage2_gazes : nullptr, s.stage2_gaze_ms, eff_budget, 0, stream, s, out);"
 )
 
+# Restore the 2.0 split-stage terminal-state invariant. At the final stage-1
+# step the denoised prediction is the handoff latent; do not advance it through
+# the ordinary sampler update to the next sigma.
+replace_once(
+    "native/src/models/h3/dit_windowed.cpp",
+    "      eval_stage(eval_idx + 1, ctx.evals[std::size_t(eval_idx + 1)], b.denoised);\\n"
+    "      steps::linear(b.x, b.denoised, b.res_prev, nullptr, nullptr, ctx.win_floats, coeffs, stream);",
+    "      eval_stage(eval_idx + 1, ctx.evals[std::size_t(eval_idx + 1)], b.denoised);\\n"
+    "      const bool stop_here = base.stop_after_step > 0 && step + 1 == ctx.steps;\\n"
+    "      if (!stop_here)\\n"
+    "        steps::linear(b.x, b.denoised, b.res_prev, nullptr, nullptr, ctx.win_floats, coeffs, stream);\\n"
+    "      else\\n"
+    "        CUDA_CHECK(cudaMemcpyAsync(b.x, b.denoised, ctx.win_floats * sizeof(float), cudaMemcpyDeviceToDevice, stream));"
+)
+replace_once(
+    "native/src/models/h3/dit_windowed.cpp",
+    "    } else {\\n"
+    "      if (coeffs.c_eps != 0.f) stage_phase1_step_noise(b, base, ctx, win, step, st, stream);\\n"
+    "      steps::linear(b.x, b.denoised, hist.d1(step), hist.d2(step), coeffs.c_eps != 0.f ? b.latents.step_noise : nullptr,\\n"
+    "                    ctx.win_floats, coeffs, stream);",
+    "    } else {\\n"
+    "      const bool stop_here = base.stop_after_step > 0 && step + 1 == ctx.steps;\\n"
+    "      if (!stop_here) {\\n"
+    "        if (coeffs.c_eps != 0.f) stage_phase1_step_noise(b, base, ctx, win, step, st, stream);\\n"
+    "        steps::linear(b.x, b.denoised, hist.d1(step), hist.d2(step), coeffs.c_eps != 0.f ? b.latents.step_noise : nullptr,\\n"
+    "                      ctx.win_floats, coeffs, stream);\\n"
+    "      } else {\\n"
+    "        CUDA_CHECK(cudaMemcpyAsync(b.x, b.denoised, ctx.win_floats * sizeof(float), cudaMemcpyDeviceToDevice, stream));\\n"
+    "      }"
+)
+replace_once(
+    "native/src/models/h3/dit_windowed.cpp",
+    "    if (stop_here) {\\n"
+    "      x_video = acc_video;\\n"
+    "      x_audio = acc_audio;\\n"
+    "    } else if (sub) {",
+    "    if (stop_here) {\\n"
+    "      x_video = acc_video;\\n"
+    "      x_audio = acc_audio;\\n"
+    "    } else if (sub) {"
+)
 # Match the proven 2.0 window sampler: preserve full sigma arrays in the
 # per-window requests, while bounding WindowContext steps/evals and progress
 # to stage 1. The stage-two handoff uses a full schedule and stop_after_step=0.
