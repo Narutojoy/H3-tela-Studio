@@ -7,13 +7,10 @@ on:
     paths:
       - ".github/workflows/package-full-2.5-integrated.yml"
       - ".github/workflows/build-tela-2.5-integrated.yml"
-      - "third_party/**"
+      - "third_party/tela-serve-preview-0.5.25.patch"
       - "engine-patches/**"
-      - "README.md"
-      - "tools/**"
-      - "webui/**"
-      - "tests/**"
-      - "scripts/**"
+      - "scripts/apply_tela_multi_model_paths.ps1"
+      - "scripts/apply_tela_windowed_latent_patch.py"
   workflow_dispatch:
 
 permissions:
