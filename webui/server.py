@@ -1832,6 +1832,10 @@ class TelaServe:
                 if te_pick and te_pick.is_file():
                     cmd += ["--text-encoder", ascii_path(te_pick)]   # 自选的文本编码器直接指给 tela，格式由它自己认
             extra = (SETTINGS.get("extra_args") or "").split()
+            # 0.5+ 的异步视频 API 需要读取 Studio 已上传到 INPUTS 的本地参考文件。
+            # 服务只绑定 127.0.0.1，不向局域网开放任意本地路径读取。
+            if tela_caps()["new"] and "--allow-local-paths" not in extra:
+                cmd += ["--allow-local-paths"]
             cmd += extra + ["--listen", f"127.0.0.1:{SETTINGS['tela_port']}"]
             self._push("$ " + " ".join(f'"{c}"' if " " in c else c for c in cmd))
             self.last_launch = (list(cmd), {k: env.get(k, "") for k in ("TELA_CACHE", "TEMP", "TMP")})
@@ -1917,6 +1921,119 @@ class TelaServe:
                 return json.loads(e.read().decode("utf-8"))
             except Exception:
                 return {"ok": False, "error": f"HTTP {e.code}"}
+
+    def get_json(self, path, timeout=8):
+        req = urllib.request.Request(TELA_URL + path, headers={"Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            try:
+                body = json.loads(e.read().decode("utf-8"))
+            except Exception:
+                body = {}
+            body.setdefault("http_status", e.code)
+            return body
+
+    def get_bytes(self, path, timeout=8):
+        req = urllib.request.Request(TELA_URL + path, headers={"Accept": "image/png"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read(), dict(r.headers.items())
+        except urllib.error.HTTPError as e:
+            return b"", dict(e.headers.items()) if e.headers else {}
+
+    def download(self, path, destination, timeout=3600):
+        req = urllib.request.Request(TELA_URL + path, headers={"Accept": "video/mp4"})
+        destination = Path(destination)
+        temp = destination.with_suffix(destination.suffix + ".part")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as response, open(temp, "wb") as stream:
+                while True:
+                    chunk = response.read(1 << 20)
+                    if not chunk:
+                        break
+                    stream.write(chunk)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if not temp.exists() or not temp.stat().st_size:
+                raise RuntimeError("tela 返回了空视频文件")
+            os.replace(temp, destination)
+        except Exception:
+            try:
+                temp.unlink()
+            except OSError:
+                pass
+            raise
+
+    def render_video(self, request, output, job):
+        """Use Tela's async video API so the latest sampler preview is available while rendering."""
+        body = dict(request)
+        body.pop("out", None)  # /v1/videos manages its own artifact path.
+        body["preview"] = body.get("preview") or "auto"
+        submitted = self.post("/v1/videos", body, timeout=30)
+        ident = str(submitted.get("id") or "").strip()
+        if not ident:
+            error = submitted.get("error") or submitted.get("message") or "tela 没有返回异步视频任务 ID"
+            raise RuntimeError(str(error))
+        job["tela_video_id"] = ident
+        job["tela_pct"] = 0
+        job["preview_seq"] = 0
+        log(f"tela 异步视频任务已提交 · {ident[:8]} · 采样预览已请求")
+        last_preview_seq = 0
+        missing_status = 0
+        while True:
+            if job.get("cancel"):
+                # 任务取消沿用 Studio 原有语义：不重复提交、不丢失上游状态。
+                # 当前 Tela API 不提供独立 cancel 路由；等待原任务返回后由 worker 收尾。
+                pass
+            state = self.get_json(f"/v1/videos/{urllib.parse.quote(ident, safe='')}", timeout=8)
+            status = str(state.get("status") or "").lower()
+            if not status:
+                missing_status += 1
+                if missing_status >= 8:
+                    raise RuntimeError(str(state.get("error") or "连续无法读取 tela 异步视频任务状态"))
+                time.sleep(0.5)
+                continue
+            missing_status = 0
+            pct = state.get("progress")
+            try:
+                job["tela_pct"] = max(0, min(100, float(pct))) if pct is not None else job.get("tela_pct", 0)
+            except (TypeError, ValueError):
+                pass
+            job["stage"] = "采样" if status == "in_progress" else ("排队" if status == "queued" else job.get("stage", "编码"))
+            if state.get("preview_available"):
+                frame, headers = self.get_bytes(f"/v1/videos/{urllib.parse.quote(ident, safe='')}/preview", timeout=8)
+                if frame.startswith(b"\x89PNG\r\n\x1a\n"):
+                    try:
+                        seq = int(headers.get("X-Tela-Preview-Seq") or state.get("preview_seq") or 0)
+                    except (TypeError, ValueError):
+                        seq = 0
+                    if seq != last_preview_seq:
+                        preview_path = CACHE / f"{job['id']}-tela-live-preview.png"
+                        temp = preview_path.with_suffix(preview_path.suffix + ".part")
+                        temp.write_bytes(frame)
+                        os.replace(temp, preview_path)
+                        job["preview_path"] = str(preview_path)
+                        job["preview_seq"] = seq
+                        try:
+                            job["preview_step"] = int(headers.get("X-Tela-Preview-Step") or 0)
+                            job["preview_steps"] = int(headers.get("X-Tela-Preview-Steps") or 0)
+                        except (TypeError, ValueError):
+                            job["preview_step"], job["preview_steps"] = 0, 0
+                        job["preview_updated_at"] = time.time()
+                        last_preview_seq = seq
+            if status == "completed":
+                self.download(f"/v1/videos/{urllib.parse.quote(ident, safe='')}/content", output)
+                return {"ok": True, "out": str(output), "task_id": ident,
+                        "progress": 100, "preview_seq": last_preview_seq}
+            if status == "failed":
+                error = state.get("error") or state.get("message") or "tela 视频生成失败"
+                raise RuntimeError(str(error))
+            if status not in ("queued", "in_progress"):
+                raise RuntimeError(f"tela 返回未知视频任务状态：{status}")
+            time.sleep(0.5)
 
 
 TELA = TelaServe()
@@ -2575,11 +2692,24 @@ def run_job(job):
         req["crf"] = 0 if job.get("cut") else out_crf()
     job["request_sent"] = req
     log("已发给 tela，开始生成…")
-    res = TELA.post("/render", req)
-    if ch and req.get("first_frame") and not res.get("ok") and not job.get("cancel"):
-        log(f"带首帧生成失败（{res.get('error') or '未知错误'}），去掉首帧再试一次")
-        req.pop("first_frame", None)
+    if ext == ".mp4" and tela_caps().get("new"):
+        try:
+            res = TELA.render_video(req, out, job)
+        except Exception as first_error:
+            if ch and req.get("first_frame") and not job.get("cancel"):
+                log(f"带首帧生成失败（{first_error}），去掉首帧再试一次")
+                req.pop("first_frame", None)
+                job["request_sent"] = req
+                res = TELA.render_video(req, out, job)
+            else:
+                raise
+    else:
+        # H3 图片任务和旧版 tela 保持原有同步接口，不改变其生成路径。
         res = TELA.post("/render", req)
+        if ch and req.get("first_frame") and not res.get("ok") and not job.get("cancel"):
+            log(f"带首帧生成失败（{res.get('error') or '未知错误'}），去掉首帧再试一次")
+            req.pop("first_frame", None)
+            res = TELA.post("/render", req)
     if job.get("cancel"):
         raise RuntimeError("已取消")
     if not res.get("ok"):
@@ -2767,6 +2897,13 @@ def job_brief(job):
         "render_elapsed": round(now - job["render_started"], 1) if job.get("render_started") else 0,
         "thumb": job.get("thumb"), "chain": job.get("chain"),
         "steps": req_steps(req), "windowed": bool(req.get("window_frames")),
+        "tela_pct": job.get("tela_pct"),
+        "preview_url": (f"/api/jobs/{job['id']}/preview?seq={job.get('preview_seq', 0)}"
+                        if job.get("preview_path") and Path(job["preview_path"]).is_file() else ""),
+        "preview_seq": job.get("preview_seq", 0),
+        "preview_step": job.get("preview_step", 0),
+        "preview_steps": job.get("preview_steps", 0),
+        "preview_updated_at": job.get("preview_updated_at", 0),
     }
 
 
@@ -2883,6 +3020,14 @@ class Handler(BaseHTTPRequestHandler):
             if p:
                 return self.send_file(p, download=q.get("dl", ["0"])[0] == "1")
             return self.send_json({"ok": False, "error": "not found"}, 404)
+        preview_match = re.fullmatch(r"/api/jobs/([0-9a-f]{32})/preview", path)
+        if preview_match:
+            current = CURRENT.get("job")
+            if current and current.get("id") == preview_match.group(1):
+                preview_path = safe_file(current.get("preview_path") or "")
+                if preview_path:
+                    return self.send_file(preview_path)
+            return self.send_json({"ok": False, "error": "preview not found"}, 404)
         if path == "/api/config":
             return self.send_json({"ok": True, "models_dir": str(models_dir()), **scan_models()})
         if path == "/api/settings":
