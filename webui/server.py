@@ -3913,7 +3913,7 @@ class Handler(BaseHTTPRequestHandler):
                     temp.write(data)
                     temp_path = temp.name
                 converted = subprocess.run(
-                    ["ffmpeg", "-hide_banner", "-loglevel", "error", " -sseof", "-0.2",
+                    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-sseof", "-0.2",
                      "-i", temp_path, "-frames:v", "1", "-f", "image2pipe",
                      "-vcodec", "png", "pipe:1"],
                     capture_output=True, timeout=15, creationflags=NOFLAGS)
