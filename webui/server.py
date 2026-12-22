@@ -2666,9 +2666,6 @@ class TelaServe:
         返回 {"ok": True, "out", "frames", "width", "height", 各段耗时} 或 {"ok": False, "error"}。"""
         out = Path(req["out"])
         body = {k: v for k, v in req.items() if k != "out"}
-        # Sampling preview is configured on `tela serve` (--preview), not accepted in the /v1/videos HTTP body.
-        # Ignore any stale/client-supplied field so older Tela builds do not reject the whole generation request.
-        body.pop("preview", None)
         if body.get("options"):
             body["options"] = tela_asset_opts(body["options"])
         if image:
