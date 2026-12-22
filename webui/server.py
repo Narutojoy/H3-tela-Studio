@@ -3910,17 +3910,27 @@ class Handler(BaseHTTPRequestHandler):
             return
         content_type = "video/mp4"
         if as_png:
+            temp_path = None
             try:
+                with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as temp:
+                    temp.write(data)
+                    temp_path = temp.name
                 converted = subprocess.run(
-                    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", "pipe:0",
+                    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", temp_path,
                      "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"],
-                    input=data, capture_output=True, timeout=15, creationflags=NOFLAGS)
+                    capture_output=True, timeout=15, creationflags=NOFLAGS)
                 if converted.returncode != 0 or not converted.stdout:
                     return self.send_json({"ok": False, "error": "采样预览转 PNG 失败"}, 502)
                 data = converted.stdout
                 content_type = "image/png"
             except Exception as e:
                 return self.send_json({"ok": False, "error": "采样预览转 PNG 失败：" + str(e)[:160]}, 502)
+            finally:
+                if temp_path:
+                    try:
+                        os.unlink(temp_path)
+                    except OSError:
+                        pass
         self.send_response(200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
