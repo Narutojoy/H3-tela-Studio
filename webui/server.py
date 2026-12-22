@@ -1819,7 +1819,7 @@ class TelaServe:
             # because the HTTP API rejects that CLI-only option.
             preview_mode = "off"
             try:
-                vm = re.match(r"^(\\d+)\\.(\\d+)\\.(\\d+)", engine_info().get("version") or "")
+                vm = re.match(r"^(\d+)\.(\d+)\.(\d+)", engine_info().get("version") or "")
                 if vm and tuple(map(int, vm.groups())) >= (0, 5, 22):
                     preview_mode = "auto"
             except Exception:
