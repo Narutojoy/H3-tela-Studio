@@ -3772,7 +3772,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
-    def job_preview(self, jid, have):
+    def job_preview(self, jid, have, as_png=False):
         """正在跑的任务的采样预览：转发 tela 的 GET /v1/videos/{id}/preview（一小段没声音的 mp4）。
         204 = 还没有新的一步；404 = 这版 tela 没有预览或设置里关了，界面就不再问了。"""
         cur = CURRENT["job"]
@@ -3797,7 +3797,31 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         self.send_response(200)
-        self.send_header("Content-Type", "video/mp4")
+        content_type = "video/mp4"
+        if as_png:
+            temp_path = None
+            try:
+                with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as temp:
+                    temp.write(data)
+                    temp_path = temp.name
+                converted = subprocess.run(
+                    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-sseof", "-0.2",
+                     "-i", temp_path, "-frames:v", "1", "-f", "image2pipe",
+                     "-vcodec", "png", "pipe:1"],
+                    capture_output=True, timeout=15, creationflags=NOFLAGS)
+                if converted.returncode != 0 or not converted.stdout:
+                    return self.send_json({"ok": False, "error": "preview PNG conversion failed"}, 502)
+                data = converted.stdout
+                content_type = "image/png"
+            except Exception as e:
+                return self.send_json({"ok": False, "error": "preview PNG conversion failed: " + str(e)[:160]}, 502)
+            finally:
+                if temp_path:
+                    try:
+                        os.unlink(temp_path)
+                    except OSError:
+                        pass
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Step", hdr["step"])
@@ -3950,7 +3974,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/status":
             return self.send_json(self.status())
         if path == "/api/preview":
-            return self.job_preview(q.get("id", [""])[0], q.get("have", [""])[0])
+            return self.job_preview(q.get("id", [""])[0], q.get("have", [""])[0],
+                                    q.get("format", [""])[0].lower() == "png")
         if path == "/api/log":
             return self.send_json({"ok": True, "lines": list(TELA.log)[-300:]})
         if path == "/api/agent/next":
