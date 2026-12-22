@@ -1979,7 +1979,11 @@ class TelaServe:
             raise RuntimeError(str(error))
         job["tela_video_id"] = ident
         job["tela_pct"] = 0
+        job["preview_path"] = ""
         job["preview_seq"] = 0
+        job["preview_step"] = 0
+        job["preview_steps"] = 0
+        job["preview_updated_at"] = 0
         log(f"tela 异步视频任务已提交 · {ident[:8]} · 采样预览已请求")
         last_preview_seq = 0
         missing_status = 0
