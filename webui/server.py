@@ -1992,7 +1992,14 @@ class TelaServe:
                 # 任务取消沿用 Studio 原有语义：不重复提交、不丢失上游状态。
                 # 当前 Tela API 不提供独立 cancel 路由；等待原任务返回后由 worker 收尾。
                 pass
-            state = self.get_json(f"/v1/videos/{urllib.parse.quote(ident, safe='')}", timeout=8)
+            try:
+                state = self.get_json(f"/v1/videos/{urllib.parse.quote(ident, safe='')}", timeout=8)
+            except Exception as exc:
+                missing_status += 1
+                if missing_status >= 8:
+                    raise RuntimeError(f"连续无法读取 tela 异步视频任务状态：{exc}") from exc
+                time.sleep(0.5)
+                continue
             status = str(state.get("status") or "").lower()
             if not status:
                 missing_status += 1
@@ -2008,7 +2015,10 @@ class TelaServe:
                 pass
             job["stage"] = "采样" if status == "in_progress" else ("排队" if status == "queued" else job.get("stage", "编码"))
             if state.get("preview_available"):
-                frame, headers = self.get_bytes(f"/v1/videos/{urllib.parse.quote(ident, safe='')}/preview", timeout=8)
+                try:
+                    frame, headers = self.get_bytes(f"/v1/videos/{urllib.parse.quote(ident, safe='')}/preview", timeout=8)
+                except Exception:
+                    frame, headers = b"", {}
                 if frame.startswith(b"\x89PNG\r\n\x1a\n"):
                     try:
                         seq = int(headers.get("X-Tela-Preview-Seq") or state.get("preview_seq") or 0)
