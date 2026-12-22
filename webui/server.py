@@ -3916,8 +3916,9 @@ class Handler(BaseHTTPRequestHandler):
                     temp.write(data)
                     temp_path = temp.name
                 converted = subprocess.run(
-                    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", temp_path,
-                     "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"],
+                    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-sseof", "-0.05",
+                     "-i", temp_path, "-frames:v", "1", "-f", "image2pipe",
+                     "-vcodec", "png", "pipe:1"],
                     capture_output=True, timeout=15, creationflags=NOFLAGS)
                 if converted.returncode != 0 or not converted.stdout:
                     return self.send_json({"ok": False, "error": "采样预览转 PNG 失败"}, 502)
