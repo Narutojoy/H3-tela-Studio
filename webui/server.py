@@ -1814,7 +1814,17 @@ class TelaServe:
             for f, st, mode in map(lora_key, loras):
                 cmd += ["--lora", f"{lora_arg(f)}:{st}" + (f":{mode}" if mode else "")]
             self.spark = "off" if SETTINGS.get("spark") == "off" else "on"
-            cmd += ["--spark", self.spark, "--preview", "off"]
+            # Live sampler previews require Tela 0.5.22+ (TAEH3 preview support).
+            # Keep preview disabled on older engines; never send preview in HTTP JSON,
+            # because the HTTP API rejects that CLI-only option.
+            preview_mode = "off"
+            try:
+                vm = re.match(r"^(\\d+)\\.(\\d+)\\.(\\d+)", engine_info().get("version") or "")
+                if vm and tuple(map(int, vm.groups())) >= (0, 5, 22):
+                    preview_mode = "auto"
+            except Exception:
+                pass
+            cmd += ["--spark", self.spark, "--preview", preview_mode]
             if tela_caps().get("reblock") and SETTINGS.get("spark_reuse") in ("on", "off"):
                 cmd += ["--spark-reblock-reuse", SETTINGS["spark_reuse"]]
             if SETTINGS.get("vram_budget", "auto") != "auto":
@@ -1971,7 +1981,8 @@ class TelaServe:
         """Use Tela's async video API so the latest sampler preview is available while rendering."""
         body = dict(request)
         body.pop("out", None)  # /v1/videos manages its own artifact path.
-        body["preview"] = body.get("preview") or "auto"
+        # preview is a serve-level CLI setting, not an allowed HTTP JSON option.
+        body.pop("preview", None)
         submitted = self.post("/v1/videos", body, timeout=30)
         ident = str(submitted.get("id") or "").strip()
         if not ident:
@@ -1984,7 +1995,7 @@ class TelaServe:
         job["preview_step"] = 0
         job["preview_steps"] = 0
         job["preview_updated_at"] = 0
-        log(f"tela 异步视频任务已提交 · {ident[:8]} · 采样预览已请求")
+        log(f"tela 异步视频任务已提交 · {ident[:8]} · 服务端预览模式：{engine_info().get('version') or '未知版本'}")
         last_preview_seq = 0
         missing_status = 0
         while True:
