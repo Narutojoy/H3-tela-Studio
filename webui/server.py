@@ -2016,6 +2016,7 @@ class TelaServe:
                         seq = 0
                     if seq != last_preview_seq:
                         preview_path = CACHE / f"{job['id']}-tela-live-preview.png"
+                        preview_path.parent.mkdir(parents=True, exist_ok=True)
                         temp = preview_path.with_suffix(preview_path.suffix + ".part")
                         temp.write_bytes(frame)
                         os.replace(temp, preview_path)
