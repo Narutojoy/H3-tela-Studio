@@ -7,7 +7,19 @@ on:
     paths:
       - ".github/workflows/package-full-2.8-integrated.yml"
       - ".github/workflows/build-tela-2.8-integrated.yml"
+      - "webui/server.py"
+      - "webui/updater.py"
+      - "webui/update-sources.json"
+      - "webui/tela_errors.py"
+      - "webui/model_paths.py"
+      - "webui/mobile_server.py"
+      - "webui/mobile/**"
       - "webui/static/app.js"
+      - "webui/static/qrcode.js"
+      - "webui/static/qrcode-LICENSE.txt"
+      - "scripts/**"
+      - "engine-patches/**"
+      - "tests/**"
   workflow_dispatch:
 
 permissions:
