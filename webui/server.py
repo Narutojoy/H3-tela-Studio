@@ -4661,12 +4661,22 @@ class Handler(BaseHTTPRequestHandler):
         return self._queue_from_history(make_dub_job, "配音")
 
     def post_api_upscale(self):
-        """给历史里的一条成片单独超分。"""
+        """给历史成片或刚上传的视频单独超分。"""
         body = self.read_json()
-        with HIST_LOCK:
-            src = next((h for h in HISTORY if h.get("id") == body.get("id")), None)
-        if not src:
-            return self.send_json({"ok": False, "error": "找不到这条记录"}, 404)
+        src = None
+        if body.get("id"):
+            with HIST_LOCK:
+                src = next((h for h in HISTORY if h.get("id") == body.get("id")), None)
+            if not src:
+                return self.send_json({"ok": False, "error": "找不到这条记录"}, 404)
+        elif body.get("path"):
+            path = safe_file(body.get("path"))
+            if not path or not path.is_file() or kind_of(path.name) != "video":
+                return self.send_json({"ok": False, "error": "上传的视频文件不存在或不是视频"}, 400)
+            # 上传素材不在历史记录中：包装成已完成的输入视频，走同一条独立超分队列。
+            src = {"id": None, "out": str(path), "status": "done", "tab": "ref", "profile": {}, "poster": None}
+        else:
+            return self.send_json({"ok": False, "error": "请先选择历史视频或上传一个视频"}, 400)
         try:
             job = make_ups_job(src, str(body.get("name") or "relayvsr"), body.get("params") or {})
         except RuntimeError as e:
