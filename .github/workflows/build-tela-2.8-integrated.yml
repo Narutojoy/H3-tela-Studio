@@ -13,7 +13,7 @@ on:
       - ".github/workflows/package-full-2.8-integrated.yml"
   pull_request:
     branches:
-      - integration/official-2.5-mobile-multipath-latent
+      - integration/official-2.8-mobile-multipath-latent
     paths:
       - "engine-patches/**"
       - "third_party/tela-serve-preview-0.6.0.patch"
