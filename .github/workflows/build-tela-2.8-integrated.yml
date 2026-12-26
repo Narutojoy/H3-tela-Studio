@@ -28,7 +28,7 @@ permissions:
 
 concurrency:
   # Keep push and pull_request validation runs independent; otherwise one cancels the other.
-  group: build-tela-2.8-${{ github.event_name }}-${{ github.ref }}
+  group: build-tela-2.8-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
