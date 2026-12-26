@@ -5,10 +5,12 @@
 """
 import errno
 import hashlib
+import ipaddress
 import json
 import mimetypes
 import os
 import re
+import secrets
 import shutil
 import socket
 import struct
@@ -28,6 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # 自带的精简版 Python 不会自动把脚本目录加进来
 import updater
 import tela_errors
+from model_paths import compatibility_link_path
 
 ROOT = Path(__file__).resolve().parent            # .../H3-tela/webui
 TELA_HOME = ROOT.parent                           # .../H3-tela
@@ -50,6 +53,12 @@ os.environ["PATH"] = os.pathsep.join([str(TELA_HOME / "ffmpeg"), str(TELA_HOME /
 OWN_MODELS = TELA_HOME / "models"                 # 项目自带的模型目录：H3-tela/models（结构同 ComfyUI 的 models）
 OWN_TELA = TELA_HOME / "bin" / ("tela.exe" if os.name == "nt" else "tela")
 
+DEFAULT_MODEL_ROOTS = [
+    Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "Comfy-Desktop" / "ComfyUI-Shared" / "models",
+    Path(r"E:\0programs\comfort_ui_model"),
+    Path(r"F:\models"),
+]
+
 
 def _arg(name):
     """命令行参数 --name value / --name=value；没有返回 None。"""
@@ -71,7 +80,9 @@ AUTH_TOKEN = hashlib.sha256(("h3tela-studio|" + PASSWORD).encode("utf-8")).hexdi
 
 DEFAULT_SETTINGS = {
     "tela_exe": "",       # 留空 = 项目自带的 bin/tela.exe
-    "models_dir": "",     # 留空 = 项目自带的 models 文件夹
+    "models_dir": "",     # 旧版单目录设置，保留兼容
+    "model_dirs": [],     # 多模型根目录，按优先级排列
+    "model_dirs_migrated": False,  # 一次性迁移标记，避免用户删掉默认目录后又被自动加回
     "tela_port": 8765,
     "webui_port": 8770,
     "vram_budget": "auto",
@@ -108,6 +119,26 @@ def save_json(path, obj):
 
 
 SETTINGS = {**DEFAULT_SETTINGS, **load_json(SETTINGS_FILE, {})}
+# 一次性迁移：保留旧版/实验版已有目录，再补齐三个默认根目录；以后尊重用户自己的删改。
+_saved_settings = load_json(SETTINGS_FILE, {})
+if not _saved_settings.get("model_dirs_migrated"):
+    existing_roots = _saved_settings.get("model_dirs") if isinstance(_saved_settings.get("model_dirs"), list) else []
+    legacy_root = str(_saved_settings.get("models_dir") or "").strip().strip('"')
+    defaults = [str(x) for x in DEFAULT_MODEL_ROOTS]
+    ordered = list(existing_roots) + ([legacy_root] if legacy_root else []) + defaults
+    seen_roots = set()
+    SETTINGS["model_dirs"] = []
+    for value in ordered:
+        value = str(value or "").strip().strip('"')
+        if not value:
+            continue
+        key = os.path.normcase(os.path.abspath(os.path.expandvars(os.path.expanduser(value))))
+        if key not in seen_roots:
+            seen_roots.add(key)
+            SETTINGS["model_dirs"].append(value)
+    SETTINGS["model_dirs_migrated"] = True
+if SETTINGS.get("model_dirs"):
+    SETTINGS["models_dir"] = SETTINGS["model_dirs"][0]
 # 以前会把自带 tela 的完整路径存进设置，文件夹一挪就失效。存的就是自带那份的，改回留空
 if SETTINGS.get("tela_exe") and Path(SETTINGS["tela_exe"]).name.lower() == "tela.exe" and not Path(SETTINGS["tela_exe"]).exists() and OWN_TELA.exists():
     SETTINGS["tela_exe"] = ""
@@ -237,68 +268,96 @@ def pick_tela_port():
     return port
 
 
+def model_roots():
+    """按优先级返回模型根目录；兼容旧版 models_dir 设置。"""
+    raw = SETTINGS.get("model_dirs")
+    if not isinstance(raw, list) or not raw:
+        raw = [SETTINGS.get("models_dir") or os.environ.get("TELA_STUDIO_MODELS", "").strip() or str(OWN_MODELS)]
+    roots, seen = [], set()
+    for value in raw:
+        d = str(value or "").strip().strip('"')
+        if not d:
+            continue
+        p = Path(os.path.expandvars(os.path.expanduser(d)))
+        try:
+            key = str(p.resolve()).casefold()
+        except OSError:
+            key = str(p.absolute()).casefold()
+        if key not in seen:
+            seen.add(key)
+            roots.append(p)
+    return roots or [OWN_MODELS]
+
+
 def models_dir():
-    """设置里填了别的目录就用那个，留空用项目自带的 models 文件夹。"""
-    d = (SETTINGS.get("models_dir") or "").strip().strip('"') or os.environ.get("TELA_STUDIO_MODELS", "").strip()
-    return Path(d) if d else OWN_MODELS
+    """主模型根目录（兼容旧逻辑）；多目录扫描使用 model_roots()。"""
+    return model_roots()[0]
 
 
-# ---- tela 只认固定文件名的几个配套模型。用户的 ComfyUI 里常常是别的名字（比如 _uncensored 版、放在子文件夹里），
-#      这里放宽：找到同一种模型的其他名字，就在原地建一个标准名字的硬链接（不占空间，原文件不动）。
-#      (说明, 子目录, tela 要的文件名, 还去哪些目录找, 认作同一种模型的名字, 优先带这个词的, 是否必需)
-SUPPORT_MODELS = [
-    ("文本编码器", "text_encoders", "qwen3vl_32b_minimax_h3_int8_convrot.safetensors", ("text_encoders", "clip"),
-     r"qwen3vl[_-]?32b.*minimax[_-]?h3.*int8", "", True),
-    ("视频 VAE", "vae", "minimax_h3_video_vae_int8_convrot.safetensors", ("vae",),
-     r"minimax[_-]?h3[_-]?video[_-]?vae.*int8", "", True),
-    ("音频 VAE", "vae", "minimax_h3_audio_vae_fp32.safetensors", ("vae",),
-     r"minimax[_-]?h3[_-]?audio[_-]?vae", "fp32", True),
-    ("生图 VAE", "vae", "minimax_h3_image_vae_fp16.safetensors", ("vae",),
-     r"minimax[_-]?h3[_-]?image[_-]?vae", "fp16", False),
-]
+def normalize_legacy_model_selections():
+    """把旧版相对路径选择迁移为多根目录中的真实绝对路径。"""
+    for key, sub in (("text_encoder", "text_encoders"), ("vae_file", "vae")):
+        value = str(SETTINGS.get(key) or "").strip().strip('"')
+        if not value:
+            continue
+        candidate = Path(os.path.expandvars(os.path.expanduser(value)))
+        if candidate.is_absolute():
+            continue
+        found = next((root / sub / candidate for root in model_roots()
+                      if (root / sub / candidate).is_file()), None)
+        if found:
+            SETTINGS[key] = str(found.resolve())
 
 
+normalize_legacy_model_selections()
 def support_models(fix=False):
-    """查配套模型齐不齐。fix=True 时给名字不标准的建硬链接。
-    返回 (linked, missing)：linked = [(说明, 原文件名, 标准名)]；missing = [给用户看的一句话]（只含必需的）。"""
-    m = models_dir()
+    """检查所有模型根目录中的必需配套模型；不跨盘复制或移动用户文件。"""
+    roots = model_roots()
     linked, missing = [], []
     for label, sub, name, dirs, pat, prefer, required in SUPPORT_MODELS:
-        dst = m / sub / name
-        if dst.exists():
+        # 标准文件名只要存在于任一根目录，就算已满足。
+        exact = [root / sub / name for root in roots if (root / sub / name).is_file()]
+        if exact:
             continue
         cands = []
-        for d in dirs:
-            if (m / d).is_dir():
-                for f in (m / d).rglob("*.safetensors"):
+        for root in roots:
+            for d in dirs:
+                base = root / d
+                if not base.is_dir():
+                    continue
+                for f in base.rglob("*.safetensors"):
                     try:
-                        if re.search(pat, f.name, re.I) and f.stat().st_size > 2**20 and not (sub == "text_encoders" and check_text_encoder(f)[0] == "no"):
+                        if not f.name.lower().startswith("_h3tela_") and re.search(pat, f.name, re.I) and f.stat().st_size > 2**20 and not (sub == "text_encoders" and check_text_encoder(f)[0] == "no"):
                             cands.append(f)
                     except OSError:
                         pass
-        # 名字最接近标准名的优先：先看有没有指定的精度，再挑名字最短的
-        cands.sort(key=lambda f: (0 if (prefer and prefer in f.name.lower()) else 1, len(f.name), f.name.lower()))
+        cands.sort(key=lambda f: (0 if (prefer and prefer in f.name.lower()) else 1, len(f.name), f.name.lower(), str(f).lower()))
         if not cands and sub == "text_encoders" and tela_caps()["new"]:
-            # 新引擎自己认官方的 4bit 编码器（int4 / nvfp4_awq），只有这种也能跑
             if any(re.search(r"qwen3vl[_-]?32b.*minimax[_-]?h3.*(int4|nvfp4)", f.name, re.I)
-                   for d in dirs if (m / d).is_dir() for f in (m / d).rglob("*.safetensors")):
+                   for root in roots for d in dirs if (root / d).is_dir() for f in (root / d).rglob("*.safetensors")):
                 continue
         if not cands:
             if required:
-                missing.append(f"缺少{label}：把 {name} 放到 {m / sub}")
+                missing.append(f"缺少{label}：需要 {name}，请放在任一已配置模型目录的 {sub} 文件夹")
             continue
         src = cands[0]
+        # 旧机制只在主目录创建硬链接；跨盘不复制。只有同盘时才允许建立兼容链接。
+        dst = compatibility_link_path(src, roots, sub, name, supports_multiple_roots=tela_caps().get("multi_paths"))
         if not fix:
-            continue                                  # 有可以代用的，启动时会自动处理，不算缺
+            continue
+        if src.anchor.casefold() != dst.anchor.casefold():
+            if required:
+                missing.append(f"{label}找到了替代文件 {src.name}，但它位于另一个磁盘，不能自动建立跨盘硬链接；请保留原文件并使用标准文件名 {name}")
+            continue
         try:
             dst.parent.mkdir(parents=True, exist_ok=True)
-            os.link(src, dst)
-            linked.append((label, src.name, name))
-            log(f"{label}：{src.name} 不是 tela 认的名字，已建立同名链接 {name}（不占空间，原文件没动）")
+            if not dst.exists():
+                os.link(src, dst)
+                linked.append((label, src.name, name))
+                log(f"{label}：已在模型所在目录建立同盘硬链接，原文件未移动")
         except OSError as e:
             if required:
-                missing.append(f"{label}找到了 {src.name}，但 tela 只认 {name}，自动建链接又失败了（{e.strerror or e}）。"
-                               f"请把它复制一份，改名为 {name}，放到 {m / sub}")
+                missing.append(f"{label}找到了 {src.name}，但兼容硬链接失败：{e.strerror or e}")
     return linked, missing
 
 
@@ -307,21 +366,25 @@ def support_models(fix=False):
 #      diffusion_models、vae、loras 是指回原文件夹的目录链接，text_encoders 里放一个用标准名字的硬链接，指向选中的文件。
 #      都不占空间，原来的文件不动。视频 VAE 的精度用 tela 自己的 --quant 参数。
 TE_NAME = "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
-
-
 def text_encoders():
     """text_encoders 里的文件。ok = 名字看起来是 tela 能用的（Qwen3-VL 32B 的 int8 版）。"""
-    d = models_dir() / "text_encoders"
-    out = []
-    if d.is_dir():
+    out, seen = [], set()
+    for root_index, root in enumerate(model_roots()):
+        d = root / "text_encoders"
+        if not d.is_dir():
+            continue
         for f in sorted(d.rglob("*.safetensors"), key=lambda x: x.name.lower()):
             try:
-                if f.stat().st_size < 2**20:
+                if f.name.lower().startswith("_h3tela_") or f.stat().st_size < 2**20:
                     continue
             except OSError:
                 continue
+            path = str(f.resolve())
+            if path.casefold() in seen:
+                continue
+            seen.add(path.casefold())
             lv, why = check_text_encoder(f)
-            out.append({"name": f.relative_to(d).as_posix(), "default": f.name == TE_NAME, "level": lv, "why": why, "ok": lv == "ok"})
+            out.append({"name": path, "label": f"{f.name} · {root}", "default": f.name == TE_NAME, "level": lv, "why": why, "ok": lv == "ok", "source": str(root), "root_index": root_index})
     return out
 
 
@@ -330,15 +393,12 @@ MODEL_LINKS = [["小肥猴网盘（夸克）", "https://pan.quark.cn/s/73cc0f024
                ["魔搭 ModelScope · Comfy-Org/MiniMax-H3", "https://www.modelscope.cn/models/Comfy-Org/MiniMax-H3"],
                ["Hugging Face · Comfy-Org/MiniMax-H3", "https://huggingface.co/Comfy-Org/MiniMax-H3"],
                ["Hugging Face · Depth-Anything-V2-Large（人脸白模用）", "https://huggingface.co/depth-anything/Depth-Anything-V2-Large"]]
-# 预设自带的加速 LoRA 去哪里下（文件名 → 地址）。国内打不开 huggingface 时用 hf-mirror
 LORA_LINKS = {n: [["Hugging Face · lightx2v/MiniMax-H3-Turbo", "https://huggingface.co/lightx2v/MiniMax-H3-Turbo/blob/main/" + n],
                   ["hf-mirror（国内镜像）· lightx2v/MiniMax-H3-Turbo", "https://hf-mirror.com/lightx2v/MiniMax-H3-Turbo/blob/main/" + n],
                   MODEL_LINKS[0]]
               for n in ("minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors", "minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors")}
 VAE_NAMES = {"int8": "minimax_h3_video_vae_int8_convrot.safetensors", "fp16": "minimax_h3_video_vae_fp16.safetensors"}
 _VAE_CACHE = {}
-
-
 def check_video_vae(path):
     """(level, kind, why)。按文件里的标记和精度认，不看文件名，改过名的也认得出。kind = int8 / fp16。"""
     try:
@@ -369,34 +429,40 @@ def check_video_vae(path):
 
 def video_vaes():
     """模型目录 vae 文件夹里的文件，逐个检测能不能当视频 VAE。"""
-    d = models_dir() / "vae"
-    out = []
-    if d.is_dir():
+    out, seen = [], set()
+    for root_index, root in enumerate(model_roots()):
+        d = root / "vae"
+        if not d.is_dir():
+            continue
         for f in sorted(d.rglob("*.safetensors"), key=lambda x: x.name.lower()):
             try:
-                if f.stat().st_size < 2**20:
+                if f.name.lower().startswith("_h3tela_") or f.stat().st_size < 2**20:
                     continue
             except OSError:
                 continue
+            path = str(f.resolve())
+            if path.casefold() in seen:
+                continue
+            seen.add(path.casefold())
             lv, kind, why = check_video_vae(f)
-            out.append({"name": f.relative_to(d).as_posix(), "level": lv, "kind": kind, "why": why})
+            out.append({"name": path, "label": f"{f.name} · {root}", "level": lv, "kind": kind, "why": why, "source": str(root), "root_index": root_index})
     return out
-
-
 def picked_vae():
     """设置里手动选的视频 VAE：(文件, 精度)。没选、文件不在了或用不了就是 (None, "")，走自动扫描。"""
     vf = str(SETTINGS.get("vae_file") or "")
     if not vf:
         return None, ""
-    f = models_dir() / "vae" / vf
+    candidate = Path(vf)
+    if candidate.is_absolute():
+        f = candidate
+    else:
+        f = next((root / "vae" / candidate for root in model_roots() if (root / "vae" / candidate).is_file()), model_roots()[0] / "vae" / candidate)
     if not f.is_file():
         return None, ""
     lv, kind, _ = check_video_vae(f)
     return (f, kind) if lv != "no" else (None, "")
 _HEAD_CACHE = {}
 _GPU_CC = {"cc": None, "asked": False}
-
-
 def st_header(path):
     """safetensors 的文件头（哪些权重、什么精度、多大），只读开头几 MB，不加载模型。读不了返回 None。"""
     try:
@@ -469,18 +535,20 @@ def gpu_cc():
 
 def vae_info():
     """视频 VAE 的两种精度各自能不能选。"""
-    v = models_dir() / "vae"
+    vs = [root / "vae" for root in model_roots()]
 
     def has(name, dtype):
-        h = st_header(v / name) if (v / name).is_file() else None
-        return bool(h) and any(isinstance(x, dict) and x.get("dtype") == dtype for x in h.values())
+        for v in vs:
+            f = v / name
+            h = st_header(f) if f.is_file() else None
+            if h and any(isinstance(x, dict) and x.get("dtype") == dtype for x in h.values()):
+                return True
+        return False
     cc = gpu_cc()
     pk = picked_vae()[1]
     return {"int8": pk == "int8" or has("minimax_h3_video_vae_int8_convrot.safetensors", "I8"), "fp16": pk == "fp16" or has("minimax_h3_video_vae_fp16.safetensors", "F16"),
             "files": video_vaes(), "picked": pk,
-            "fp16_file": "minimax_h3_video_vae_fp16.safetensors", "dir": str(v), "cc": cc, "int4": None if cc is None else cc < 90}
-
-
+            "fp16_file": "minimax_h3_video_vae_fp16.safetensors", "dir": " / ".join(str(v) for v in vs), "cc": cc, "int4": None if cc is None else cc < 90}
 def _mkjunction(target: Path, link: Path):
     if link.exists():
         return
@@ -515,82 +583,16 @@ def _hardlink(src, dst):
         os.link(src, dst)
 
 
-def _is_dir_link(p):
-    """目录链接（junction 或符号链接）本身。删它只删链接，不碰里面的东西。"""
-    try:
-        st = os.lstat(p)
-    except OSError:
-        return False
-    return os.path.islink(p) or bool(getattr(st, "st_file_attributes", 0) & 0x400)     # 0x400 = FILE_ATTRIBUTE_REPARSE_POINT
-
-
-def _remove_links(p):
-    """删影子目录（或其中一项）：目录链接只删链接本身、绝不进去；文件只删还有别的名字的硬链接 / 符号链接，
-    原文件不会受影响。只有一份的真文件（不该出现在这里）不删。返回没删掉的个数。"""
-    p = Path(p)
-    try:
-        if _is_dir_link(p):
-            try:
-                os.rmdir(p)                                  # junction、目录符号链接
-            except OSError:
-                os.unlink(p)                                 # 文件符号链接
-            return 0
-        if p.is_file():
-            if os.lstat(p).st_nlink > 1:
-                os.unlink(p)
-                return 0
-            return 1
-        if not p.is_dir():
-            return 0
-        left = sum(_remove_links(c) for c in list(p.iterdir()))
-        if not left:
-            os.rmdir(p)
-        return left
-    except OSError:
-        return 1
-
-
-def _same(a, b):
-    try:
-        return os.path.samefile(a, b)
-    except OSError:
-        return False
-
-
-def shadow_dir():
-    """影子模型目录：和链接文件夹放在一起（同一个盘、纯英文路径），每个模型目录只有一个，不放进模型目录里。"""
-    v = tela_view_dir()
-    return v.parent / v.name.replace("view-", "shadow-", 1)
-
-
-def _drop_old_shadows(m):
-    """2.3 及以前的影子目录建在 模型目录\_h3tela_shadow\<编号> 里，换一次设置多一个。只删链接，原模型不动。"""
-    old = m / "_h3tela_shadow"
-    if old.is_dir() and not _is_dir_link(old):
-        left = _remove_links(old)
-        log("已清掉旧版本在模型目录里建的影子文件夹 _h3tela_shadow（里面都是链接，原模型没动）" if not left
-            else f"旧的影子文件夹 {old} 里有 {left} 项没删掉（可能 tela 还开着），下次启动再清")
-
-
-def _shadow_file(src, dst):
-    """影子目录里的单个模型文件：硬链接（同一个盘，不占空间）；不在一个盘上时退成符号链接。"""
-    if dst.exists() or os.path.lexists(dst):
-        try:
-            if os.path.samefile(dst, src):
-                return
-        except OSError:
-            pass
-        os.unlink(dst)
-    _view_link(src, dst)
-
-
 def tela_models():
-    """交给 tela 的模型目录和缓存标记。没手动换文本编码器、视频 VAE 就是原目录。
-    换了的话另建一个「影子」目录（shadow_dir，在链接文件夹旁边，不在模型目录里）：模型目录下每个类别都用目录链接挂过去，
-    只把选中的文本编码器 / 视频 VAE 用文件链接挂在 tela 认的名字上。全是链接，原文件不动、不占空间；每个模型目录只有一个影子。"""
+    """返回 tela 的模型根目录和缓存标记。新版引擎直接接收文本编码器完整路径；
+    只有旧版文本编码器兼容或手动指定 VAE 时才需要影子目录。"""
     m = models_dir()
     te = tela_opts()[0]
-    te_src = m / "text_encoders" / te if te else None
+    if os.name != "nt":
+        return m, ""
+    roots = model_roots()
+    te_candidate = Path(te) if te else None
+    te_src = (te_candidate if te_candidate.is_absolute() else next((root / "text_encoders" / te_candidate for root in roots if (root / "text_encoders" / te_candidate).is_file()), m / "text_encoders" / te_candidate)) if te_candidate else None
     if te_src and not te_src.is_file():
         log(f"设置里选的文本编码器不在了：{te}，改用默认的")
         te_src = None
@@ -598,59 +600,56 @@ def tela_models():
     if SETTINGS.get("vae_file") and not vae_src:
         log(f"设置里选的视频 VAE 不在了或用不了：{SETTINGS.get('vae_file')}，改用自动扫描")
     if vae_src and vae_src.parent == m / "vae" and vae_src.name == VAE_NAMES[kind]:
-        vae_src = None                                   # 选的就是标准名字的那个，不用绕
-    _drop_old_shadows(m)
-    sh = shadow_dir()
-    if not te_src and not vae_src:
-        if sh.exists():
-            _remove_links(sh)                            # 改回默认后，影子目录用不着了
-        return m, ""
+        vae_src = None
+    # 新版 tela 有 --text-encoder 完整路径参数，不必为文本编码器创建影子硬链接。
+    shadow_te_src = te_src if not tela_caps()["new"] else None
     te_tag = hashlib.sha1(str(te_src).lower().encode("utf-8")).hexdigest()[:8] if te_src else ""
-    own = {x for x, on in (("text_encoders", te_src), ("vae", vae_src)) if on}      # 这两个文件夹在影子里是真文件夹，里面是文件链接
+    if not shadow_te_src and not vae_src:
+        return m, te_tag
+    # 把影子目录放在需要硬链接的模型所在根目录，避免跨磁盘硬链接失败。
+    anchor_src = vae_src or shadow_te_src
+    shadow_owner = next((root for root in roots if root == anchor_src or root in anchor_src.parents), m)
+    if shadow_te_src and vae_src and shadow_te_src.anchor.casefold() != vae_src.anchor.casefold():
+        raise RuntimeError("当前引擎需要为所选文本编码器和视频 VAE 建立兼容链接，但它们位于不同磁盘。请使用新版引擎，或把其中一个改回自动选择")
+    tag = te_tag if not vae_src else hashlib.sha1(f"{te_src}|{vae_src}".lower().encode("utf-8")).hexdigest()[:8]
+    sh = shadow_owner / "_h3tela_shadow" / tag
     try:
         sh.mkdir(parents=True, exist_ok=True)
-        subs = {p.name: p for p in m.iterdir() if p.is_dir() and not p.name.startswith((".", "_h3tela"))}
-        for e in list(sh.iterdir()):                     # 上次留下、这次用不着或类型变了的（文件夹链接 ↔ 真文件夹）先拿掉
-            link = _is_dir_link(e)
-            if e.name not in subs or (e.name in own) == link or (link and not _same(e, subs[e.name])):
-                _remove_links(e)
-        for name, p in subs.items():                     # 模型目录下的每个类别都挂过去（latent 放大、ControlNet、dial、超分……），不只是主模型和 LoRA
-            if name not in own and not (sh / name).exists():
-                _mkjunction(p, sh / name)
-        if te_src:
-            d = sh / "text_encoders"
-            d.mkdir(exist_ok=True)
-            if (m / "text_encoders" / "qwen2-tokenizer").is_dir() and not (d / "qwen2-tokenizer").exists():
-                _mkjunction(m / "text_encoders" / "qwen2-tokenizer", d / "qwen2-tokenizer")
-            _shadow_file(te_src, d / TE_NAME)
+        for sub in ("diffusion_models", "loras", "refmods") + (() if shadow_te_src else ("text_encoders",)) + (() if vae_src else ("vae",)):
+            # 影子目录只代理其所属根目录；其他根目录由 TELA_MODEL_PATHS 明确提供，
+            # 避免把已移除的旧根目录留在影子目录的 junction 中。
+            source_dir = shadow_owner / sub
+            if source_dir.is_dir():
+                _mkjunction(source_dir, sh / sub)
+        if shadow_te_src:
+            (sh / "text_encoders").mkdir(exist_ok=True)
+            tokenizer = next((root / "text_encoders" / "qwen2-tokenizer" for root in roots
+                              if (root / "text_encoders" / "qwen2-tokenizer").is_dir()), None)
+            if tokenizer:
+                _mkjunction(tokenizer, sh / "text_encoders" / "qwen2-tokenizer")
+            _hardlink(shadow_te_src, sh / "text_encoders" / TE_NAME)
         if vae_src:
-            d = sh / "vae"
-            d.mkdir(exist_ok=True)
-            for f in (m / "vae").iterdir():              # 其余的 VAE（音频、生图、另一种精度的视频 VAE）照原样带过去
-                if f.is_file() and f.suffix == ".safetensors" and f.name != VAE_NAMES[kind]:
-                    _shadow_file(f, d / f.name)
-            _shadow_file(vae_src, d / VAE_NAMES[kind])
-        if not (sh / "diffusion_models").exists():
-            raise OSError("目录链接没建成")
+            (sh / "vae").mkdir(exist_ok=True)
+            # 仅链接影子目录所在根目录中的其他 VAE；其他根目录由 TELA_MODEL_PATHS 搜索。
+            for f in (shadow_owner / "vae").glob("*.safetensors") if (shadow_owner / "vae").is_dir() else ():
+                if f.name.casefold() != VAE_NAMES[kind].casefold():
+                    _hardlink(f, sh / "vae" / f.name)
+            _hardlink(vae_src, sh / "vae" / VAE_NAMES[kind])
     except OSError as e:
         raise RuntimeError(f"换模型文件失败：建链接时出错（{e.strerror or e}）。可以在设置里把文本编码器、视频 VAE 改回默认 / 自动")
-    if te_src:
-        log(f"文本编码器：用 {te}（通过链接交给 tela，原文件没动）")
+    if shadow_te_src:
+        log(f"文本编码器：用 {te}（通过同盘链接交给 tela，原文件没动）")
     if vae_src:
-        log(f"视频 VAE：用 {vae_src.name}（{kind}，通过链接交给 tela，原文件没动）")
+        log(f"视频 VAE：用 {vae_src.name}（{kind}，通过同盘链接交给 tela，原文件没动）")
     return sh, te_tag
-
-
 def models_note():
     """设置里模型目录下面的提示。没问题返回空串。"""
-    if not (models_dir() / "diffusion_models").is_dir():
-        return "这个目录里还没有 diffusion_models 文件夹，模型列表会是空的"
+    if not any((root / "diffusion_models").is_dir() for root in model_roots()):
+        return "已配置的模型目录中都没有 diffusion_models 文件夹，模型列表会是空的"
     try:
         return "；".join(support_models(False)[1])
     except Exception:
         return ""
-
-
 def codepage_diag(launch=None):
     """tela 报 1113（编码错误）时附上的诊断：系统版本、系统编码、用的哪个 tela、启动参数里哪些带非英文字符。"""
     out = []
@@ -923,38 +922,84 @@ def _view_link(P, link):
 
 
 def asset_name(path, cat):
-    """模型文件 → 发给 tela 的名字。第一层的英文名直接用；其它的在链接文件夹 <cat> 里建硬链接。"""
+    """把模型文件映射成其所属模型根目录中的英文一层别名，避免跨盘硬链接。"""
     P = Path(path)
     if not P.is_file():
         raise RuntimeError(f"模型文件不在了：{P}")
-    root = models_dir().resolve()
-    # 第一层判断只解析文件夹、不解析文件本身：模型文件是指到别的盘的链接时，P.resolve() 会落到别的盘，
-    # 和模型根比不上，本来按名字就找得到的第一层模型被当成要建链接，跨盘建硬链接又报 WinError 17
-    if P.parent.resolve() == (models_dir() / cat).resolve() and _is_ascii(P.name) and ":" not in P.name:
+    resolved = P.resolve()
+    owner = None
+    for root in model_roots():
+        try:
+            rel = resolved.relative_to(root.resolve())
+            owner = root.resolve()
+            break
+        except ValueError:
+            continue
+    if owner is None:
+        # 模型根目录以外的绝对路径由新版 Tela 直接读取。
+        return ascii_path(P)
+
+    category = owner / cat
+    category.mkdir(parents=True, exist_ok=True)
+    try:
+        rel = resolved.relative_to(owner)
+    except ValueError:
+        rel = Path(cat) / P.name
+    safe = _is_ascii(P.name) and ":" not in P.name
+    # 若其它模型根目录有同名文件，不能只传裸文件名，否则 Tela 会优先命中别的盘。
+    collision = any(
+        (root.resolve() / cat / P.name).is_file()
+        and not os.path.samefile(root.resolve() / cat / P.name, P)
+        for root in model_roots()
+        if root.resolve() != owner
+    ) if safe else True
+    if len(rel.parts) == 2 and rel.parts[0].casefold() == cat.casefold() and safe and not collision:
         return P.name
-    view = tela_view_dir()
-    name = P.name if _is_ascii(P.name) and ":" not in P.name else _ascii_name(P)
-    top = root / cat / name
-    if top.is_file() and not os.path.samefile(top, P):          # 第一层已经有一个同名的别的文件：换个名字免得拿错
-        name = _ascii_name(P)
-    link = view / cat / name
+
+    safe_name = P.name if safe else _ascii_name(P)
+    digest = hashlib.sha1(str(resolved).casefold().encode("utf-8")).hexdigest()[:10]
+    alias_name = f"_h3tela_{digest}_{safe_name}"
+    alias = category / alias_name
     with _VIEW_LOCK:
         try:
-            link.parent.mkdir(parents=True, exist_ok=True)
-            if link.exists() and not os.path.samefile(link, P):
-                link.unlink()
-            if not link.exists():
-                _view_link(P, link)
+            if alias.exists() and not os.path.samefile(alias, P):
+                alias.unlink()
+            if not alias.exists():
+                os.link(P, alias)
+            manifest_path = category / ".h3tela_aliases.json"
+            manifest = load_json(manifest_path, {})
+            manifest[alias_name] = str(P)
+            save_json(manifest_path, manifest)
         except OSError as e:
-            raise RuntimeError(f"{P.name} 在子文件夹里或名字带中文，tela 按名字找不到，给它建链接也没成（{e}）。"
-                               f"把它移到 {root / cat} 第一层、改成英文名再试")
-        man = _view_manifest(view)
-        if man.get(f"{cat}/{name}") != str(P):
-            man[f"{cat}/{name}"] = str(P)
-            save_json(view / "links.json", man)
-    return name
+            raise RuntimeError(f"{P.name} 无法在所属模型目录建立同盘兼容链接：{e}")
+    return alias_name
 
 
+def prune_model_aliases():
+    """只清理由 Studio 创建、且源文件已不存在或已更换的硬链接。"""
+    for root in model_roots():
+        for cat in set(ASSET_CAT.values()) | {"vae"}:
+            category = root / cat
+            manifest_path = category / ".h3tela_aliases.json"
+            manifest = load_json(manifest_path, {})
+            if not isinstance(manifest, dict) or not manifest:
+                continue
+            keep = {}
+            for name, source in manifest.items():
+                link = category / name
+                try:
+                    if Path(source).is_file() and link.is_file() and os.path.samefile(link, source):
+                        keep[name] = source
+                        continue
+                except OSError:
+                    pass
+                try:
+                    if link.is_file() and name.startswith("_h3tela_"):
+                        link.unlink()
+                except OSError:
+                    pass
+            if keep != manifest:
+                save_json(manifest_path, keep)
 _ABS_TOK = re.compile(r"(?:(?<=^)|(?<=[:=]))([A-Za-z]:[\\/][^:]+)" if os.name == "nt" else r"(?:(?<=^)|(?<=[:=]))(/[^:]+)")
 
 
@@ -1007,7 +1052,8 @@ def tela_caps():
         _TELA_CAPS.clear()
         _TELA_CAPS[key] = {"legacy_flag": b"allow-legacy-render" in blob, "multi_audio": b"multiple voice refs" in blob,
                            "v1": b"allow-local-paths" in blob,
-                           "preview": b"sampling previews are off" in blob,   # 自编译 tela 加的 GET /v1/videos/{id}/preview   # 能走 /v1/videos、/v1/images（本机路径直接传）
+                           "preview": b"sampling previews are off" in blob,
+                           "multi_paths": b"TELA_MODEL_PATHS" in blob,
                            "new": b"allow-legacy-render" in blob,   # new = 0.5 以后的引擎：多段参考视频、局部重绘、RefMod、新采样器都在这一代
                            # 0.5.19 / 0.5.20 加的：latent 放大二采、像素超分、ControlNet、dial、参考图 match/max/prompt、res_2s、音频分段锁定
                            "lup": b"latent-upscaler" in blob, "ups": b"--upscaler" in blob, "cn": b"--controlnet" in blob,
@@ -1652,12 +1698,20 @@ def refmod_dir():
 
 
 def list_refmods():
-    d = refmod_dir()
-    if not d.is_dir():
-        return []
-    return [{"name": f.stem, "kb": round(f.stat().st_size / 1024)} for f in sorted(d.glob("*.safetensors"), key=lambda x: x.name.lower())]
-
-
+    out, seen = [], set()
+    for root in model_roots():
+        d = root / "refmods"
+        if not d.is_dir():
+            continue
+        for f in sorted(d.glob("*.safetensors"), key=lambda x: x.name.lower()):
+            if f.name.lower().startswith("_h3tela_"):
+                continue
+            key = str(f.resolve()).casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({"name": f.stem, "kb": round(f.stat().st_size / 1024), "file": str(f), "source": str(root)})
+    return out
 def build_refmod(name, refs, size="1.0mp", concept="", description=""):
     """把几张参考图存成一个 RefMod（tela refmod）：以后直接挂上去用，不用每次再编码。"""
     if not tela_caps()["new"]:
@@ -1674,13 +1728,15 @@ def build_refmod(name, refs, size="1.0mp", concept="", description=""):
     for r in refs:
         cmd += ["--ref", f"{ascii_path(r)}:{size}"]
     # 写到完整路径，模型目录也换成英文路径：目录里有中文时 tela 读不了
-    cmd += ["-o", ascii_path(refmod_dir() / f"{name}.safetensors"), "--models", ascii_path(models_dir())]
+    cmd += ["-o", ascii_path(refmod_dir() / f"{name}.safetensors")]
     if concept in ("character", "object", "style", "scene"):
         cmd += ["--concept", concept]
     if description.strip():
         cmd += ["--description", description.strip()[:300]]
     log(f"制作 RefMod：{name}（{len(refs)} 张图，{size}）")
-    r = run(cmd, timeout=900)
+    env = dict(os.environ, TELA_MODELS=ascii_path(model_roots()[0]),
+               TELA_MODEL_PATHS="\n".join(ascii_path(x) for x in model_roots()[1:]))
+    r = subprocess.run(cmd, capture_output=True, timeout=900, env=env, creationflags=NOFLAGS)
     out = refmod_dir() / f"{name}.safetensors"
     if r.returncode != 0 or not out.is_file():
         tail = ((r.stderr or b"") + (r.stdout or b"")).decode("utf-8", "replace").strip().splitlines()[-3:]
@@ -1690,8 +1746,6 @@ def build_refmod(name, refs, size="1.0mp", concept="", description=""):
 
 
 FIX_PROMPT = "脸部清晰自然：眼睛有神，嘴唇、牙齿和皮肤纹理细腻真实，五官、脸型和发际线{who}，表情、口型和视线保持原样不变，真实画质。"
-
-
 def make_fix_job(src):
     """给一条成片修脸（FaceFix）：成片当底片，逐帧找脸做遮罩，只把脸那一块放大高清重画再贴回去。
     原来的人物图照样当参考，主模型、LoRA、采样参数沿用那一条的；声音沿用成片的。返回新任务，失败抛 RuntimeError。"""
@@ -1907,28 +1961,29 @@ def _seedvr2_ok(f):
 
 
 def ups_files(m=None):
-    """在 models 里找各个超分模型的主模型和 VAE，子目录也找。
-    返回 {名字: {"dit": Path|None, "dit_top": 主模型是否在第一层, "vae": Path|None, "vae_top": ...}}。
-    同一种有好几个文件时：先 fp16、再 fp32、再 fp8、再其它；第一层的优先。7B sharp 单独算一种。"""
-    m = m or models_dir()
+    """在一个或全部模型根目录中找超分模型主模型和 VAE，子目录也找。
+    不传 m 时按 model_roots() 优先级扫描所有根；传 m 时保留单根扫描行为。"""
+    roots = [Path(m)] if m is not None else model_roots()
     dits, vaes = {}, {}
-    for d in UPS_DIRS:
-        base = m / d
+    for root_index, root in enumerate(roots):
+        for d in UPS_DIRS:
+            base = root / d
+            if base.is_dir():
+                for f in base.rglob("*.safetensors"):
+                    k, role = _ups_kind(f.name)
+                    if role == "dit" and not f.name.lower().startswith("_h3tela_") and (not k.startswith("seedvr2") or _seedvr2_ok(f)):
+                        dits.setdefault(k, []).append((f, f.parent == base, root_index))
+        base = root / "vae"
         if base.is_dir():
             for f in base.rglob("*.safetensors"):
                 k, role = _ups_kind(f.name)
-                if role == "dit" and (not k.startswith("seedvr2") or _seedvr2_ok(f)):
-                    dits.setdefault(k, []).append((f, f.parent == base))
-    if (m / "vae").is_dir():
-        for f in (m / "vae").rglob("*.safetensors"):
-            k, role = _ups_kind(f.name)
-            if role == "vae":
-                vaes.setdefault(k, []).append((f, f.parent == m / "vae"))
+                if role == "vae" and not f.name.lower().startswith("_h3tela_"):
+                    vaes.setdefault(k, []).append((f, f.parent == base, root_index))
     def best(lst):
         if not lst:
             return None, False
-        rank = lambda x: (not x[1], 0 if "fp16" in x[0].name.lower() else 1 if "fp32" in x[0].name.lower() else 2 if "fp8" in x[0].name.lower() else 3, x[0].name.lower())
-        f, top = sorted(lst, key=rank)[0]
+        rank = lambda x: (x[2], not x[1], 0 if "fp16" in x[0].name.lower() else 1 if "fp32" in x[0].name.lower() else 2 if "fp8" in x[0].name.lower() else 3, x[0].name.lower())
+        f, top, _ = sorted(lst, key=rank)[0]
         return f, top
     out = {}
     for name, vk in (("relayvsr", "relayvsr"), ("relayvsr-x4", "relayvsr-x4"), ("seedvr2", "seedvr2-vae"), ("seedvr2-7b", "seedvr2-vae"),
@@ -1937,8 +1992,6 @@ def ups_files(m=None):
         vae, vtop = best(vaes.get(vk))
         out[name] = {"dit": dit, "dit_top": dtop, "vae": vae, "vae_top": vtop}
     return out
-
-
 def ups_spec(name):
     """超分选项交给 tela 的写法：一律传 Studio 找到的主模型和 VAE 的完整路径（RelayVSR 再写明 ×2/×4）。
     不传名字让 tela 自己找：它不进子目录，也不一定认 Comfy-Org 的文件名，7B 和 7B sharp 都在时还可能拿错。"""
@@ -2073,29 +2126,30 @@ def is_pruned(path):
 
 
 def scan_models():
-    m = models_dir()
-    dm = m / "diffusion_models"
-    ckpts = []
+    ckpts, loras, more = [], [], []
     bad = bad_ckpts()
-    if dm.is_dir():
-        for p in sorted(dm.rglob("*.safetensors"), key=lambda x: x.name.lower()):
-            rel = p.relative_to(dm).as_posix()
-            low = rel.lower()
-            if not any(k in low for k in ("h3", "minimax", "viggle", "dasiwa")) or "music3" in low:
-                continue
-            ckpts.append({"path": str(p), "name": p.name, "rel": rel, "gb": round(p.stat().st_size / 2**30, 1), "bad": p.name in bad or ckpt_unreadable(p)})
-    loras, more = [], []      # more：名字看不出是 H3 的，放在「更多 LoRA」里让用户自己选
-    lr = m / "loras"
-    if lr.is_dir():
-        for p in sorted(lr.rglob("*.safetensors"), key=lambda x: x.name.lower()):
-            rel = p.relative_to(lr).as_posix()
-            low = rel.lower()
-            if low.startswith("_h3tela_ascii/") or low.startswith("dials/"):     # 给中文名 LoRA 建的英文名链接、dial 文件，不当 LoRA 列出来
-                continue
-            item = {"file": rel, "name": p.stem, "mb": round(p.stat().st_size / 2**20)}
-            (loras if low.startswith("h3/") or any(k in low for k in ("minimax_h3", "pika_h3", "pi_h3")) else more).append(item)
-    more.sort(key=lambda x: (x["file"].rsplit("/", 1)[0].lower() if "/" in x["file"] else "", x["name"].lower()))
-    return {"checkpoints": ckpts, "loras": loras, "loras_more": more, **scan_extras(m)}
+    for root_index, m in enumerate(model_roots()):
+        dm = m / "diffusion_models"
+        if dm.is_dir():
+            for p in sorted(dm.rglob("*.safetensors"), key=lambda x: x.name.lower()):
+                rel = p.relative_to(dm).as_posix()
+                low = rel.lower()
+                if p.name.lower().startswith("_h3tela_") or not any(k in low for k in ("h3", "minimax", "viggle", "dasiwa")) or "music3" in low:
+                    continue
+                ckpts.append({"path": str(p), "name": p.name, "rel": rel, "source": str(m), "root_index": root_index,
+                              "gb": round(p.stat().st_size / 2**30, 1), "bad": p.name in bad or ckpt_unreadable(p)})
+        lr = m / "loras"
+        if lr.is_dir():
+            for p in sorted(lr.rglob("*.safetensors"), key=lambda x: x.name.lower()):
+                rel = p.relative_to(lr).as_posix()
+                low = rel.lower()
+                if p.name.lower().startswith("_h3tela_") or low.startswith("_h3tela_ascii/") or low.startswith("dials/"):
+                    continue
+                item = {"file": str(p), "name": p.stem, "mb": round(p.stat().st_size / 2**20),
+                        "source": str(m), "root_index": root_index}
+                (loras if low.startswith("h3/") or any(k in low for k in ("minimax_h3", "pika_h3", "pi_h3")) else more).append(item)
+    more.sort(key=lambda x: (x["source"].lower(), x["file"].lower()))
+    return {"checkpoints": ckpts, "loras": loras, "loras_more": more, **scan_extras_all()}
 
 
 EXTRA_DIRS = {"latent_upscalers": ("latent_upscale_models",), "controlnets": ("model_patches",), "dials": ("dials", "loras/dials")}
@@ -2121,7 +2175,7 @@ def latent_upscaler_ok(p):
 
 
 def scan_extras(m=None):
-    """0.5.20 的新模型：latent 放大模型、ControlNet、dial，以及像素超分（RelayVSR / SeedVR2）有没有对应的文件。"""
+    """扫描单个模型根目录的扩展模型。"""
     m = m or models_dir()
     out = {}
     for key, dirs in EXTRA_DIRS.items():
@@ -2130,35 +2184,58 @@ def scan_extras(m=None):
             base = m / d
             if not base.is_dir():
                 continue
-            for p in sorted(base.rglob("*.safetensors"), key=lambda x: (not x.name.lower().startswith("minimax"), x.name.lower())):   # 官方的排前面，当默认
+            for p in sorted(base.rglob("*.safetensors"), key=lambda x: (not x.name.lower().startswith("minimax"), x.name.lower())):
                 low = p.name.lower()
+                if p.name.lower().startswith("_h3tela_"):
+                    continue
                 if key == "latent_upscalers" and not ("h3" in low or "minimax" in low):
                     continue                     # LTX 之类别家的放大模型 tela 用不了
                 if key == "latent_upscalers" and not latent_upscaler_ok(p):
                     continue                     # 名字像、但不是 tela 认的格式（缺必需的权重），选了也会报错
                 if key == "controlnets" and not ("h3" in low or "minimax" in low):
                     continue
-                items.append({"file": f"{d}/{p.relative_to(base).as_posix()}", "name": p.stem, "mb": round(p.stat().st_size / 2**20)})
+                items.append({"file": str(p), "name": p.stem, "mb": round(p.stat().st_size / 2**20), "source": str(m)})
         out[key] = items
-    uf = ups_files(m)       # 主模型和 VAE 都要有；放子目录也算
+    uf = ups_files(m)
     out["upscalers"] = {("relayvsr-x2" if k == "relayvsr" else k): bool(v["dit"] and v["vae"]) for k, v in uf.items()}
     return out
 
-
+def scan_extras_all():
+    roots = model_roots()
+    merged = {k: [] for k in EXTRA_DIRS}
+    ups = {}
+    for m in roots:
+        data = scan_extras(m)
+        for k in EXTRA_DIRS:
+            merged[k].extend(data.get(k, []))
+        for k, v in data.get("upscalers", {}).items():
+            ups[k] = ups.get(k, False) or v
+    # 超分主模型和 VAE 可以分散在不同根目录；统一用全局扫描结果判断是否齐全。
+    all_ups = ups_files()
+    merged["upscalers"] = {("relayvsr-x2" if k == "relayvsr" else k): bool(v["dit"] and v["vae"])
+                           for k, v in all_ups.items()}
+    return merged
 def extra_path(rel):
     """界面传来的 models 下相对路径（如 latent_upscale_models/xxx.safetensors）→ tela 能读的完整路径。"""
     rel = str(rel or "").replace("\\", "/").lstrip("/")
-    p = (models_dir() / rel).resolve()
-    if ".." in Path(rel).parts or not p.is_file():
+    candidate = Path(rel)
+    if candidate.is_absolute():
+        p = candidate.resolve()
+        allowed = any(p == root.resolve() or root.resolve() in p.parents for root in model_roots())
+    else:
+        if ".." in candidate.parts:
+            raise RuntimeError(f"模型文件路径不合法：{rel}")
+        matches = [(root / candidate).resolve() for root in model_roots()]
+        p = next((x for x in matches if x.is_file()), matches[0])
+        allowed = any(p == root.resolve() or root.resolve() in p.parents for root in model_roots())
+    if not allowed or not p.is_file():
         raise RuntimeError(f"模型文件不在了：{rel}。检查设置里的模型目录")
-    return str(p)                    # 发给 tela 前由 tela_asset_opts 换成模型名
+    return ascii_path(p)
 
 
 # ---------------------------------------------------------------- GPU 状态（后台采样）
 
 GPU = {"util": None, "mem_used": None, "mem_total": None, "name": ""}
-
-
 def driver_major():
     """显卡驱动的主版本号（如 591.44 → 591）；查不到返回 None。"""
     v = str(GPU.get("driver") or "")
@@ -2368,6 +2445,10 @@ class TelaServe:
             self.stop()
             # 配套模型（文本编码器、VAE）名字不标准的先补上链接；真缺的直接说清楚缺哪个、放哪里
             try:
+                prune_model_aliases()
+            except Exception as e:
+                log(f"清理旧模型兼容链接时出现提示：{e}")
+            try:
                 _, miss = support_models(fix=True)
             except Exception as e:
                 miss = []
@@ -2399,15 +2480,18 @@ class TelaServe:
             if self.opts[2] in ("int8", "int4"):
                 cmd += ["--quant", f"vae-video-dec={self.opts[2]}"]
             env = dict(os.environ, NO_COLOR="1")
-            view = tela_view_dir()
-            try:
-                view.mkdir(parents=True, exist_ok=True)
-                prune_tela_view()
-                env["TELA_MODELS"] = str(view)
-            except OSError as e:
-                env["TELA_MODELS"] = ascii_path(mdir)
-                log(f"建不了模型链接文件夹 {view}（{e}）：子文件夹里的超分、dial 等模型可能找不到")
+            env["TELA_MODELS"] = ascii_path(mdir)
+            roots = model_roots()
             env["COMFYUI_MODELS"] = ascii_path(mdir)
+            if len(roots) > 1:
+                if not tela_caps().get("multi_paths"):
+                    self.state, self.error = "error", "当前选择的 tela 引擎不支持多模型目录。请使用随此版本提供的 multi-path 引擎，或在设置中暂时只保留一个目录。"
+                    self._push(self.error)
+                    return False
+                # 保留全部根目录：影子目录只代理部分子目录，原始根目录仍需供其它模型类别搜索。
+                env["TELA_MODEL_PATHS"] = "\n".join(ascii_path(root) for root in roots)
+            else:
+                env.pop("TELA_MODEL_PATHS", None)
             # 选了显卡：按 nvidia-smi 的编号顺序（PCI 总线顺序）只把这一块给 tela 看见，tela 里它就是第 0 块
             if len(GPUS) > 1 or gpu_index():
                 env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
@@ -2465,7 +2549,11 @@ class TelaServe:
                     cmd += ["--gpu-limit", self.opts[4]]
                 if self.opts[5] in ("int8", "w4a8", "nvfp4a8"):
                     cmd += ["--quant", f"text={self.opts[5]}"]
-                te_pick = models_dir() / "text_encoders" / self.opts[0] if self.opts[0] else None
+                te_candidate = Path(self.opts[0]) if self.opts[0] else None
+                te_pick = (te_candidate if te_candidate.is_absolute() else
+                           next((root / "text_encoders" / te_candidate for root in model_roots()
+                                 if (root / "text_encoders" / te_candidate).is_file()),
+                                models_dir() / "text_encoders" / te_candidate)) if te_candidate else None
                 if te_pick and te_pick.is_file():
                     cmd += ["--text-encoder", ascii_path(te_pick)]   # 自选的文本编码器直接指给 tela，格式由它自己认
             extra = (SETTINGS.get("extra_args") or "").split()
@@ -2820,11 +2908,32 @@ def face_setting(value):
     return f"white:{cfg['depth']}:{cfg['mask']}:{cfg['up']}" if cfg else None
 
 
-def depth_info():
-    """人脸白模的深度模型：找到的文件、要用的那个、缺什么。"""
+def depth_model_pick():
+    """从全部模型根目录选择深度模型；手动指定路径优先。"""
     import face_white
-    use, err = face_white.pick_model(SETTINGS.get("depth_model"), models_dir())
-    return {"files": face_white.find_models(models_dir()), "use": use or "", "error": err, "chosen": SETTINGS.get("depth_model") or "",
+    chosen = str(SETTINGS.get("depth_model") or "").strip().strip('"')
+    if chosen:
+        return face_white.pick_model(chosen, models_dir())
+    for root in model_roots():
+        model, error = face_white.pick_model("", root)
+        if model:
+            return model, ""
+    return None, (f"人脸白模要 Depth-Anything-V2 Large 深度模型 {face_white.FILE_HINT}，还没找到。"
+                  "下载后放进任一模型目录的 depthanything 文件夹，或者到 设置 → 模型 里选这个文件")
+
+
+def depth_info():
+    """人脸白模的深度模型：合并全部模型目录中的文件。"""
+    import face_white
+    files, seen = [], set()
+    for root in model_roots():
+        for path in face_white.find_models(root):
+            key = str(Path(path).resolve()).casefold()
+            if key not in seen:
+                seen.add(key)
+                files.append(path)
+    use, err = depth_model_pick()
+    return {"files": files, "use": use or "", "error": err, "chosen": SETTINGS.get("depth_model") or "",
             "link": face_white.DOWNLOAD, "hint": face_white.FILE_HINT}
 
 
@@ -2867,7 +2976,7 @@ def blur_ref(video, setting, jid, job=None):
     """把截好的参考片段里原人物的脸做成白模。返回 (交给 tela 的文件, 统计)。没找到脸就原样返回。
     setting 是以前的脸部模糊写法（auto / 1–5）也照样当白模。"""
     import face_white
-    model, err = face_white.pick_model(SETTINGS.get("depth_model"), models_dir())
+    model, err = depth_model_pick()
     if not model:
         raise RuntimeError(err)
     out = CACHE / f"white_{time.strftime('%Y%m%d_%H%M%S')}_{jid[:6]}.mp4"
@@ -3376,7 +3485,7 @@ def run_job(job):
                 st, cp = 1.0, 1
             req.setdefault("options", [])
             # 一律给完整文件路径（中文换成英文的）：按名字找时 tela 只看启动那会儿的模型目录，之后新做的会找不到
-            tgt = str(refmod_dir() / f"{nm}.safetensors")
+            tgt = next((x.get("file") for x in list_refmods() if x.get("name") == nm), str(refmod_dir() / f"{nm}.safetensors"))
             req["options"] = list(req["options"]) + [f"refmod={tgt}:{st:g}:{cp}"]
     if job.get("extras"):
         req = apply_extras(job, req, inp)
@@ -3772,7 +3881,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
-    def job_preview(self, jid, have):
+    def job_preview(self, jid, have, as_png=False):
         """正在跑的任务的采样预览：转发 tela 的 GET /v1/videos/{id}/preview（一小段没声音的 mp4）。
         204 = 还没有新的一步；404 = 这版 tela 没有预览或设置里关了，界面就不再问了。"""
         cur = CURRENT["job"]
@@ -3796,8 +3905,32 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             return
+        content_type = "video/mp4"
+        if as_png:
+            temp_path = None
+            try:
+                with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as temp:
+                    temp.write(data)
+                    temp_path = temp.name
+                converted = subprocess.run(
+                    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-sseof", "-0.2",
+                     "-i", temp_path, "-frames:v", "1", "-f", "image2pipe",
+                     "-vcodec", "png", "pipe:1"],
+                    capture_output=True, timeout=15, creationflags=NOFLAGS)
+                if converted.returncode != 0 or not converted.stdout:
+                    return self.send_json({"ok": False, "error": "采样预览转 PNG 失败"}, 502)
+                data = converted.stdout
+                content_type = "image/png"
+            except Exception as e:
+                return self.send_json({"ok": False, "error": "采样预览转 PNG 失败：" + str(e)[:160]}, 502)
+            finally:
+                if temp_path:
+                    try:
+                        os.unlink(temp_path)
+                    except OSError:
+                        pass
         self.send_response(200)
-        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Step", hdr["step"])
@@ -3906,8 +4039,10 @@ class Handler(BaseHTTPRequestHandler):
             if p:
                 return self.send_file(p, download=q.get("dl", ["0"])[0] == "1")
             return self.send_json({"ok": False, "error": "not found"}, 404)
+        if path == "/api/mobile/access":
+            return self.send_json(dict(MOBILE_ACCESS))
         if path == "/api/config":
-            return self.send_json({"ok": True, "models_dir": str(models_dir()), **scan_models(), "model_links": MODEL_LINKS, "lora_links": LORA_LINKS})
+            return self.send_json({"ok": True, "models_dir": str(models_dir()), "model_dirs": [str(x) for x in model_roots()], **scan_models(), "model_links": MODEL_LINKS, "lora_links": LORA_LINKS})
         if path == "/api/depth":
             return self.send_json({"ok": True, **depth_info()})
         if path == "/api/announce":
@@ -3950,7 +4085,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/status":
             return self.send_json(self.status())
         if path == "/api/preview":
-            return self.job_preview(q.get("id", [""])[0], q.get("have", [""])[0])
+            return self.job_preview(q.get("id", [""])[0], q.get("have", [""])[0],
+                                    q.get("format", [""])[0].lower() == "png")
         if path == "/api/log":
             return self.send_json({"ok": True, "lines": list(TELA.log)[-300:]})
         if path == "/api/agent/next":
@@ -4564,6 +4700,29 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError as e:
                     return self.send_json({"ok": False, "error": f"这个文件夹建不了或者写不进去：{e}"})
             SETTINGS["cache_dir"] = d
+        if "model_dirs" in body or "models_dir" in body:
+            # 新版前端发送 model_dirs 数组；兼容旧版前端把多行文本放在 models_dir 的情况。
+            raw = body.get("model_dirs") if "model_dirs" in body else str(body.get("models_dir") or "").splitlines()
+            if isinstance(raw, str):
+                raw = raw.splitlines()
+            if not isinstance(raw, list) or not raw:
+                return self.send_json({"ok": False, "error": "至少保留一个模型目录"})
+            clean, seen = [], set()
+            for value in raw:
+                d = str(value or "").strip().strip('"')
+                if not d:
+                    continue
+                p = Path(os.path.expandvars(os.path.expanduser(d)))
+                if not p.is_absolute():
+                    return self.send_json({"ok": False, "error": f"模型目录必须是完整路径：{d}"})
+                key = os.path.normcase(str(p.resolve()))
+                if key not in seen:
+                    seen.add(key)
+                    clean.append(str(p))
+            if not clean:
+                return self.send_json({"ok": False, "error": "至少填写一个有效模型目录"})
+            SETTINGS["model_dirs"] = clean
+            SETTINGS["models_dir"] = clean[0]
         if "gpu" in body:
             g = str(body.get("gpu") or "")
             if g and not g.isdigit():
@@ -4594,7 +4753,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": False, "error": f"界面缩放的值不对：{body['ui_zoom']}（auto 或 0.5~2）"})
             SETTINGS["ui_zoom"] = z
         for k in ("tela_exe", "models_dir", "vram_budget", "preload_codecs", "extra_args", "notify", "spark", "crf", "text_encoder", "vae_enc", "vae_dec", "vae_file", "gpu_limit", "text_quant", "spark_reuse", "spectral", "step_cache", "video_codec", "sample_preview"):
-            if k in body and body[k] is not None:
+            if k in body and body[k] is not None and k != "models_dir":
                 SETTINGS[k] = body[k]
         save_json(SETTINGS_FILE, SETTINGS)
         return self.send_json({"ok": True, "settings": SETTINGS,
@@ -4612,6 +4771,71 @@ input:focus{border-color:#e0a84a}button{margin-top:12px;width:100%;padding:12px;
 <body><form method="post" action="/login"><h1>小肥猴 H3-tela Studio</h1><p>这台云端机器设了访问密码</p>
 <input type="password" name="password" placeholder="访问密码" autofocus autocomplete="current-password"><button>进入</button>
 <div class="err">{{msg}}</div></form></body></html>"""
+
+
+# ---------------------------------------------------------------- 手机控制服务：随桌面端同进程启动，桌面退出时自动停止
+MOBILE_ACCESS = {"ok": False, "enabled": False, "url": "", "urls": [], "token": "", "error": ""}
+MOBILE_HTTPDS = []
+
+
+def start_mobile_gateway(upstream_port):
+    """在本机检测到的私有 IPv4 接口启动令牌保护的手机网关。"""
+    global MOBILE_HTTPDS
+    try:
+        import mobile_server
+        candidates = []
+        for item in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET, socket.SOCK_STREAM):
+            address = item[4][0]
+            try:
+                ip = ipaddress.ip_address(address)
+                if ip.version == 4 and ip.is_private and not ip.is_loopback and not ip.is_link_local:
+                    candidates.append(address)
+            except ValueError:
+                continue
+        candidates = list(dict.fromkeys(candidates))
+        if not candidates:
+            raise RuntimeError("没有检测到可供手机访问的局域网 IPv4 地址")
+
+        token = secrets.token_urlsafe(32)
+        servers, urls, failures = [], [], []
+        for bind_ip in candidates:
+            try:
+                httpd = ThreadingHTTPServer((bind_ip, 8788), mobile_server.MobileHandler)
+                httpd.mobile_token = token
+                httpd.upstream = f"http://127.0.0.1:{upstream_port}"
+                httpd.upstream_auth = AUTH_TOKEN
+                httpd.daemon_threads = True
+                httpd.block_on_close = False
+                thread = threading.Thread(target=httpd.serve_forever,
+                                          name="MobileStudio-" + bind_ip, daemon=True)
+                thread.start()
+                servers.append(httpd)
+                urls.append(f"http://{bind_ip}:{httpd.server_port}/mobile/")
+            except OSError as exc:
+                failures.append(f"{bind_ip}: {exc}")
+        if not servers:
+            raise RuntimeError("手机服务端口 8788 无法监听：" + "; ".join(failures[:3]))
+
+        MOBILE_HTTPDS = servers
+        MOBILE_ACCESS.update(ok=True, enabled=True, url=urls[0], urls=urls, token=token, error="")
+        print("手机控制已启动：" + "；".join(urls))
+        if failures:
+            print("部分网络地址未能监听：" + "; ".join(failures[:3]))
+    except Exception as exc:
+        MOBILE_ACCESS.update(ok=True, enabled=False, url="", urls=[], token="", error=str(exc))
+        print(f"手机控制暂不可用：{exc}")
+
+
+def stop_mobile_gateway():
+    global MOBILE_HTTPDS
+    for httpd in MOBILE_HTTPDS:
+        try:
+            httpd.shutdown()
+            httpd.server_close()
+        except Exception:
+            pass
+    MOBILE_HTTPDS = []
+    MOBILE_ACCESS.update(enabled=False, url="", urls=[], token="")
 
 
 UPDATER = updater.Updater()
@@ -4633,8 +4857,9 @@ def main():
               + f"；tela：{tela_exe()}")
     else:
         print(f"小肥猴 H3-tela Studio v{shown}：http://127.0.0.1:{port}    （关掉这个窗口会同时停止 tela）")
-    print(f"模型目录：{models_dir()}" + ("" if (models_dir() / "diffusion_models").is_dir() else "    （里面还没有 diffusion_models，先把模型包解压进去）"))
+    print("模型目录：" + "；".join(str(x) for x in model_roots()) + ("" if any((x / "diffusion_models").is_dir() for x in model_roots()) else "    （这些目录中都没有 diffusion_models 文件夹）"))
     if not CLOUD:
+        start_mobile_gateway(port)
         updater.cleanup()
         # 启动后悄悄查一次有没有新版本，查不到不打扰
         threading.Timer(4, lambda: UPDATER.check(quiet=True)).start()
@@ -4649,6 +4874,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        stop_mobile_gateway()
         TELA.stop()
 
 
