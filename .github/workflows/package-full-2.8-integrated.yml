@@ -248,7 +248,7 @@ jobs:
             if (-not (Test-Path $mergePath)) { throw "Expected merge file not found: $relative" }
             $script:mergeIndex = 0
             $raw = [IO.File]::ReadAllText($mergePath, [Text.Encoding]::UTF8)
-            $pattern = '(?ms)^<<<<<<< integrated-custom\r?\n(.*?)^=======\r?\n(.*?)^>>>>>>> official-2\.6\r?\n?'
+            $pattern = '(?ms)^<<<<<<< integrated-custom\r?\n(.*?)^=======\r?\n(.*?)^>>>>>>> official-2\.8\r?\n?'
             $evaluator = [System.Text.RegularExpressions.MatchEvaluator]{
               param($m)
               $idx = $script:mergeIndex
