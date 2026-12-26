@@ -1,0 +1,243 @@
+name: Package integrated Studio 2.6 (mobile + multi-root + latent split)
+
+on:
+  push:
+    branches:
+      - integration/official-2.6-mobile-multipath-latent
+    paths:
+      - ".github/workflows/package-full-2.6-integrated.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: package-full-2.6-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - name: Checkout integrated Studio source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Wait for matching Tela 0.6.0 engine build
+        id: engine
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $headers = @{ Accept = "application/vnd.github+json"; Authorization = "Bearer $env:GITHUB_TOKEN"; "X-GitHub-Api-Version" = "2022-11-28" }
+          $deadline = (Get-Date).AddMinutes(150)
+          $matched = $null
+          while ((Get-Date) -lt $deadline -and -not $matched) {
+            $runs = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/workflows/build-tela-2.6-integrated.yml/runs?head_sha=$env:EXPECTED_SHA&per_page=30"
+            $matching = @($runs.workflow_runs | Where-Object { $_.head_sha -eq $env:EXPECTED_SHA -and $_.event -eq "push" })
+            $matched = $matching | Where-Object { $_.status -eq "completed" -and $_.conclusion -eq "success" } | Select-Object -First 1
+            if (-not $matched) {
+              $failed = $matching | Where-Object { $_.status -eq "completed" -and $_.conclusion -ne "success" } | Select-Object -First 1
+              if ($failed) { throw "Matching engine build did not succeed: $($failed.html_url)" }
+              Write-Host "Waiting for matching engine build..."
+              Start-Sleep -Seconds 60
+            }
+          }
+          if (-not $matched) { throw "No successful Tela 0.6.0 engine build for $env:EXPECTED_SHA before timeout." }
+          "run_id=$($matched.id)" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Download patched Tela 0.6.0 engine
+        uses: actions/download-artifact@v4
+        with:
+          name: tela-windows-x86_64-cu128-0.6.0-mobile-multipath-latent
+          path: engine-artifact
+          run-id: ${{ steps.engine.outputs.run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+
+      - name: Download and verify official Studio 2.5 full package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url = "https://github.com/FX-FeiHou/H3-tela-Studio/releases/download/v2.5/H3-tela-Studio-Win-2.5-full.zip"
+          $zip = "$env:RUNNER_TEMP\official-2.5-full.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $expected = "383989351c5e63693f545e11c610fc176dc53021f415d725e6c0622cfc08da12"
+          $actual = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "Official 2.5 full package SHA256 mismatch: $actual" }
+          $extract = "$env:RUNNER_TEMP\official-2.5"
+          Expand-Archive -Path $zip -DestinationPath $extract -Force
+          $pkg = Get-ChildItem $extract -Directory | Where-Object { Test-Path (Join-Path $_.FullName "webui\server.py") } | Select-Object -First 1
+          if (-not $pkg) { throw "Could not find webui/server.py in official 2.5 package." }
+          "PACKAGE_ROOT=$($pkg.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "BASE_ROOT=$($pkg.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Verified official 2.5 base package."
+
+      - name: Apply and verify official 2.5-to-2.6 update payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url = "https://github.com/FX-FeiHou/H3-tela-Studio/releases/download/v2.6/H3-tela-Studio-2.5-to-2.6-patch.zip"
+          $zip = "$env:RUNNER_TEMP\official-2.5-to-2.6.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $expected = "a8382d1ab101d78caacb8446c1629be6ce65abb0ba81b908aa7736cda75bfe28"
+          $actual = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "Official 2.5-to-2.6 patch SHA256 mismatch: $actual" }
+          $extract = "$env:RUNNER_TEMP\official-2.6-patch"
+          Expand-Archive -Path $zip -DestinationPath $extract -Force
+          $envelope = Get-Content (Join-Path $extract "manifest.json") -Raw | ConvertFrom-Json
+          $manifestBytes = [Convert]::FromBase64String($envelope.manifest)
+          $plan = [Text.Encoding]::UTF8.GetString($manifestBytes) | ConvertFrom-Json
+          if ($plan.product -ne "h3-tela-studio" -or $plan.version -ne "2.6.0" -or $plan.minimumVersion -ne "2.5.0") {
+            throw "Unexpected official update manifest: $($plan | ConvertTo-Json -Compress)"
+          }
+          $pkg = $env:PACKAGE_ROOT
+          foreach ($item in $plan.files) {
+            $relative = [string]$item.path
+            if ([string]::IsNullOrWhiteSpace($relative) -or $relative.Contains("..") -or $relative.Contains(":") -or $relative.StartsWith("/") -or $relative.Contains("\\")) {
+              throw "Unsafe path in official update manifest: $relative"
+            }
+            $rel = $relative -replace "/", "\\"
+            $source = Join-Path $extract ("payload\\" + $rel)
+            if (-not (Test-Path $source -PathType Leaf)) { throw "Official update payload missing: $relative" }
+            if ((Get-Item $source).Length -ne [int64]$item.size) { throw "Official update size mismatch: $relative" }
+            $hash = (Get-FileHash $source -Algorithm SHA256).Hash.ToLower()
+            if ($hash -ne [string]$item.sha256) { throw "Official update file hash mismatch: $relative" }
+            $destination = Join-Path $pkg $rel
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
+            Copy-Item $source $destination -Force
+          }
+          Write-Host "Applied verified official 2.5-to-2.6 payload: $($plan.files.Count) files."
+
+      - name: Three-way merge integrated customizations onto official 2.6
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $base = $env:BASE_ROOT
+          $pkg = $env:PACKAGE_ROOT
+          $customRoot = Join-Path $env:GITHUB_WORKSPACE "webui"
+          $conflicts = @()
+          $merged = 0
+          $copied = 0
+          foreach ($file in (Get-ChildItem $customRoot -File -Recurse)) {
+            $relative = $file.FullName.Substring($customRoot.Length).TrimStart("\\")
+            $baseFile = Join-Path $base $relative
+            $target = Join-Path $pkg $relative
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+            if (-not (Test-Path $baseFile -PathType Leaf)) {
+              if (Test-Path $target -PathType Leaf) {
+                $a = (Get-FileHash $file.FullName -Algorithm SHA256).Hash
+                $b = (Get-FileHash $target -Algorithm SHA256).Hash
+                if ($a -ne $b) { $conflicts += "$relative (both sides added different content)"; continue }
+              } else {
+                Copy-Item $file.FullName $target -Force
+                $copied++
+              }
+              continue
+            }
+            if (-not (Test-Path $target -PathType Leaf)) {
+              Copy-Item $file.FullName $target -Force
+              $copied++
+              continue
+            }
+            $baseHash = (Get-FileHash $baseFile -Algorithm SHA256).Hash
+            $customHash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash
+            $officialHash = (Get-FileHash $target -Algorithm SHA256).Hash
+            if ($customHash -eq $baseHash -or $customHash -eq $officialHash) { continue }
+            if ($officialHash -eq $baseHash) {
+              Copy-Item $file.FullName $target -Force
+              $copied++
+              continue
+            }
+            $out = "$target.merge"
+            $mergeText = & git merge-file -p -L "integrated-custom" -L "official-2.5-base" -L "official-2.6" $file.FullName $baseFile $target 2>&1
+            $exit = $LASTEXITCODE
+            $mergeText | Set-Content -Path $out -Encoding UTF8
+            if ($exit -ne 0) {
+              $conflicts += $relative
+              continue
+            }
+            Move-Item $out $target -Force
+            $merged++
+          }
+          if ($conflicts.Count -gt 0) {
+            $conflicts | Set-Content "$env:RUNNER_TEMP\merge-conflicts.txt"
+            Write-Host "Three-way merge conflicts:"
+            $conflicts | ForEach-Object { Write-Host " - $_" }
+            throw "Official 2.6 and integrated custom source need manual conflict resolution; refusing to overwrite either side."
+          }
+          Write-Host "Three-way source integration complete. Merged=$merged, custom-only copied=$copied."
+
+      - name: Overlay patched engine without deleting Studio assets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $engineZip = Get-ChildItem "engine-artifact" -Filter "*.zip" -File | Select-Object -First 1
+          if (-not $engineZip) { throw "Patched Tela engine artifact is missing." }
+          $engine = "$env:RUNNER_TEMP\patched-engine"
+          Expand-Archive -Path $engineZip.FullName -DestinationPath $engine -Force
+          $pkg = $env:PACKAGE_ROOT
+          foreach ($dir in @("bin", "lib", "include")) {
+            $source = Join-Path $engine $dir
+            if (-not (Test-Path $source)) { throw "Engine archive is missing $dir." }
+            $target = Join-Path $pkg $dir
+            if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+            Copy-Item $source $target -Recurse -Force
+          }
+          foreach ($dir in @("assets", "presets")) {
+            $source = Join-Path $engine $dir
+            if (-not (Test-Path $source)) { throw "Engine archive is missing $dir." }
+            $target = Join-Path $pkg $dir
+            New-Item -ItemType Directory -Force -Path $target | Out-Null
+            Copy-Item (Join-Path $source "*") $target -Recurse -Force
+          }
+          Copy-Item (Join-Path $engine "LICENSE") (Join-Path $pkg "bin\LICENSE-tela.txt") -Force
+          Copy-Item (Join-Path $engine "THIRD_PARTY_NOTICES.txt") (Join-Path $pkg "bin\THIRD_PARTY_NOTICES-tela.txt") -Force
+
+      - name: Validate integrated 2.6 package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pkg = $env:PACKAGE_ROOT
+          $version = Get-Content (Join-Path $pkg "webui\version.json") -Raw | ConvertFrom-Json
+          if ($version.version -ne "2.6.0") { throw "Package is not official Studio 2.6: $($version.version)" }
+          $server = Get-Content (Join-Path $pkg "webui\server.py") -Raw
+          $app = Get-Content (Join-Path $pkg "webui\static\app.js") -Raw
+          if ($server -notmatch 'model_dirs' -or $server -notmatch 'mobile_server') { throw "Merged server is missing integrated multi-root/mobile hooks." }
+          if ($app -notmatch 'model_dirs') { throw "Merged UI is missing multi-root settings." }
+          foreach ($path in @("webui\mobile_server.py","webui\mobile\index.html","webui\mobile\app.js","webui\model_paths.py","webui\tela_errors.py","bin\tela.exe","bin\ffmpeg.exe","bin\ffprobe.exe")) {
+            if (-not (Test-Path (Join-Path $pkg $path))) { throw "Package is missing $path" }
+          }
+          python -m py_compile (Join-Path $pkg "webui\server.py") (Join-Path $pkg "webui\mobile_server.py") (Join-Path $pkg "webui\model_paths.py") (Join-Path $pkg "webui\tela_errors.py")
+          node --check (Join-Path $pkg "webui\static\app.js")
+          node --check (Join-Path $pkg "webui\mobile\app.js")
+          python -m unittest discover -s tests -v
+
+      - name: Create full package and SHA256
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Get-ChildItem (Join-Path $env:PACKAGE_ROOT "webui") -Directory -Filter "__pycache__" -Recurse | Remove-Item -Recurse -Force
+          $zip = Join-Path $env:GITHUB_WORKSPACE "dist\H3-tela-Studio-Win-2.6.0-mobile-multipath-latent-full.zip"
+          Compress-Archive -Path $env:PACKAGE_ROOT -DestinationPath $zip -CompressionLevel Optimal -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $([IO.Path]::GetFileName($zip))" | Set-Content (Join-Path $env:GITHUB_WORKSPACE "dist\SHA256.txt") -Encoding ASCII
+          Write-Host "ZIP: $zip"
+          Write-Host "SIZE: $((Get-Item $zip).Length)"
+          Write-Host "SHA256: $hash"
+
+      - name: Upload integrated 2.6 package
+        uses: actions/upload-artifact@v4
+        with:
+          name: H3-tela-Studio-2.6.0-mobile-multipath-latent-full
+          path: |
+            dist/H3-tela-Studio-Win-2.6.0-mobile-multipath-latent-full.zip
+            dist/SHA256.txt
+          if-no-files-found: error
+          retention-days: 14
