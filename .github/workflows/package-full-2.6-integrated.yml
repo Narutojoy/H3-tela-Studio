@@ -135,7 +135,13 @@ jobs:
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
             Copy-Item $source $destination -Force
           }
-          Write-Host "Applied verified official 2.5-to-2.6 payload: $($plan.files.Count) files."
+          # The official incremental payload intentionally leaves version.json at 2.5.0.
+          # Promote the package metadata from the already hash-verified update manifest.
+          $versionPath = Join-Path $pkg "webui\\version.json"
+          [ordered]@{ version = [string]$plan.version } | ConvertTo-Json | Set-Content -Path $versionPath -Encoding utf8
+          $writtenVersion = Get-Content $versionPath -Raw | ConvertFrom-Json
+          if ($writtenVersion.version -ne "2.6.0") { throw "Could not update package version metadata from verified manifest." }
+          Write-Host "Applied verified official 2.5-to-2.6 payload: $($plan.files.Count) files; package version metadata set to $($plan.version)."
 
       - name: Three-way merge integrated customizations onto official 2.6
         shell: pwsh
