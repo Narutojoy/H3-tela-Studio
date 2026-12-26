@@ -232,10 +232,13 @@ jobs:
             "MERGE_CONFLICTS=true" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           } else {
             Write-Host "Three-way source integration complete. Merged=$merged, custom-only copied=$copied."
+          # git merge-file returns 1 for expected textual conflicts; the conflicts are
+          # handled by the explicit resolver/diagnostics steps below, not by this job exit code.
+          $global:LASTEXITCODE = 0
           }
 
       - name: Resolve reviewed 2.8 integration overlaps
-        if: env.MERGE_CONFLICTS == 'true'
+        if: always() && env.MERGE_CONFLICTS == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -310,7 +313,7 @@ jobs:
           Write-Host "All four reviewed overlaps resolved; continuing to validation."
 
       - name: Upload three-way merge diagnostics
-        if: env.MERGE_CONFLICTS == 'true'
+        if: always() && env.MERGE_CONFLICTS == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: studio-2.8-merge-conflict-diagnostics
