@@ -269,8 +269,13 @@ jobs:
                   switch ($idx) {
                     0 { return $official }
                     1 { return ($custom.TrimEnd() + [Environment]::NewLine + $official.TrimEnd() + [Environment]::NewLine) }
-                    2 { return $custom }
-                    3 { return $custom.Replace('"sample_preview"):', '"sample_preview", "idle_unload"):') }
+                    2 {
+                      $merged = $custom.Replace('"ups_of": src.get("id"), "thumb": src.get("poster")',
+                                                '"ups_of": src.get("id"), "ups_name": name, "thumb": src.get("poster")')
+                      return $merged
+                    }
+                    3 { return $custom }
+                    4 { return $custom.Replace('"sample_preview"):', '"sample_preview", "idle_unload"):') }
                   }
                 }
                 "app" {
@@ -323,7 +328,7 @@ jobs:
           }
           Remove-Item "$env:RUNNER_TEMP\merge-conflicts.txt" -Force -ErrorAction SilentlyContinue
           "MERGE_CONFLICTS=false" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          Write-Host "All four reviewed overlaps resolved; continuing to validation."
+          Write-Host "All five reviewed overlaps resolved; continuing to validation."
 
       - name: Upload three-way merge diagnostics
         if: always() && env.MERGE_CONFLICTS == 'true'
