@@ -146,8 +146,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t cpu_targets < <(ctest --test-dir tela-src/build -L cpu -N | tr -d '\r' | awk '/#[0-9]+:/{print "test_" $3}')
-          cmake --build tela-src/build --parallel --target tela tela_w4a4 tela-cli tela-validate tela-bench "${cpu_targets[@]}"
+          cmake --build tela-src/build --parallel
 
       - name: Run CPU tests
         shell: bash
