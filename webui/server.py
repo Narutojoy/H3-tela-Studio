@@ -2051,8 +2051,9 @@ def make_ups_job(src, name, params=None):
         raise RuntimeError("这条成片不在了")
     req = {"refs": [out], "options": [ups_option({**(params or {}), "name": name})], "seed": -1}
     return {"id": uuid.uuid4().hex, "tab": src.get("tab") or "ref", "status": "queued", "request": req, "trim": None, "cut": None,
-            # 单独超分不生成，不用 LoRA；tela 带着 LoRA 启动时会拒绝（relayvsr: --lora is not supported），这里去掉，换不带 LoRA 的模型再跑
-            "expand": False, "profile": {**(src.get("profile") or {}), "loras": []}, "form": src.get("form"), "created_at": time.time(),
+            # 像素超分是 Tela 的独立 render 模式：不加载 H3 checkpoint / 文本编码器 / LoRA。
+            "standalone_upscale": True, "expand": False,
+            "profile": {**(src.get("profile") or {}), "loras": []}, "form": src.get("form"), "created_at": time.time(),
             "ups_of": src.get("id"), "thumb": src.get("poster")}
 
 
@@ -2733,8 +2734,113 @@ class TelaServe:
         t = st.get("tela") or {}
         return {"ok": True, "out": str(out), "frames": st.get("frames"), "width": st.get("width"), "height": st.get("height"), **t}
 
+    def render_upscale_cli(self, req, job, out):
+        """像素超分走 Tela 原生 standalone CLI：先释放常驻 H3 服务，再只加载超分模型。"""
+        refs = list(req.get("refs") or [])
+        src = ref_base(refs[0]) if refs else ""
+        if not src or not Path(src).is_file():
+            raise RuntimeError("独立超分：原视频文件不存在")
+        raw_up = next((str(o) for o in req.get("options") or [] if str(o).startswith("upscaler=")), "")
+        if not raw_up:
+            raise RuntimeError("独立超分：没有指定 upscaler 模型")
+        # 复用模型路径兼容逻辑：中文文件名/子目录/多模型根目录都映射为 Tela 可识别的模型名。
+        mapped = tela_asset_opts([raw_up])
+        up_spec = mapped[0].split("=", 1)[1]
+        roots = model_roots()
+        if len(roots) > 1 and not tela_caps().get("multi_paths"):
+            raise RuntimeError("当前 Tela 引擎不支持多模型目录，无法启动独立超分")
+        # 必须先结束常驻 serve；否则其中驻留的 H3 DiT / VAE 会继续占用显存。
+        self.stop()
+        log("独立超分：已停止常驻 Tela serve，释放 H3 主模型显存")
+        env = dict(os.environ, NO_COLOR="1")
+        root = models_dir()
+        env["TELA_MODELS"] = ascii_path(root)
+        env["COMFYUI_MODELS"] = ascii_path(root)
+        if len(roots) > 1:
+            env["TELA_MODEL_PATHS"] = "\n".join(ascii_path(p) for p in roots)
+        else:
+            env.pop("TELA_MODEL_PATHS", None)
+        if len(GPUS) > 1 or gpu_index():
+            env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
+            env["CUDA_VISIBLE_DEVICES"] = str(gpu_index())
+        cache = tela_cache_root() or default_tela_cache()
+        try:
+            cache.mkdir(parents=True, exist_ok=True)
+            env["TELA_CACHE"] = ascii_path(cache)
+        except OSError as e:
+            log(f"独立超分：缓存目录不可用，使用 Tela 默认缓存（{e}）")
+        for key in ("TEMP", "TMP"):
+            value = env.get(key) or ""
+            if value and not _is_ascii(value) and Path(value).is_dir():
+                env[key] = ascii_path(value)
+        exe = Path(tela_exe())
+        env["PATH"] = str(exe.parent) + os.pathsep + env.get("PATH", "")
+        out = Path(out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        cmd = [ascii_path(exe), "render", "-i", ascii_path(src), "--upscaler", up_spec,
+               "-o", ascii_path(out)]
+        budget = vram_flag()
+        # RelayVSR 官方 0.6.0 standalone 配方明确支持 3 GB 预算；自动模式下采用低显存档，
+        # 不让 8 GB 显卡把空闲显存全部吃满。用户手动指定的预算仍然优先。
+        if str(SETTINGS.get("vram_budget") or "auto").strip().lower() == "auto" and "relayvsr" in Path(up_spec.split(":", 1)[0]).name.lower():
+            budget = "3gb"
+        if budget:
+            cmd += ["--vram-budget", budget]
+        if req.get("crf") is not None:
+            cmd += ["--crf", str(req["crf"])]
+        log("独立超分：运行 tela render（仅输入视频 + upscaler；不传 --checkpoint / --prompt）")
+        log("独立超分显存预算：" + (budget or "Tela 自动"))
+        tail = deque(maxlen=30)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                cwd=ascii_path(TELA_HOME), env=env, creationflags=NOFLAGS,
+                                text=True, encoding="utf-8", errors="replace", bufsize=1)
+        bind_child(proc)
+        job["upscale_proc"] = proc
+        def read_output():
+            try:
+                for raw in proc.stdout:
+                    line = raw.rstrip()
+                    if line:
+                        tail.append(line)
+                        self._push("[独立超分] " + line)
+            except Exception as e:
+                tail.append(f"读取 Tela 输出失败：{e}")
+        reader = threading.Thread(target=read_output, daemon=True)
+        reader.start()
+        try:
+            while proc.poll() is None:
+                if job.get("cancel"):
+                    self.cancel(job)
+                    raise RuntimeError("已取消")
+                time.sleep(0.25)
+            reader.join(timeout=10)
+            code = proc.wait()
+            if job.get("cancel"):
+                raise RuntimeError("已取消")
+            if code != 0:
+                detail = " | ".join(list(tail)[-8:])
+                raise RuntimeError(f"Tela 独立超分失败（退出码 {code}）" + (f"：{detail}" if detail else ""))
+            if not out.is_file() or out.stat().st_size <= 0:
+                raise RuntimeError("Tela 独立超分结束，但没有生成有效输出文件")
+            log("独立超分完成：输出文件已生成")
+            return {"ok": True, "out": str(out)}
+        finally:
+            job.pop("upscale_proc", None)
+
     def cancel(self, job):
-        """取消正在生成的：视频让 tela 自己停（不用重启、不用重新加载模型）；图片和其它情况只能把 tela 停掉。"""
+        """取消正在生成的：视频让 tela 自己停；独立 CLI 超分则终止该 render 进程。"""
+        cli = job.get("upscale_proc")
+        if cli is not None:
+            try:
+                if cli.poll() is None:
+                    cli.terminate()
+                    try:
+                        cli.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        cli.kill()
+            except Exception:
+                pass
+            return
         vid = job.get("tela_id")
         if vid:
             try:
@@ -3512,16 +3618,22 @@ def run_job(job):
         req["options"] = [f"dub={ascii_path(Path(src_v))}" if str(o).startswith("dub=") else o for o in req["options"]]
         log("只配音：画面不动，按提示词生成声音")
     prof = job["profile"]
-    want = (prof["checkpoint"], tuple(lora_key(l) for l in prof["loras"]))
-    spark_now = "off" if SETTINGS.get("spark") == "off" else "on"
-    if not TELA.alive() or TELA.profile != want or TELA.state != "ready" or getattr(TELA, "spark", "on") != spark_now or getattr(TELA, "opts", tela_opts()) != tela_opts():
-        job["stage"] = "加载模型"
-        log("加载模型 " + Path(prof["checkpoint"]).name + "".join(f" + {Path(l['file']).name}:{l['strength']}" for l in prof["loras"]))
-        if Path(prof["checkpoint"]).name in bad_ckpts() or ckpt_unreadable(prof["checkpoint"]):
-            raise RuntimeError(bad_msg(prof["checkpoint"]))
-        if not TELA.start(prof["checkpoint"], prof["loras"]):
-            te = tela_opts()[0]
-            raise RuntimeError((TELA.error or "tela 启动失败") + (f"。现在用的是自选文本编码器 {te}，可能是它加载不了，请在设置里换回默认" if te else ""))
+    standalone_upscale = bool(job.get("standalone_upscale"))
+    if standalone_upscale:
+        job["stage"] = "释放主模型"
+        TELA.stop()
+        log("独立像素超分：跳过 H3 checkpoint / 文本编码器 / LoRA 加载")
+    else:
+        want = (prof["checkpoint"], tuple(lora_key(l) for l in prof["loras"]))
+        spark_now = "off" if SETTINGS.get("spark") == "off" else "on"
+        if not TELA.alive() or TELA.profile != want or TELA.state != "ready" or getattr(TELA, "spark", "on") != spark_now or getattr(TELA, "opts", tela_opts()) != tela_opts():
+            job["stage"] = "加载模型"
+            log("加载模型 " + Path(prof["checkpoint"]).name + "".join(f" + {Path(l['file']).name}:{l['strength']}" for l in prof["loras"]))
+            if Path(prof["checkpoint"]).name in bad_ckpts() or ckpt_unreadable(prof["checkpoint"]):
+                raise RuntimeError(bad_msg(prof["checkpoint"]))
+            if not TELA.start(prof["checkpoint"], prof["loras"]):
+                te = tela_opts()[0]
+                raise RuntimeError((TELA.error or "tela 启动失败") + (f"。现在用的是自选文本编码器 {te}，可能是它加载不了，请在设置里换回默认" if te else ""))
     if job.get("cancel"):
         raise RuntimeError("已取消")
     if job.get("expand"):
@@ -3561,7 +3673,8 @@ def run_job(job):
     if cfg_now <= 1.0 and any(re.match(r"(guidance|slg)=", str(o)) for o in req.get("options") or []):
         req["options"] = [o for o in req["options"] if not re.match(r"(guidance|slg)=", str(o))]
         log("引导方式 / SLG 要 CFG 大于 1 才起作用，这次 CFG 是 1，已经去掉")
-    speed_opts(job, req, windowed)
+    if not standalone_upscale:
+        speed_opts(job, req, windowed)
     ch = job.get("chain") or {}
     job["stage"] = "编码"
     job["render_started"] = time.time()
@@ -3573,8 +3686,12 @@ def run_job(job):
         # 要裁尾巴的：tela 先无损出片，裁的时候按设置的 CRF 只压这一遍；不用裁的：tela 直接按设置的 CRF 出片
         req["crf"] = 0 if job.get("cut") else out_crf()
     job["request_sent"] = req
-    log("已发给 tela，开始生成…")
-    res = TELA.render(req, job, image=ext == ".png")
+    if standalone_upscale:
+        log("已提交 Tela 原生独立超分任务…")
+        res = TELA.render_upscale_cli(req, job, out)
+    else:
+        log("已发给 tela，开始生成…")
+        res = TELA.render(req, job, image=ext == ".png")
     sp = [o for o in req.get("options") or [] if re.match(r"(spectral|step-cache)=", str(o))]
     if not res.get("ok") and not job.get("cancel") and (sp or req.get("video_codec")) and \
             re.search(r"spectral|step.cache|liteca|nvenc|video_codec|video_preset", str(res.get("error") or ""), re.I):
