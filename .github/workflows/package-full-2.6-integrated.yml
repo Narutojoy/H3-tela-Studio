@@ -259,10 +259,13 @@ jobs:
             if ($resolved -match '(?m)^(<<<<<<< |=======|>>>>>>> )') { throw "Conflict markers remain in $relative" }
             if ($script:mergeIndex -eq 0) { throw "No conflict markers found in $relative" }
             if ($kind -eq "server") {
-              $old = 'with urllib.request.urlopen(tela_url() + f"/v1/videos/{vid}/preview", timeout=20) as r:'
-              $new = 'route = "clip" if tela_caps().get("clip") else "preview"' + [Environment]::NewLine + '                with urllib.request.urlopen(tela_url() + f"/v1/videos/{vid}/{route}", timeout=20) as r:'
-              if (-not $resolved.Contains($old)) { throw "Could not locate legacy preview request in merged server.py" }
-              $resolved = $resolved.Replace($old, $new)
+              $old = 'tela_url() + f"/v1/videos/{vid}/preview"'
+              $new = 'tela_url() + f"/v1/videos/{vid}/" + ("clip" if tela_caps().get("clip") else "preview")'
+              if ($resolved.Contains($old)) {
+                $resolved = $resolved.Replace($old, $new)
+              } elseif (-not $resolved.Contains('f"/v1/videos/{vid}/{route}"')) {
+                throw "Could not locate either legacy or 2.6 dynamic preview route in merged server.py"
+              }
             }
             if ($kind -eq "updater") {
               $resolved = $resolved.Replace("models、webui/data、inputs、outputs、cache", "models、output、webui/data、inputs、outputs、cache")
