@@ -6,6 +6,7 @@ on:
       - integration/official-2.6-mobile-multipath-latent
     paths:
       - ".github/workflows/package-full-2.6-integrated.yml"
+      - ".github/workflows/build-tela-2.6-integrated.yml"
   workflow_dispatch:
 
 permissions:
