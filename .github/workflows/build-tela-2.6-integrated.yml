@@ -10,6 +10,7 @@ on:
       - "scripts/apply_tela_multi_model_paths.ps1"
       - "scripts/apply_tela_windowed_latent_patch.py"
       - ".github/workflows/build-tela-2.6-integrated.yml"
+      - ".github/workflows/package-full-2.6-integrated.yml"
   pull_request:
     branches:
       - integration/official-2.5-mobile-multipath-latent
@@ -19,6 +20,7 @@ on:
       - "scripts/apply_tela_multi_model_paths.ps1"
       - "scripts/apply_tela_windowed_latent_patch.py"
       - ".github/workflows/build-tela-2.6-integrated.yml"
+      - ".github/workflows/package-full-2.6-integrated.yml"
   workflow_dispatch:
 
 permissions:
