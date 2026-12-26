@@ -1,5 +1,4 @@
 diff --git a/native/src/core/parse.h b/native/src/core/parse.h
-
 --- a/native/src/core/parse.h
 +++ b/native/src/core/parse.h
 @@ -411,5 +411,23 @@
