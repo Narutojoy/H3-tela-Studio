@@ -1,0 +1,180 @@
+name: Build integrated Tela 0.6.0 (CUDA 12.8)
+
+on:
+  push:
+    branches:
+      - integration/official-2.5-mobile-multipath-latent
+    paths:
+      - "engine-patches/**"
+      - "third_party/tela-serve-preview-0.6.0.patch"
+      - "scripts/apply_tela_multi_model_paths.ps1"
+      - "scripts/apply_tela_windowed_latent_patch.py"
+      - ".github/workflows/build-tela-2.6-integrated.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-tela-2.6-integrated
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    runs-on: windows-2022
+    timeout-minutes: 150
+    steps:
+      - name: Checkout integrated Studio source
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned Tela 0.6.0 source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          git clone https://github.com/sfumato-ai/tela.git tela-src
+          git -C tela-src checkout 13a2268cf752046bc14068cd9a1cd5d00e46167e
+          $actual = (git -C tela-src rev-parse HEAD).Trim()
+          if ($actual -ne "13a2268cf752046bc14068cd9a1cd5d00e46167e") { throw "Unexpected Tela source revision: $actual" }
+          Write-Host "Tela source pinned at $actual"
+
+      - name: Apply multi-root and 2.0-compatible windowed latent split patches
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $previewPatch = Join-Path $env:GITHUB_WORKSPACE "third_party\tela-serve-preview-0.6.0.patch"
+          if (-not (Test-Path $previewPatch -PathType Leaf)) { throw "Missing Tela 0.6.0 sampling-preview patch: $previewPatch" }
+          git -C tela-src apply --check $previewPatch
+          if ($LASTEXITCODE -ne 0) { throw "Tela 0.6.0 sampling-preview patch does not apply." }
+          git -C tela-src apply $previewPatch
+          if ($LASTEXITCODE -ne 0) { throw "Failed to apply Tela 0.6.0 sampling-preview patch." }
+          .\scripts\apply_tela_multi_model_paths.ps1 -TelaSource .\tela-src
+          python .\scripts\apply_tela_windowed_latent_patch.py .\tela-src
+          git -C tela-src diff --check
+          $windowed = Get-Content .\tela-src\native\src\models\h3\dit_windowed.cpp -Raw
+          $upscale = Get-Content .\tela-src\native\src\models\h3\pipeline\upscale.cpp -Raw
+          $encode = Get-Content .\tela-src\native\src\models\h3\pipeline\encode.cpp -Raw
+          if ($windowed -notmatch 'ctx\.seq_steps = std::clamp\(seq_steps, 0, ctx\.steps\)' -or
+              $windowed -notmatch 'std::erase_if\(ctx\.evals' -or
+              $windowed -notmatch 'const std::vector<float> run_sigmas') {
+            throw "The 2.0-equivalent truncated stage-one window schedule is incomplete."
+          }
+          $terminalHandoffs = [regex]::Matches($windowed, 'const bool stop_here = base\.stop_after_step > 0 && step \+ 1 == ctx\.steps;')
+          if ($terminalHandoffs.Count -ne 3 -or
+              $windowed -notmatch 'if \(stop_here\) \{\s*x_video = acc_video;\s*x_audio = acc_audio;' -or
+              $windowed -notmatch 'CUDA_CHECK\(cudaMemcpyAsync\(b\.x, b\.denoised, ctx\.win_floats \* sizeof\(float\), cudaMemcpyDeviceToDevice, stream\)\)') {
+            throw "The 2.0 stage-one terminal denoised-latent handoff was not restored in sequential and joint window phases."
+          }
+          if ($windowed -match 'render_windowed does not support --stop-after-step') {
+            throw "Upstream windowed stop-after-step rejection is still present."
+          }
+          if ($encode -notmatch 'H3_WINDOWED_LATENT_SPLIT_GUARD_REMOVED') {
+            throw "Windowed latent split compatibility guard was not removed."
+          }
+          if ($encode -notmatch 'int stop_after_step, cudaStream_t stream' -or
+              $encode -notmatch 'window_steps = stop_after_step > 0' -or
+              $encode -notmatch 'eff_budget_bytes, stop_step, stream') {
+            throw "Stage-one window schedule is not using its explicit stop-after-step value."
+          }
+          if ($upscale -notmatch 'H3_20_STAGE2_FULL_STEPS' -or
+              $upscale -notmatch 'eff_budget, 0, stream') {
+            throw "Stage-two handoff is not explicitly using the full-step window schedule."
+          }
+          Write-Host "Multi-root patch and explicit stage-one/stage-two window-step handoff verified."
+
+      - name: Install CUDA 12.8.1 Toolkit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = "$env:RUNNER_TEMP\cuda_cu128_windows_network.exe"
+          curl.exe -fsSL --retry 5 --retry-delay 3 "https://developer.download.nvidia.com/compute/cuda/12.8.1/network_installers/cuda_12.8.1_windows_network.exe" -o $installer
+          if ((Get-Item $installer).Length -lt 1MB) { throw "CUDA 12.8.1 network installer download is incomplete." }
+          $p = Start-Process -FilePath $installer -ArgumentList "-s nvcc_12.8 cudart_12.8 cublas_12.8 cublas_dev_12.8 nvml_dev_12.8" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "CUDA 12.8.1 installer failed: $($p.ExitCode)" }
+          $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8"
+          if (-not (Test-Path "$cudaPath\bin\nvcc.exe")) { throw "nvcc.exe missing from CUDA 12.8.1 installation." }
+          "CUDA_PATH=$cudaPath" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "CUDA_PATH_V12_8=$cudaPath" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "CUDACXX=$cudaPath\bin\nvcc.exe" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "$cudaPath\bin" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          & "$cudaPath\bin\nvcc.exe" --version
+
+      - name: Setup MSVC 2022
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install FFmpeg shared runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          choco install ffmpeg-shared --no-progress --yes
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg shared installation failed" }
+          $ffmpegCommand = (Get-Command ffmpeg -ErrorAction Stop).Source
+          $ffmpegExe = Get-ChildItem "$env:ChocolateyInstall\lib\ffmpeg-shared" -Filter ffmpeg.exe -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $ffmpegExe) { $ffmpegExe = Get-Item $ffmpegCommand }
+          $ffmpegDir = $ffmpegExe.Directory.FullName
+          "$ffmpegDir" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          & $ffmpegExe.FullName -version
+          if (-not (Test-Path (Join-Path $ffmpegDir "ffprobe.exe"))) { throw "FFmpeg package is missing ffprobe.exe." }
+          if (-not (Get-ChildItem $ffmpegDir -Filter "avformat-*.dll" -File)) { throw "FFmpeg package is missing shared avformat DLLs." }
+
+      - name: Configure Tela
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S tela-src/native -B tela-src/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CUDA_ARCHITECTURES="86;89;120" \
+            -DCMAKE_C_COMPILER=cl \
+            -DCMAKE_CXX_COMPILER=cl \
+            -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded \
+            -DTELA_TESTS=ON
+
+      - name: Build Tela binaries and CPU tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t cpu_targets < <(ctest --test-dir tela-src/build -L cpu -N | tr -d '\r' | awk '/#[0-9]+:/{print "test_" $3}')
+          cmake --build tela-src/build --parallel --target tela tela_w4a4 tela-cli tela-validate tela-bench "${cpu_targets[@]}"
+
+      - name: Run CPU tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir tela-src/build -L cpu --output-on-failure
+
+      - name: Package patched CUDA 12.8 engine
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cmake --install tela-src/build --prefix tela-src/stage
+          $cudaBin = "$env:CUDA_PATH\bin"
+          foreach ($dll in @("cudart64_12.dll", "cublasLt64_12.dll")) {
+            $source = Join-Path $cudaBin $dll
+            if (-not (Test-Path $source)) { throw "Missing CUDA runtime DLL: $dll" }
+            Copy-Item $source tela-src\stage\bin\
+          }
+          $ffmpegExe = Get-ChildItem "$env:ChocolateyInstall\lib\ffmpeg-shared" -Filter ffmpeg.exe -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $ffmpegExe) { throw "Could not locate the installed FFmpeg executable for packaging." }
+          $ffmpegDir = $ffmpegExe.Directory.FullName
+          Get-ChildItem $ffmpegDir -File | Where-Object { $_.Extension -in @(".exe", ".dll") } | Copy-Item -Destination tela-src\stage\bin\ -Force
+          foreach ($required in @("ffmpeg.exe", "ffprobe.exe")) {
+            if (-not (Test-Path (Join-Path "tela-src\stage\bin" $required))) { throw "Packaged engine is missing $required." }
+          }
+          foreach ($prefix in @("avformat-", "avcodec-", "avutil-")) {
+            if (-not (Get-ChildItem "tela-src\stage\bin" -Filter "$prefix*.dll" -File)) { throw "Packaged engine is missing FFmpeg shared library $prefix." }
+          }
+          Copy-Item tela-src\LICENSE, tela-src\THIRD_PARTY_NOTICES.txt tela-src\stage\
+          $help = (& .\tela-src\stage\bin\tela.exe --help 2>&1 | Out-String)
+          if ($help -notmatch "usage:") { throw "Patched tela.exe --help failed." }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path tela-src\stage\bin, tela-src\stage\lib, tela-src\stage\assets, tela-src\stage\presets, tela-src\stage\include, tela-src\stage\LICENSE, tela-src\stage\THIRD_PARTY_NOTICES.txt -DestinationPath dist\tela-windows-x86_64-cu128-0.6.0-mobile-multipath-latent-v0.6.0.zip -Force
+          Get-FileHash dist\tela-windows-x86_64-cu128-0.6.0-mobile-multipath-latent-v0.6.0.zip -Algorithm SHA256
+
+      - name: Upload patched engine artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tela-windows-x86_64-cu128-0.6.0-mobile-multipath-latent
+          path: dist/tela-windows-x86_64-cu128-0.6.0-mobile-multipath-latent-v0.6.0.zip
+          if-no-files-found: error
+          retention-days: 14
