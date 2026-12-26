@@ -27,7 +27,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Wait for matching Tela 0.6.0 engine build
+      - name: Select successful Tela 0.6.0 engine build with identical engine sources
         id: engine
         shell: pwsh
         env:
@@ -38,18 +38,31 @@ jobs:
           $headers = @{ Accept = "application/vnd.github+json"; Authorization = "Bearer $env:GITHUB_TOKEN"; "X-GitHub-Api-Version" = "2022-11-28" }
           $deadline = (Get-Date).AddMinutes(150)
           $matched = $null
+          $enginePaths = @(
+            ".github/workflows/build-tela-2.6-integrated.yml",
+            "engine-patches/",
+            "third_party/tela-serve-preview-0.6.0.patch",
+            "scripts/apply_tela_multi_model_paths.ps1",
+            "scripts/apply_tela_windowed_latent_patch.py"
+          )
           while ((Get-Date) -lt $deadline -and -not $matched) {
-            $runs = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/workflows/build-tela-2.6-integrated.yml/runs?head_sha=$env:EXPECTED_SHA&per_page=30"
-            $matching = @($runs.workflow_runs | Where-Object { $_.head_sha -eq $env:EXPECTED_SHA -and $_.event -eq "push" })
-            $matched = $matching | Where-Object { $_.status -eq "completed" -and $_.conclusion -eq "success" } | Select-Object -First 1
+            $runs = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/workflows/build-tela-2.6-integrated.yml/runs?branch=integration/official-2.6-mobile-multipath-latent&per_page=100"
+            $candidates = @($runs.workflow_runs | Where-Object { $_.event -eq "push" -and $_.status -eq "completed" -and $_.conclusion -eq "success" } | Sort-Object updated_at -Descending)
+            foreach ($candidate in $candidates) {
+              git diff --quiet $candidate.head_sha $env:EXPECTED_SHA -- $enginePaths
+              if ($LASTEXITCODE -eq 0) {
+                $matched = $candidate
+                Write-Host "Using successful engine build $($candidate.id) from $($candidate.head_sha); engine inputs match this package commit."
+                break
+              }
+              if ($LASTEXITCODE -gt 1) { throw "Could not compare engine source revisions $($candidate.head_sha) and $env:EXPECTED_SHA." }
+            }
             if (-not $matched) {
-              $failed = $matching | Where-Object { $_.status -eq "completed" -and $_.conclusion -ne "success" } | Select-Object -First 1
-              if ($failed) { throw "Matching engine build did not succeed: $($failed.html_url)" }
-              Write-Host "Waiting for matching engine build..."
+              Write-Host "No completed successful engine build with identical engine inputs yet; waiting..."
               Start-Sleep -Seconds 60
             }
           }
-          if (-not $matched) { throw "No successful Tela 0.6.0 engine build for $env:EXPECTED_SHA before timeout." }
+          if (-not $matched) { throw "No successful Tela 0.6.0 engine build with matching source inputs before timeout." }
           "run_id=$($matched.id)" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Download patched Tela 0.6.0 engine
@@ -76,11 +89,17 @@ jobs:
           $pkg = Get-ChildItem $extract -Directory | Where-Object { Test-Path (Join-Path $_.FullName "webui\server.py") } | Select-Object -First 1
           if (-not $pkg) { throw "Could not find webui/server.py in official 2.5 package." }
           "PACKAGE_ROOT=$($pkg.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          # Use the exact upstream v2.5 source tag as the three-way merge ancestor.
+          # The release ZIP is the package payload; it is not a reliable source-control merge base.
+          $source = "$env:RUNNER_TEMP\official-source-v2.5"
+          git clone --depth 1 --branch v2.5 https://github.com/FX-FeiHou/H3-tela-Studio.git $source
+          if ($LASTEXITCODE -ne 0) { throw "Could not fetch official upstream v2.5 source tag." }
           $base = "$env:RUNNER_TEMP\official-2.5-base"
           New-Item -ItemType Directory -Force -Path $base | Out-Null
-          Copy-Item (Join-Path $pkg.FullName "webui") (Join-Path $base "webui") -Recurse -Force
+          Copy-Item (Join-Path $source "webui") (Join-Path $base "webui") -Recurse -Force
+          $baseCommit = (git -C $source rev-parse HEAD).Trim()
+          Write-Host "Three-way merge ancestor: official v2.5 source $baseCommit"
           "BASE_ROOT=$base" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          Write-Host "Verified official 2.5 base package."
 
       - name: Apply and verify official 2.5-to-2.6 update payload
         shell: pwsh
