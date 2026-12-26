@@ -1,0 +1,27 @@
+diff --git a/native/src/core/parse.h b/native/src/core/parse.h
+--- a/native/src/core/parse.h
++++ b/native/src/core/parse.h
+@@ -411,5 +411,23 @@
+ inline std::vector<ModelRoot> model_search_roots(const std::filesystem::path& explicit_dir = {}) {
+   namespace fs = std::filesystem;
+   if (!explicit_dir.empty()) return {{explicit_dir, "explicit"}};
+   std::vector<ModelRoot> candidates = {{writable_models_dir(), "tela"}};
++
++  // Additional read-only model roots supplied by the embedding application.
++  // Use one path per line: PATH-style separators are ambiguous on Windows
++  // because drive letters contain colons.
++  const std::string extra_raw = os::env_var("TELA_MODEL_PATHS");
++  for (std::size_t start = 0; start < extra_raw.size();) {
++    const std::size_t end = extra_raw.find('\n', start);
++    const std::string_view line = trim_env_value(
++        std::string_view(extra_raw).substr(start, end == std::string::npos ? end : end - start));
++    if (!line.empty()) {
++      const std::string low = ascii_lower(line);
++      if (low != "off" && low != "none")
++        candidates.push_back({normalize_comfy_models(expand_env_path(line)), "extra"});
++    }
++    if (end == std::string::npos) break;
++    start = end + 1;
++  }
++
+   const std::string comfy_raw = os::env_var("COMFYUI_MODELS");
