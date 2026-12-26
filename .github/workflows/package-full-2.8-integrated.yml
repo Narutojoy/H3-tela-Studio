@@ -28,7 +28,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: package-full-2.8-${{ github.ref }}
+  group: package-full-2.8-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
