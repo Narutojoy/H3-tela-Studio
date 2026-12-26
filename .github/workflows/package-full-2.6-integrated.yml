@@ -76,7 +76,10 @@ jobs:
           $pkg = Get-ChildItem $extract -Directory | Where-Object { Test-Path (Join-Path $_.FullName "webui\server.py") } | Select-Object -First 1
           if (-not $pkg) { throw "Could not find webui/server.py in official 2.5 package." }
           "PACKAGE_ROOT=$($pkg.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          "BASE_ROOT=$($pkg.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          $base = "$env:RUNNER_TEMP\official-2.5-base"
+          New-Item -ItemType Directory -Force -Path $base | Out-Null
+          Copy-Item (Join-Path $pkg.FullName "webui") (Join-Path $base "webui") -Recurse -Force
+          "BASE_ROOT=$base" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Verified official 2.5 base package."
 
       - name: Apply and verify official 2.5-to-2.6 update payload
