@@ -6,7 +6,7 @@
 校验：清单签名、整包 SHA-256、包内每个文件的大小和 SHA-256、路径白名单。
 安装：交给启动器 exe（--install）：等程序退出 → 备份旧文件 → 逐个替换 → 失败回滚 → 重新打开。
 
-只有程序文件会被更新。models、output、webui/data、inputs、outputs、cache 不在白名单里，更新碰不到。
+只有程序文件会被更新。models、webui/data、inputs、outputs、cache 不在白名单里，更新碰不到。
 """
 import base64
 import hashlib
@@ -36,7 +36,7 @@ TRUST_FILE = ROOT / "update-trust.json"
 UA = "FeiHou-H3-tela-Studio/1.0"
 
 EXACT = {EXE.lower(), "使用说明.txt", "webui/启动.bat", "webui/update-sources.json", "webui/update-trust.json"}
-PREFIX = ("webui/static/", "desktop/lib/", "python/", "bin/", "presets/", "assets/", "lib/", "include/", "ffmpeg/")
+PREFIX = ("webui/static/", "webui/mobile/", "desktop/lib/", "python/", "bin/", "presets/", "assets/", "lib/", "include/", "ffmpeg/")
 
 
 def installed():
