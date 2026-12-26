@@ -3805,6 +3805,7 @@ def speed_opts(job, req, windowed):
     sp = str(SETTINGS.get("spectral") or "off")
     if sp in ("on", "speed") and caps.get("spectral") and not image:
         why = ("长视频分窗口" if windowed else
+               "独立像素超分" if has("upscaler") else
                "续写" if has("extend") else "只配音" if has("dub") else
                "引导方式 / SLG" if has("guidance", "slg") else
                "局部重绘" if has("canvas", "mask", "facefix") or any(re.fullmatch(r"denoise=0?\.\d+", str(o)) for o in opts) else
@@ -3818,7 +3819,8 @@ def speed_opts(job, req, windowed):
             log(f"Spectral 提速：{'speed（参考图和参考视频也一起缩）' if sp == 'speed' else 'on'}")
     if SETTINGS.get("step_cache") == "liteca" and caps.get("liteca") and not image:
         steps = req_steps(req) or 0
-        why = ("长视频分窗口" if windowed else "ControlNet" if has("controlnet") else
+        why = ("长视频分窗口" if windowed else "独立像素超分" if has("upscaler") else
+               "ControlNet" if has("controlnet") else
                f"{sampler} 采样器" if sampler not in LITECA_SAMPLERS else
                f"只有 {steps} 步（10 步以上才有用）" if steps < 10 else "")
         if why:
