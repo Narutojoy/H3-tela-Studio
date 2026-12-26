@@ -191,6 +191,22 @@ jobs:
           if ($conflicts.Count -gt 0) {
             $conflicts | Set-Content "$env:RUNNER_TEMP\merge-conflicts.txt"
             Write-Host "Three-way merge conflicts (preserving .merge files for review):"
+            foreach ($relative in $conflicts) {
+              Write-Host "===== CONFLICT HUNKS: $relative ====="
+              $mergePath = Join-Path $pkg ($relative -replace "/", "\") + ".merge"
+              if (-not (Test-Path $mergePath)) { continue }
+              $lines = Get-Content $mergePath
+              for ($i = 0; $i -lt $lines.Count; $i++) {
+                if ($lines[$i] -match '^<<<<<<< ') {
+                  $end = $i
+                  while ($end -lt $lines.Count -and $lines[$end] -notmatch '^>>>>>>> ') { $end++ }
+                  $limit = [Math]::Min($end, $i + 260)
+                  for ($k = $i; $k -le $limit; $k++) { Write-Host ("{0}: {1}" -f ($k + 1), $lines[$k]) }
+                  if ($end -gt $limit) { Write-Host "... hunk truncated in log; full .merge file is in the diagnostics artifact ..." }
+                  $i = $end
+                }
+              }
+            }
             $conflicts | ForEach-Object { Write-Host " - $_" }
             "MERGE_CONFLICTS=true" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           } else {
