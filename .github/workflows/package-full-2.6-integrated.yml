@@ -213,6 +213,78 @@ jobs:
             Write-Host "Three-way source integration complete. Merged=$merged, custom-only copied=$copied."
           }
 
+      - name: Resolve reviewed 2.6 integration overlaps
+        if: env.MERGE_CONFLICTS == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pkg = $env:PACKAGE_ROOT
+          function Resolve-KnownFile([string]$relative, [string]$kind) {
+            $mergePath = Join-Path $pkg ($relative + ".merge")
+            if (-not (Test-Path $mergePath)) { throw "Expected merge file not found: $relative" }
+            $script:mergeIndex = 0
+            $raw = [IO.File]::ReadAllText($mergePath, [Text.Encoding]::UTF8)
+            $pattern = '(?ms)^<<<<<<< integrated-custom\r?\n(.*?)^=======\r?\n(.*?)^>>>>>>> official-2\.6\r?\n?'
+            $evaluator = [System.Text.RegularExpressions.MatchEvaluator]{
+              param($m)
+              $idx = $script:mergeIndex
+              $script:mergeIndex++
+              $custom = $m.Groups[1].Value
+              $official = $m.Groups[2].Value
+              switch ($kind) {
+                "server" {
+                  switch ($idx) {
+                    0 { return $official }
+                    1 { return ($custom.TrimEnd() + [Environment]::NewLine + $official.TrimEnd() + [Environment]::NewLine) }
+                    2 { return $custom }
+                    3 { return $custom.Replace('"sample_preview"):', '"sample_preview", "idle_unload"):') }
+                  }
+                }
+                "app" {
+                  switch ($idx) {
+                    0 { return $custom.Replace("gpu_limit:", "idle_unload: $('#s_idle') ? segPick('s_idle') : undefined, gpu_limit:") }
+                    1 { return $custom.Replace("#s_vaeD button", "#s_vaeD button, #s_idle button") }
+                  }
+                }
+                "updater" {
+                  if ($idx -eq 0) { return $custom }
+                }
+                "sources" {
+                  if ($idx -eq 0) { return $custom }
+                }
+              }
+              throw "Unreviewed conflict block $idx in $relative"
+            }
+            $resolved = [regex]::Replace($raw, $pattern, $evaluator)
+            if ($resolved -match '(?m)^(<<<<<<< |=======|>>>>>>> )') { throw "Conflict markers remain in $relative" }
+            if ($script:mergeIndex -eq 0) { throw "No conflict markers found in $relative" }
+            if ($kind -eq "server") {
+              $old = 'with urllib.request.urlopen(tela_url() + f"/v1/videos/{vid}/preview", timeout=20) as r:'
+              $new = 'route = "clip" if tela_caps().get("clip") else "preview"' + [Environment]::NewLine + '                with urllib.request.urlopen(tela_url() + f"/v1/videos/{vid}/{route}", timeout=20) as r:'
+              if (-not $resolved.Contains($old)) { throw "Could not locate legacy preview request in merged server.py" }
+              $resolved = $resolved.Replace($old, $new)
+            }
+            if ($kind -eq "updater") {
+              $resolved = $resolved.Replace("models、webui/data、inputs、outputs、cache", "models、output、webui/data、inputs、outputs、cache")
+            }
+            $target = Join-Path $pkg $relative
+            [IO.File]::WriteAllText($target, $resolved, [Text.UTF8Encoding]::new($false))
+            Remove-Item $mergePath -Force
+            Write-Host "Resolved $relative ($($script:mergeIndex) overlap block(s)); kept custom/mobile behavior and official 2.6 additions."
+          }
+          Resolve-KnownFile "webui\server.py" "server"
+          Resolve-KnownFile "webui\static\app.js" "app"
+          Resolve-KnownFile "webui\updater.py" "updater"
+          Resolve-KnownFile "webui\update-sources.json" "sources"
+          $remaining = @(Get-ChildItem $pkg -Filter "*.merge" -File -Recurse)
+          if ($remaining.Count -gt 0) {
+            $remaining | ForEach-Object { Write-Host "Unresolved: $($_.FullName)" }
+            throw "Additional merge conflicts remain; refusing to package."
+          }
+          Remove-Item "$env:RUNNER_TEMP\merge-conflicts.txt" -Force -ErrorAction SilentlyContinue
+          "MERGE_CONFLICTS=false" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "All four reviewed overlaps resolved; continuing to validation."
+
       - name: Upload three-way merge diagnostics
         if: env.MERGE_CONFLICTS == 'true'
         uses: actions/upload-artifact@v4
