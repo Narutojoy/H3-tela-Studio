@@ -3,6 +3,15 @@ name: Build integrated Tela 0.6.0 (CUDA 12.8)
 on:
   push:
     branches:
+      - integration/official-2.6-mobile-multipath-latent
+    paths:
+      - "engine-patches/**"
+      - "third_party/tela-serve-preview-0.6.0.patch"
+      - "scripts/apply_tela_multi_model_paths.ps1"
+      - "scripts/apply_tela_windowed_latent_patch.py"
+      - ".github/workflows/build-tela-2.6-integrated.yml"
+  pull_request:
+    branches:
       - integration/official-2.5-mobile-multipath-latent
     paths:
       - "engine-patches/**"
