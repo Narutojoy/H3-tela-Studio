@@ -99,7 +99,7 @@ jobs:
           $pkg = $env:PACKAGE_ROOT
           foreach ($item in $plan.files) {
             $relative = [string]$item.path
-            if ([string]::IsNullOrWhiteSpace($relative) -or $relative.Contains("..") -or $relative.Contains(":") -or $relative.StartsWith("/") -or $relative.Contains("\\")) {
+            if ([string]::IsNullOrWhiteSpace($relative) -or $relative.Contains("..") -or $relative.Contains(":") -or $relative.StartsWith("/") -or $relative.Contains([char]92)) {
               throw "Unsafe path in official update manifest: $relative"
             }
             $rel = $relative -replace "/", "\\"
@@ -125,7 +125,7 @@ jobs:
           $merged = 0
           $copied = 0
           foreach ($file in (Get-ChildItem $customRoot -File -Recurse)) {
-            $relative = $file.FullName.Substring($customRoot.Length).TrimStart("\\")
+            $relative = "webui\" + $file.FullName.Substring($customRoot.Length).TrimStart([char]92)
             $baseFile = Join-Path $base $relative
             $target = Join-Path $pkg $relative
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
