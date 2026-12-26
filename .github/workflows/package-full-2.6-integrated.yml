@@ -193,7 +193,7 @@ jobs:
             Write-Host "Three-way merge conflicts (preserving .merge files for review):"
             foreach ($relative in $conflicts) {
               Write-Host "===== CONFLICT HUNKS: $relative ====="
-              $mergePath = Join-Path $pkg ($relative -replace "/", "\") + ".merge"
+              $mergePath = Join-Path $pkg ($relative + ".merge")
               if (-not (Test-Path $mergePath)) { continue }
               $lines = Get-Content $mergePath
               for ($i = 0; $i -lt $lines.Count; $i++) {
