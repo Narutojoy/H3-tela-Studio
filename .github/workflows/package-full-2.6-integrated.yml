@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/package-full-2.6-integrated.yml"
       - ".github/workflows/build-tela-2.6-integrated.yml"
+      - "webui/static/app.js"
   workflow_dispatch:
 
 permissions:
