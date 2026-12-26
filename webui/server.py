@@ -2668,6 +2668,15 @@ class TelaServe:
         body = {k: v for k, v in req.items() if k != "out"}
         if body.get("options"):
             body["options"] = tela_asset_opts(body["options"])
+        # RelayVSR / pixel upscalers do not accept H3 sampling accelerators.
+        # Enforce this at the final API boundary as well as in speed_opts(),
+        # so chained/history/mobile jobs cannot accidentally forward stale flags.
+        options = list(body.get("options") or [])
+        if any(re.match(r"upscaler=", str(o)) for o in options):
+            filtered = [o for o in options if not re.match(r"(spectral|step-cache)=", str(o))]
+            if len(filtered) != len(options):
+                log("像素超分兼容保护：已移除不支持的 Spectral / LiteCa 参数")
+            body["options"] = filtered
         if image:
             body.pop("frames", None)
             body.pop("crf", None)
