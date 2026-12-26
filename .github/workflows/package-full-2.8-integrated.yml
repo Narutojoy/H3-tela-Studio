@@ -240,10 +240,10 @@ jobs:
             "MERGE_CONFLICTS=true" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           } else {
             Write-Host "Three-way source integration complete. Merged=$merged, custom-only copied=$copied."
+          }
           # git merge-file returns 1 for expected textual conflicts; the conflicts are
           # handled by the explicit resolver/diagnostics steps below, not by this job exit code.
           $global:LASTEXITCODE = 0
-          }
 
       - name: Resolve reviewed 2.8 integration overlaps
         if: always() && env.MERGE_CONFLICTS == 'true'
