@@ -25,8 +25,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-tela-2.6-integrated
-  cancel-in-progress: true
+  # Keep push and pull_request validation runs independent; otherwise one cancels the other.
+  group: build-tela-2.6-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build-windows:
