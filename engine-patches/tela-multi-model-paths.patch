@@ -2,7 +2,7 @@ diff --git a/native/src/core/parse.h b/native/src/core/parse.h
 index 60cd065aabed21ab4b22947cda6bfc3cd12a8af8..0000000000000000000000000000000000000000 100644
 --- a/native/src/core/parse.h
 +++ b/native/src/core/parse.h
-@@ -1,5 +1,22 @@
+@@ -1,5 +1,23 @@
  inline std::vector<ModelRoot> model_search_roots(const std::filesystem::path& explicit_dir = {}) {
    namespace fs = std::filesystem;
    if (!explicit_dir.empty()) return {{explicit_dir, "explicit"}};
