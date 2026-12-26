@@ -375,16 +375,28 @@ jobs:
           $version = Get-Content (Join-Path $pkg "webui\version.json") -Raw | ConvertFrom-Json
           if ($version.version -ne "2.8.0") { throw "Package is not official Studio 2.8: $($version.version)" }
           $server = Get-Content (Join-Path $pkg "webui\server.py") -Raw
-          $app = Get-Content (Join-Path $pkg "webui\static\app.js") -Raw
+          $appPath = Join-Path $pkg "webui\static\app.js"
+          $app = Get-Content $appPath -Raw
           if ($server -notmatch 'model_dirs' -or $server -notmatch 'mobile_server') { throw "Merged server is missing integrated multi-root/mobile hooks." }
           if ($app -notmatch 'model_dirs') { throw "Merged UI is missing multi-root settings." }
+          # A clean three-way merge can retain both the already-integrated setting and
+          # the legacy malformed setting from the 2.5 customization. Remove the latter.
+          $app = [regex]::Replace($app, "idle_unload:\s*#s_idle\s*\?\s*segPick\('s_idle'\)\s*:\s*undefined,\s*", "")
+          [IO.File]::WriteAllText($appPath, $app, [Text.UTF8Encoding]::new($false))
+          $idleCount = [regex]::Matches($app, "idle_unload:\s*\$\('#s_idle'\)\s*\?\s*segPick\('s_idle'\)\s*:\s*undefined").Count
+          if ($idleCount -ne 1) { throw "Expected exactly one valid idle_unload setting; found $idleCount." }
+          if ($app -match "idle_unload:\s*#s_idle") { throw "Malformed private-field idle_unload setting remains in app.js." }
           foreach ($path in @("webui\mobile_server.py","webui\mobile\index.html","webui\mobile\app.js","webui\model_paths.py","webui\tela_errors.py","bin\tela.exe","bin\ffmpeg.exe","bin\ffprobe.exe")) {
             if (-not (Test-Path (Join-Path $pkg $path))) { throw "Package is missing $path" }
           }
           python -m py_compile (Join-Path $pkg "webui\server.py") (Join-Path $pkg "webui\mobile_server.py") (Join-Path $pkg "webui\model_paths.py") (Join-Path $pkg "webui\tela_errors.py")
-          node --check (Join-Path $pkg "webui\static\app.js")
+          if ($LASTEXITCODE -ne 0) { throw "Python bytecode validation failed with exit code $LASTEXITCODE." }
+          node --check $appPath
+          if ($LASTEXITCODE -ne 0) { throw "Desktop app.js syntax validation failed with exit code $LASTEXITCODE." }
           node --check (Join-Path $pkg "webui\mobile\app.js")
+          if ($LASTEXITCODE -ne 0) { throw "Mobile app.js syntax validation failed with exit code $LASTEXITCODE." }
           python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { throw "Python unit tests failed with exit code $LASTEXITCODE." }
 
       - name: Create full package and SHA256
         shell: pwsh
