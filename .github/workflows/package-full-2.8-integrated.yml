@@ -175,9 +175,17 @@ jobs:
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
             if (-not (Test-Path $baseFile -PathType Leaf)) {
               if (Test-Path $target -PathType Leaf) {
-                $a = (Get-FileHash $file.FullName -Algorithm SHA256).Hash
-                $b = (Get-FileHash $target -Algorithm SHA256).Hash
-                if ($a -ne $b) { $conflicts += "$relative (both sides added different content)"; continue }
+                # Both sides added this file after v2.5. Compare normalized text so
+                # CRLF/LF-only differences do not create a false conflict.
+                $customText = [IO.File]::ReadAllText($file.FullName).Replace("`r`n", "`n").Replace("`r", "`n")
+                $officialText = [IO.File]::ReadAllText($target).Replace("`r`n", "`n").Replace("`r", "`n")
+                if ($customText -ne $officialText) {
+                  $mergePath = "$target.merge"
+                  $customText | Set-Content -Path $mergePath -Encoding UTF8
+                  $conflicts += $relative
+                  continue
+                }
+                Write-Host "Both sides added identical content (line endings normalized); keeping official copy: $relative"
               } else {
                 Copy-Item $file.FullName $target -Force
                 $copied++
@@ -276,6 +284,9 @@ jobs:
                 "sources" {
                   if ($idx -eq 0) { return $custom }
                 }
+                "version" {
+                  if ($idx -eq 0) { return $official }
+                }
               }
               throw "Unreviewed conflict block $idx in $relative"
             }
@@ -303,6 +314,7 @@ jobs:
           Resolve-KnownFile "webui\static\app.js" "app"
           Resolve-KnownFile "webui\updater.py" "updater"
           Resolve-KnownFile "webui\update-sources.json" "sources"
+          Resolve-KnownFile "webui\version.json" "version"
           $remaining = @(Get-ChildItem $pkg -Filter "*.merge" -File -Recurse)
           if ($remaining.Count -gt 0) {
             $remaining | ForEach-Object { Write-Host "Unresolved: $($_.FullName)" }
