@@ -187,7 +187,7 @@ replace_once(
 
 # The fail-fast test must now accept windowed stage-1 early stopping.
 replace_once(
-    "native/tests/cpu/engine_failfast_guards.cpp",
+    "native/tests/cpu/cli/engine_failfast_guards.cpp",
     '{"windowed + stop-after-step", &g_t2v, &win, {.audio_mode = AM::generate, .stop_after_step = 6}, "pass --window-frames 0"},',
     '{"windowed + stop-after-step", &g_t2v, &win, {.audio_mode = AM::generate, .stop_after_step = 6}, ""},'
 )

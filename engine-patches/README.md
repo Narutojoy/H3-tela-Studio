@@ -3,7 +3,7 @@
 The patch currently targets Tela upstream commit:
 
 - Repository: https://github.com/sfumato-ai/tela
-- Revision: `5fd228e9062d23fe05c63dc1409cdd8e0e5c1285`
+- Revision: `13a2268cf752046bc14068cd9a1cd5d00e46167e`
 - Source file: `native/src/core/parse.h`
 
 The patch adds newline-separated `TELA_MODEL_PATHS` roots. It does not change explicit `--models` isolation semantics.
@@ -12,7 +12,7 @@ To apply it to a matching Tela checkout from PowerShell:
 
 ```powershell
 git clone https://github.com/sfumato-ai/tela.git
-git -C .\tela checkout bc60a04d2f93edfbf2989fe5175d3806eab4d3e1
+git -C .\tela checkout 13a2268cf752046bc14068cd9a1cd5d00e46167e
 .\scripts\apply_tela_multi_model_paths.ps1 -TelaSource .\tela
 ```
 
