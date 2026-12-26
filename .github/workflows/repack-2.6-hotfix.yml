@@ -1,0 +1,72 @@
+name: Repack Studio 2.6 frontend hotfix
+
+on:
+  push:
+    branches:
+      - integration/official-2.6-mobile-multipath-latent
+    paths:
+      - "webui/static/app.js"
+      - ".github/workflows/repack-2.6-hotfix.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: repack-2.6-hotfix
+  cancel-in-progress: false
+
+jobs:
+  repack:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Checkout fixed 2.6 frontend
+        uses: actions/checkout@v4
+
+      - name: Download previously validated 2.6 full package
+        uses: actions/download-artifact@v4
+        with:
+          name: H3-tela-Studio-2.6.0-mobile-multipath-latent-full
+          path: prior-artifact
+          run-id: 51909690726
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+
+      - name: Replace frontend and validate package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sourceZip = Get-ChildItem "prior-artifact" -Filter "*.zip" -File | Select-Object -First 1
+          if (-not $sourceZip) { throw "Previously validated 2.6 package ZIP is missing." }
+          $expanded = Join-Path $env:RUNNER_TEMP "studio-2.6-hotfix"
+          Expand-Archive -Path $sourceZip.FullName -DestinationPath $expanded -Force
+          $appFiles = @(Get-ChildItem $expanded -Filter "app.js" -File -Recurse | Where-Object { $_.FullName -match '[\\/]webui[\\/]static[\\/]app\.js$' })
+          if ($appFiles.Count -ne 1) { throw "Expected exactly one webui/static/app.js in the validated package; found $($appFiles.Count)." }
+          $app = $appFiles[0].FullName
+          Copy-Item "webui/static/app.js" $app -Force
+          $content = Get-Content $app -Raw
+          if ($content.Contains("idle_unload: #s_idle")) { throw "Malformed private-field selector remains in packaged app.js." }
+          if (-not $content.Contains("idle_unload: $('#s_idle')")) { throw "Expected fixed idle-unload selector is missing." }
+          node --check $app
+          if ($LASTEXITCODE -ne 0) { throw "node --check failed for packaged app.js." }
+          $packageRoot = Split-Path (Split-Path (Split-Path $app -Parent) -Parent) -Parent
+          $zipDir = Join-Path $env:GITHUB_WORKSPACE "dist"
+          New-Item -ItemType Directory -Force -Path $zipDir | Out-Null
+          $zip = Join-Path $zipDir "H3-tela-Studio-Win-2.6.0-mobile-multipath-latent-hotfix.zip"
+          Compress-Archive -Path $packageRoot -DestinationPath $zip -CompressionLevel Optimal -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $([IO.Path]::GetFileName($zip))" | Set-Content (Join-Path $zipDir "SHA256.txt") -Encoding ASCII
+          Write-Host "Package root: $packageRoot"
+          Write-Host "ZIP size: $((Get-Item $zip).Length)"
+          Write-Host "SHA256: $hash"
+
+      - name: Upload fixed 2.6 full package
+        uses: actions/upload-artifact@v4
+        with:
+          name: H3-tela-Studio-2.6.0-mobile-multipath-latent-hotfix
+          path: |
+            dist/H3-tela-Studio-Win-2.6.0-mobile-multipath-latent-hotfix.zip
+            dist/SHA256.txt
+          if-no-files-found: error
+          retention-days: 14
