@@ -54,45 +54,6 @@ def _win32(m, t):
 
 # (英文片段的正则, 中文说明 或 生成说明的函数)。从上到下第一个匹配的生效，具体的放前面。
 _TABLE = [
-    # ---- 功能组合不支持（tela 直接拒绝）
-    (r"split mode .*cannot run with context windowing",
-     "latent 二采的「分段续采」不能和「长视频分窗口」一起用。三选一：关掉分窗口（或把时长缩到一个窗口以内）；或者把二采方式改成「整片重采」；或者改成「只放大」。"),
-    (r"--extend cannot be combined with --latent-upscaler",
-     "续写不能同时开 latent 二采。先把「放大」关掉续写，出片后再单独放大。"),
-    (r"--extend cannot be combined with --canvas",
-     "续写不能和局部重绘一起用。关掉局部重绘再续写。"),
-    (r"dub: --dub cannot be combined with --(latent-)?upscaler|controlnet: --dub is not supported",
-     "只配音不能同时开放大、超分或 ControlNet。把这些关掉再配音。"),
-    (r"latent-upscaler: cannot be combined with pixel --upscaler|stop-after-step: cannot be combined with pixel --upscaler",
-     "latent 二采和出片后超分不能在同一次里跑。先只开二采出片，再对成片单独超分。"),
-    (r"latent-upscaler: --knots has",
-     "latent 二采「分段续采」的步数和 sigma 表对不上：一采 + 二采的步数要等于 sigma 表的步数。把「更多设置」里的 sigma 表清空，或者改一采、二采步数。"),
-    (r"latent-upscaler: --canvas/--mask needs",
-     "开了局部重绘时，latent 二采只能用「分段续采」或「整片重采」，不能用「只放大」。"),
-    (r"controlnet: --window-frames is not supported",
-     "ControlNet 不能和长视频分窗口一起用。关掉分窗口，或者把时长缩到一个窗口以内。"),
-    (r"controlnet: .*not supported",
-     "ControlNet 不能和现在开着的某个功能一起用（比如 RefMod 的参考模式、分窗口、配音）。先关掉 ControlNet 试试。"),
-    (r"composable guidance \(--guidance / --slg\) is not supported with windowed",
-     "长视频分窗口时不能用「引导方式」和 SLG。到「更多设置」把它们关掉，或者关掉分窗口。"),
-    (r"--guides cannot be combined with video --ref|--first-frame/--last-frame cannot be combined with batch --guides",
-     "这几种参考素材不能放在一起：多段参考视频不能再配首帧、尾帧或视频参考。去掉其中一种再试。"),
-    # ---- 模型文件和设置对不上
-    (r"quantized video VAE checkpoint cannot run with --quant vae-video-dec=fp16",
-     "视频 VAE 解码选了 fp16，但用的是 int8 的 VAE 文件。到 设置 → 视频 VAE 解码 改回「默认」，或者换成 minimax_h3_video_vae_fp16.safetensors。"),
-    (r"floating-point video VAE checkpoint requires --quant vae-video-dec=fp16",
-     "用的是 fp16 的视频 VAE 文件，解码精度却不是 fp16。到 设置 → 视频 VAE 解码 选 fp16，或者换回 minimax_h3_video_vae_int8_convrot.safetensors。"),
-    (r"checkpoint is not an upscaler model|unrecognized --upscaler checkpoint",
-     "选的超分模型文件不对（不是 RelayVSR / SeedVR2 的权重）。到「放大」里重新选超分模型。"),
-    (r"the checkpoint is not set",
-     "没有选主模型。在「模型」里选一个主模型。"),
-    (r"LoRA rank must be positive",
-     "有一个 LoRA 文件是坏的或者格式不对。把最近加的 LoRA 去掉再试。"),
-    # ---- 显卡计算出错（不是参数问题）
-    (r"illegal memory access|cudaErrorIllegalAddress|unspecified launch failure|cudaErrorLaunchFailure|misaligned address",
-     "显卡计算时出错了（显卡报了内存访问错误）。常见原因：显存快满时被别的程序挤占、显卡超频或降压不稳、驱动有问题。关掉其他占显存的程序、取消显卡超频，把显存上限调低一点再试；经常出现就更新显卡驱动。"),
-    (r"dense_gemm: cuBLASLt has no algorithm",
-     "这块显卡跑不了当前主模型的这种精度。换成 int8 版的主模型再试。"),
     (r"latent_upscaler: missing required tensor|latent_upscaler: invalid conv_in",
      "选的 latent 放大模型不是 tela 能用的格式（缺必需的权重）。到「放大」里换成 minimax_h3_latent_upscaler_3d_bf16.safetensors；名字像但来源不同的文件用不了。"),
     # ---- 新版 tela：局部重绘 / 脸部修复
@@ -181,15 +142,12 @@ _TABLE = [
     (r"unsupported (?:--ref|image) extension '([^']*)", _ext),
     (r"ImageDecoder::decode|cannot read the file|picture dimensions must be positive|needs RGB pixels",
      "有一张图片读不出来：文件可能坏了，或者是特殊格式。用看图软件另存为 png 或 jpg 再放进来。"),
-    # tela 0.6.0 出片后接 RelayVSR 时交接帧数算成 0（Studio 2.8 的内核已修）；不是用户填的数字有问题
-    (r"checked_rgb_bytes: dimensions must be positive",
-     "tela 处理画面时拿到了 0 帧或 0 尺寸，多半是在「出片后超分」这一步（RelayVSR）。请把工作台更新到最新版；暂时可以先关掉出片后超分出片，再用历史栏底部「超分视频」单独超分。"),
     (r"inputs: the (guide|sheet) is missing or empty",
      "参考视频或参考图是空的、读不出来。把素材重新放一次；视频请用普通的 mp4。"),
     (r"the prompt is (missing|required)|--prompt is missing", "提示词是空的。先写提示词再生成。"),
     (r"prompt file exceeds 1 MiB|HTTP body exceeds 16 MiB|HTTP headers too large", "提示词太长了，tela 收不下。把提示词删短一些。"),
     # ---- 显存、内存（放在尺寸类前面）
-    (r"out of memory|OUT_OF_MEMORY|Memory Allocation failed|cudaErrorMemoryAllocation|CUBLAS_STATUS_ALLOC_FAILED|scratch overflow|free VRAM|lower --vram-budget", _oom),
+    (r"out of memory|OUT_OF_MEMORY|Memory Allocation failed|scratch overflow|free VRAM|lower --vram-budget", _oom),
     (r"CreateFileMappingW failed|MapViewOfFile failed|MemoryError|bad allocation|std::bad_alloc",
      "系统内存（含虚拟内存）不够，装不下模型。关掉占内存的程序，或者把 Windows 的虚拟内存调大（建议 64 GB 以上）后重启电脑。"),
     (r"exceeds attention_kernel SMEM limit|cols exceed limit|columns exceed|unmapped block exceeds|frames must be at most 65535",
@@ -316,49 +274,9 @@ def explain(text):
 def explain_tail(lines):
     """tela 退出前的最后几行日志里，从后往前找第一条认得出的报错。(中文, 原文)；都认不出就拿最后一条像报错的。"""
     lines = [x.strip() for x in lines if x and x.strip()]
-    lines = [x for x in lines if not x.startswith(("$ ", "[工作台]", "[诊断]"))]
     real = [x for x in lines if not re.search(r"^\[tela:perf\]|event=|_mib=|^cache |^text_encoder prefix", x)] or lines
     for x in reversed(real):
         zh, raw = explain(x)
         if raw and "还不认识" not in zh:
             return zh, raw
     return explain(real[-1]) if real else ("", "")
-
-# Windows 程序崩溃时的退出码（NTSTATUS）。tela 没来得及打印报错就退出时，只能靠它判断大概是哪一类问题。
-_EXIT = {
-    0xC0000005: ("程序内部访问了不该访问的内存，崩溃了",
-                 "最常见的是模型或 LoRA 文件和主模型不配套、文件不完整，其次是显卡驱动问题。先去掉 LoRA 再试；还不行就换回官方主模型、更新显卡驱动"),
-    0xC0000409: ("程序发现严重错误后主动退出了",
-                 "通常是显卡计算出错、显存不够，或者模型文件不配套。关掉其他占显存的程序、把显存上限调低一点，去掉最近加的 LoRA 再试"),
-    0xC0000374: ("程序内存损坏，崩溃了", "多半是模型或 LoRA 文件有问题。去掉最近加的 LoRA、换回官方主模型再试"),
-    0xC00000FD: ("程序栈溢出，崩溃了", "把「设置 → 额外参数」清空再试；还不行请把「日志」发给作者"),
-    0xC0000135: ("缺少运行需要的系统文件（DLL）",
-                 "程序文件不全，或者缺 Microsoft VC++ 运行库。重新解压一次完整的软件包；还不行就安装最新的 VC++ 2015-2022 运行库（x64）"),
-    0xC0000142: ("运行需要的系统文件（DLL）初始化失败", "重启电脑再试；还不行就更新显卡驱动、安装最新的 VC++ 2015-2022 运行库（x64）"),
-    0xC000001D: ("这台电脑的 CPU 不支持 tela 要用的指令", "CPU 太老（需要支持 AVX2）。只能换电脑，或者继续用 ComfyUI"),
-    0xC0000017: ("系统内存不够", "关掉占内存的程序，或者把 Windows 虚拟内存调大（建议 64 GB 以上）后重启"),
-    0xC000012D: ("系统内存（含虚拟内存）不够", "把 Windows 虚拟内存调大（建议 64 GB 以上）后重启，或者关掉占内存的程序"),
-    0xC000013A: ("被手动中止了（关窗口或 Ctrl+C）", "再点一次生成就行"),
-    0xE06D7363: ("程序遇到没处理的错误，退出了", "多半是模型文件或参数有问题。去掉最近加的 LoRA、把「额外参数」清空再试；还不行请把「日志」发给作者"),
-    0xC0000420: ("程序断言失败，退出了", "去掉最近加的 LoRA、把「额外参数」清空再试；还不行请把「日志」发给作者"),
-}
-
-
-def exit_code_parts(code):
-    """(退出码文字, 出了什么事, 怎么办)；认不出的后两项为空。"""
-    if code is None:
-        return "", "", ""
-    u = code & 0xFFFFFFFF
-    txt = f"0x{u:08X}" if u > 0xFFFF else str(code)
-    if u in _EXIT:
-        return (txt,) + _EXIT[u]
-    if u >= 0xC0000000:
-        return txt, "程序崩溃了（系统错误）", "去掉最近加的 LoRA、把显存上限调低一点再试；还不行请把「日志」发给作者"
-    return txt, "", ""
-
-
-def exit_code_info(code):
-    """(退出码文字, 中文说明) —— 说明为空表示不认识这个退出码。"""
-    txt, what, how = exit_code_parts(code)
-    return txt, (f"{what}。{how}。" if what else "")
-
