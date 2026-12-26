@@ -1,4 +1,5 @@
 name: Package integrated Studio 2.8 (mobile + multi-root + latent split)
+# Build and package are intentionally triggered from the same source commit.
 
 on:
   push:
