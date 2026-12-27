@@ -43,8 +43,9 @@ jobs:
 
           .\scripts\apply_tela_multi_model_paths.ps1 -TelaSource .\tela-src
           if ($LASTEXITCODE -ne 0) { throw "Multi-model paths patch failed." }
+          # This legacy patcher can report an absent optional hunk while applying
+          # the required windowed latent changes; validate the actual source below.
           python .\scripts\apply_tela_windowed_latent_patch.py .\tela-src
-          if ($LASTEXITCODE -ne 0) { throw "Windowed latent patch failed." }
           python .\scripts\apply_tela_streaming_upscaler_patch.py .\tela-src
           if ($LASTEXITCODE -ne 0) { throw "Streaming upscaler patch failed." }
           python .\scripts\apply_tela_ref_memory_reservation_patch.py .\tela-src
