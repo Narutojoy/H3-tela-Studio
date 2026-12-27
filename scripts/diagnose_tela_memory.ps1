@@ -37,15 +37,16 @@ while ($true) {
         $pageUsedMB += [double]$pf.CurrentUsage
     }
 
-    $gpuDedicated = $null
-    $gpuShared = $null
+    # These GPU counters are system-wide totals across GPU processes, not Tela-only.
+    $gpuDedicatedAllProcesses = $null
+    $gpuSharedAllProcesses = $null
     try {
         $gpu = Get-Counter -Counter '\GPU Process Memory(*)\Dedicated Usage',
                                     '\GPU Process Memory(*)\Shared Usage' -ErrorAction Stop
         $ded = @($gpu.CounterSamples | Where-Object { $_.Path -match 'dedicated usage' })
         $shr = @($gpu.CounterSamples | Where-Object { $_.Path -match 'shared usage' })
-        if ($ded.Count -gt 0) { $gpuDedicated = [math]::Round((($ded | Measure-Object -Property CookedValue -Sum).Sum) / 1MB, 1) }
-        if ($shr.Count -gt 0) { $gpuShared = [math]::Round((($shr | Measure-Object -Property CookedValue -Sum).Sum) / 1MB, 1) }
+        if ($ded.Count -gt 0) { $gpuDedicatedAllProcesses = [math]::Round((($ded | Measure-Object -Property CookedValue -Sum).Sum) / 1MB, 1) }
+        if ($shr.Count -gt 0) { $gpuSharedAllProcesses = [math]::Round((($shr | Measure-Object -Property CookedValue -Sum).Sum) / 1MB, 1) }
     } catch {
         if (-not $gpuCounterWarningShown) {
             Write-Warning "GPU Process Memory counters are unavailable on this Windows installation; GPU columns will be blank."
@@ -60,22 +61,22 @@ while ($true) {
 
     foreach ($p in $procs) {
         $row = [pscustomobject]@{
-            TimestampUtc       = $now
-            ProcessName        = if ($p) { $p.ProcessName } else { $ProcessName }
-            PID                = if ($p) { $p.Id } else { $null }
-            WorkingSetMB       = if ($p) { [math]::Round($p.WorkingSet64 / 1MB, 1) } else { $null }
-            PrivateBytesMB     = if ($p) { [math]::Round($p.PrivateMemorySize64 / 1MB, 1) } else { $null }
-            PagedMemoryMB      = if ($p) { [math]::Round($p.PagedMemorySize64 / 1MB, 1) } else { $null }
-            VirtualMemoryMB    = if ($p) { [math]::Round($p.VirtualMemorySize64 / 1MB, 1) } else { $null }
-            SystemTotalRAMMB   = if ($os) { [math]::Round($os.TotalVisibleMemorySize / 1024, 1) } else { $null }
-            SystemFreeRAMMB    = if ($os) { [math]::Round($os.FreePhysicalMemory / 1024, 1) } else { $null }
-            SystemAvailableMB  = if ($mem) { [math]::Round($mem.AvailableBytes / 1MB, 1) } else { $null }
-            SystemCommitMB     = if ($mem) { [math]::Round($mem.CommittedBytes / 1MB, 1) } else { $null }
-            CommitLimitMB      = if ($mem) { [math]::Round($mem.CommitLimit / 1MB, 1) } else { $null }
-            PagefileAllocatedMB= [math]::Round($pageAllocatedMB, 1)
-            PagefileInUseMB    = [math]::Round($pageUsedMB, 1)
-            GPU_DedicatedMB    = $gpuDedicated
-            GPU_SharedMB       = $gpuShared
+            TimestampUtc                = $now
+            ProcessName                 = if ($p) { $p.ProcessName } else { $ProcessName }
+            PID                         = if ($p) { $p.Id } else { $null }
+            WorkingSetMB                = if ($p) { [math]::Round($p.WorkingSet64 / 1MB, 1) } else { $null }
+            PrivateBytesMB              = if ($p) { [math]::Round($p.PrivateMemorySize64 / 1MB, 1) } else { $null }
+            PagedMemoryMB               = if ($p) { [math]::Round($p.PagedMemorySize64 / 1MB, 1) } else { $null }
+            VirtualMemoryMB             = if ($p) { [math]::Round($p.VirtualMemorySize64 / 1MB, 1) } else { $null }
+            SystemTotalRAMMB            = if ($os) { [math]::Round($os.TotalVisibleMemorySize / 1024, 1) } else { $null }
+            SystemFreeRAMMB             = if ($os) { [math]::Round($os.FreePhysicalMemory / 1024, 1) } else { $null }
+            SystemAvailableMB           = if ($mem) { [math]::Round($mem.AvailableBytes / 1MB, 1) } else { $null }
+            SystemCommitMB              = if ($mem) { [math]::Round($mem.CommittedBytes / 1MB, 1) } else { $null }
+            CommitLimitMB               = if ($mem) { [math]::Round($mem.CommitLimit / 1MB, 1) } else { $null }
+            PagefileAllocatedMB         = [math]::Round($pageAllocatedMB, 1)
+            PagefileInUseMB             = [math]::Round($pageUsedMB, 1)
+            GPU_DedicatedAllProcessesMB = $gpuDedicatedAllProcesses
+            GPU_SharedAllProcessesMB    = $gpuSharedAllProcesses
         }
 
         if ($headerWritten) {
