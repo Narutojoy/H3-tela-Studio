@@ -38,7 +38,9 @@ if ("// Video and image refs are admitted by read_clip()/read_picture()." in cur
     print("Already patched: native/apps/tela/serve/http.cpp")
     raise SystemExit(0)
 
-replacement = """std::size_t estimate_refs_host_bytes(const RefBundle& refs, int frames, double clip_target_fps) {\n  (void)frames;\n  (void)clip_target_fps;
+replacement = """std::size_t estimate_refs_host_bytes(const RefBundle& refs, int frames, double clip_target_fps) {
+  (void)frames;
+  (void)clip_target_fps;
   std::size_t total = 0;
   std::error_code ec;
   // Video and image refs are admitted by read_clip()/read_picture() while
