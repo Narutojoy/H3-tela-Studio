@@ -49,10 +49,9 @@ replacement = """std::size_t estimate_refs_host_bytes(const RefBundle& refs, int
     const auto sz = fs::file_size(a, ec);
     if (!ec && sz > 0) total = vram::sat_add(total, std::size_t(sz) * 2u);
   }
-  return total;
-}"""
+  return total;"""
 
-updated = source[:start] + replacement + source[end + 2:]
+updated = source[:start] + replacement + source[end:]
 if updated == source:
     raise SystemExit("Patch produced no source change.")
 target.write_text(updated, encoding="utf-8", newline="\n")
