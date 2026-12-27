@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - diagnostics/2.8-memory-preload-logging
+      - fix/2.8-buffered-video-fallback-memory
     paths:
       - ".github/workflows/build-memory-diagnostics.yml"
       - "scripts/patch_codec_memory_diagnostics.py"
@@ -50,6 +51,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Streaming upscaler patch failed." }
           python .\scripts\apply_tela_ref_memory_reservation_patch.py .\tela-src
           if ($LASTEXITCODE -ne 0) { throw "HTTP ref memory reservation patch failed." }
+          python .\scripts\apply_tela_streaming_source_fallback_memory_patch.py .\tela-src
+          if ($LASTEXITCODE -ne 0) { throw "Buffered video fallback memory patch failed." }
+          $http = Get-Content .\tela-src\native\apps\tela\serve\http.cpp -Raw
+          if (-not $http.Contains("video source fallback: runtime model does not support streaming; releasing codec residency before buffered read")) {
+            throw "Buffered video fallback memory patch marker missing."
+          }
+          Write-Host "Verified codec release before buffered video fallback."
 
       - name: Add codec memory lifecycle diagnostics
         shell: pwsh
@@ -146,14 +154,14 @@ jobs:
           $help = (& .\tela-src\stage\bin\tela.exe --help 2>&1 | Out-String)
           if ($help -notmatch "usage:") { throw "Patched tela.exe --help failed." }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          $zip = "dist\tela-windows-x86_64-cu128-0.6.0-memory-diagnostics.zip"
+          $zip = "dist\tela-windows-x86_64-cu128-0.6.0-buffered-fallback-memory-fix.zip"
           Compress-Archive -Path tela-src\stage\bin, tela-src\stage\lib, tela-src\stage\assets, tela-src\stage\presets, tela-src\stage\include, tela-src\stage\LICENSE, tela-src\stage\THIRD_PARTY_NOTICES.txt -DestinationPath $zip -Force
           Get-FileHash $zip -Algorithm SHA256
 
-      - name: Upload diagnostic engine artifact
+      - name: Upload fixed diagnostic CUDA 12.8 engine
         uses: actions/upload-artifact@v4
         with:
-          name: tela-windows-x86_64-cu128-0.6.0-memory-diagnostics
-          path: dist/tela-windows-x86_64-cu128-0.6.0-memory-diagnostics.zip
+          name: tela-windows-x86_64-cu128-0.6.0-buffered-fallback-memory-fix
+          path: dist/tela-windows-x86_64-cu128-0.6.0-buffered-fallback-memory-fix.zip
           if-no-files-found: error
           retention-days: 7
