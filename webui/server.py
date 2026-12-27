@@ -2929,7 +2929,7 @@ def enc_detail(lines, prev=None):
             d["sub"] = "加载主模型、准备采样"
         elif tag in ("dit_load", "dit_stream"):
             d["sub"] = "加载主模型、准备采样"
-        if "weight_spill" in low or "degraded to disk" in low or ("host_ram_budget" in low and "stream" in low):
+        if ("weight_spill" in low or "degraded to disk" in low or "preload_codecs skipped (reason=host_ram_insufficient" in low or ("host_ram_budget" in low and "stream" in low)):
             d["slow"] = "内存不够，tela 正在借硬盘中转，会慢很多"
     return d
 
