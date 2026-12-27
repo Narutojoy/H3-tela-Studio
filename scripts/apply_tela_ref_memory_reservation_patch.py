@@ -31,6 +31,12 @@ if start < 0:
 end = source.find(end_marker, start)
 if end < 0:
     raise SystemExit("Could not find the end of estimate_refs_host_bytes(); refusing an unsafe patch.")
+current_fn = source[start:end]
+if ("// Video and image refs are admitted by read_clip()/read_picture()." in current_fn
+        and "for (const fs::path& a : refs.audios)" in current_fn
+        and "refs.guides" not in current_fn and "refs.sheets" not in current_fn):
+    print("Already patched: native/apps/tela/serve/http.cpp")
+    raise SystemExit(0)
 
 replacement = """std::size_t estimate_refs_host_bytes(const RefBundle& refs, int /*frames*/, double /*clip_target_fps*/) {
   std::size_t total = 0;
