@@ -83,6 +83,20 @@ def main() -> None:
   bool can_preload() const noexcept {'''
     source = replace_once(source, old_eval, new_eval, "retention_probe diagnostic")
 
+    old_finish = '''  const vram::CodecRetain retain = impl_->eval_retention();
+  if (retain != vram::CodecRetain::keep) {'''
+    new_finish = '''  const vram::CodecRetain retain = impl_->eval_retention();
+  const os::HostBudget host = cuda::probe_host_budget(impl_->device);
+  log("codecs",
+      std::format("finish_encode_state retain={} text_resident={} host_avail_gib={:.2f} "
+                  "host_total_gib={:.2f} text_est_gib={:.2f}",
+                  static_cast<int>(retain), impl_->has_resident_text() ? 1 : 0,
+                  double(host.avail_bytes) / double(std::size_t(1) << 30),
+                  double(host.total_bytes) / double(std::size_t(1) << 30),
+                  double(impl_->text_est_bytes) / double(std::size_t(1) << 30)));
+  if (retain != vram::CodecRetain::keep) {'''
+    source = replace_once(source, old_finish, new_finish, "finish_encode diagnostic")
+
     target.write_text(source, encoding="utf-8", newline="\n")
     print(f"Patched diagnostic-only logs: {target}")
 
