@@ -10,6 +10,7 @@ on:
       - "scripts/apply_tela_multi_model_paths.ps1"
       - "scripts/apply_tela_windowed_latent_patch.py"
       - "scripts/apply_tela_streaming_upscaler_patch.py"
+      - "scripts/apply_tela_ref_memory_reservation_patch.py"
       - ".github/workflows/build-tela-2.8-integrated.yml"
       - ".github/workflows/package-full-2.8-integrated.yml"
   pull_request:
@@ -21,6 +22,7 @@ on:
       - "scripts/apply_tela_multi_model_paths.ps1"
       - "scripts/apply_tela_windowed_latent_patch.py"
       - "scripts/apply_tela_streaming_upscaler_patch.py"
+      - "scripts/apply_tela_ref_memory_reservation_patch.py"
       - ".github/workflows/build-tela-2.8-integrated.yml"
       - ".github/workflows/package-full-2.8-integrated.yml"
   workflow_dispatch:
@@ -101,6 +103,14 @@ jobs:
           $ErrorActionPreference = "Stop"
           python .\\scripts\\apply_tela_streaming_upscaler_patch.py .\\tela-src
           if ($LASTEXITCODE -ne 0) { throw "Failed to apply standalone upscaler streaming-source patch." }
+          git -C tela-src diff --check
+
+      - name: Avoid double-reserving HTTP video and image refs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python .\\scripts\\apply_tela_ref_memory_reservation_patch.py .\\tela-src
+          if ($LASTEXITCODE -ne 0) { throw "Failed to apply Tela HTTP ref memory reservation patch." }
           git -C tela-src diff --check
 
       - name: Install CUDA 12.8.1 Toolkit
