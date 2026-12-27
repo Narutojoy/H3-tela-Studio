@@ -59,7 +59,8 @@ jobs:
             "engine-patches/",
             "third_party/tela-serve-preview-0.6.0.patch",
             "scripts/apply_tela_multi_model_paths.ps1",
-            "scripts/apply_tela_windowed_latent_patch.py"
+            "scripts/apply_tela_windowed_latent_patch.py",
+            "scripts/apply_tela_streaming_upscaler_patch.py"
           )
           while ((Get-Date) -lt $deadline -and -not $matched) {
             $runs = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/workflows/build-tela-2.8-integrated.yml/runs?branch=integration/official-2.8-mobile-multipath-latent&per_page=100"
