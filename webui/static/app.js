@@ -3345,7 +3345,7 @@ async function openSettings() {
     <div class="hint" id="s_teNote"></div>
     <div class="set-col"><b>视频 VAE 文件</b><span>默认自动扫描模型目录的 vae 文件夹。文件改过名、扫不出来时在这里手动选；按文件内容检测，不看文件名。fp16 的文件只用来读参考素材，出片仍然要 int8 版</span>
       <select class="inp" id="s_vaeF">${(() => { const L = (r.vae && r.vae.files) || [], cur = s.vae_file || '';
-        return `<option value="">自动扫描（默认）</option>` + L.map(x => `<option value="${esc(x.name)}" ${cur === x.name ? 'selected' : ''}>${x.level === 'no' ? '✗ ' : '✓ '}${esc(x.name)}${x.level === 'no' ? '（用不了）' : '（' + x.kind + '）'}</option>`).join('')
+        return `<option value="">自动扫描（默认）</option>` + L.map(x => `<option value="${esc(x.name)}" ${cur === x.name ? 'selected' : ''}>${x.level === 'no' ? '✗ ' : '✓ '}${esc(x.label || x.name)}${x.level === 'no' ? '（用不了）' : '（' + x.kind + '）'}</option>`).join('')
           + (cur && !L.some(x => x.name === cur) ? `<option value="${esc(cur)}" selected>${esc(cur)}（文件不在了）</option>` : ''); })()}</select></div>
     ${(() => { const D = r.depth || {}; return `<div class="set-col"><b>人脸白模的深度模型</b><span>「原片人脸」选白模时要用 Depth-Anything-V2 Large（${esc(D.hint || 'depth_anything_v2_vitl.pth')}，约 1.3 GB，和 ComfyUI 里深度节点用的是同一个文件）。软件不带这个模型：自己下载后放进模型目录的 depthanything 文件夹会自动找到；放在别处就把文件的完整路径填在这里</span>
       <input class="inp" id="s_depth" list="s_depthL" value="${esc(D.chosen || '')}" placeholder="${esc(D.use ? '留空 = 自动：' + D.use : '留空 = 在模型目录里找')}"><datalist id="s_depthL">${(D.files || []).map(f => `<option value="${esc(f)}">`).join('')}</datalist></div>
@@ -3406,7 +3406,7 @@ async function openSettings() {
     let prev = $('#s_te').value; teNote();
     $('#s_te').onchange = async () => {
       const sel = $('#s_te'), t = teOf(sel.value);
-      if (t && t.level === 'no') { sel.value = prev; teNote(); return modelBox('这个文本编码器 tela 用不了', `${t.name}：${t.why}。`, `需要的是 ${r.te_default}，放到 models\\text_encoders。`); }
+      if (t && t.level === 'no') { sel.value = prev; teNote(); return modelBox('这个文本编码器 tela 用不了', `${t.label || t.name}：${t.why}。`, `需要的是 ${r.te_default}，放到 models\\text_encoders。`); }
       if (t && t.level === 'maybe' && !(await askBox('这个文本编码器没验证过', { sub: `${t.why}。可以先试：加载失败的话生成会报错，到时再换回默认。`, ok: '用它试试', cancel: '不用了' }))) { sel.value = prev; teNote(); return; }
       prev = sel.value; teNote(); saveNow();
     };
