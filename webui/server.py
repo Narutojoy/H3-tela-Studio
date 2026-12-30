@@ -833,7 +833,7 @@ def support_models(fix=False):
             continue
         src = cands[0]
         # 旧机制只在主目录创建硬链接；跨盘不复制。只有同盘时才允许建立兼容链接。
-        dst = compatibility_link_path(src, roots, sub, name, supports_multiple_roots=tela_caps().get("multi_paths"))
+        dst = compatibility_link_path(src, roots, sub, name, supports_multiple_roots=True)
         if not fix:
             continue
         if src.anchor.casefold() != dst.anchor.casefold():
