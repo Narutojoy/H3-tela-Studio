@@ -758,10 +758,31 @@ def pick_tela_port():
     return port
 
 
+def model_roots():
+    """按优先级返回模型根目录；models_dir 支持用分号填写多个目录。"""
+    raw = SETTINGS.get("model_dirs")
+    if not isinstance(raw, list) or not raw:
+        value = str(SETTINGS.get("models_dir") or os.environ.get("TELA_STUDIO_MODELS", "") or "").strip()
+        raw = value.split(";") if value else [str(OWN_MODELS)]
+    roots, seen = [], set()
+    for value in raw:
+        d = str(value or "").strip().strip('"')
+        if not d:
+            continue
+        p = Path(os.path.expandvars(os.path.expanduser(d)))
+        try:
+            key = str(p.resolve()).casefold()
+        except OSError:
+            key = str(p.absolute()).casefold()
+        if key not in seen:
+            seen.add(key)
+            roots.append(p)
+    return roots or [OWN_MODELS]
+
+
 def models_dir():
-    """设置里填了别的目录就用那个，留空用项目自带的 models 文件夹。"""
-    d = (SETTINGS.get("models_dir") or "").strip().strip('"') or os.environ.get("TELA_STUDIO_MODELS", "").strip()
-    return Path(d) if d else OWN_MODELS
+    """主模型根目录（兼容旧逻辑）；多目录扫描使用 model_roots()。"""
+    return model_roots()[0]
 
 
 # ---- tela 只认固定文件名的几个配套模型。用户的 ComfyUI 里常常是别的名字（比如 _uncensored 版、放在子文件夹里），
@@ -2659,32 +2680,31 @@ def is_pruned(path):
 
 
 def scan_models():
-    m = models_dir()
-    dm = m / "diffusion_models"
-    ckpts = []
+    """按设置顺序扫描所有模型根目录；返回绝对路径，避免不同根目录同名模型冲突。"""
+    ckpts, loras, more = [], [], []
     bad = bad_ckpts()
-    if dm.is_dir():
-        for p in sorted(dm.rglob("*.safetensors"), key=lambda x: x.name.lower()):
-            rel = p.relative_to(dm).as_posix()
-            low = rel.lower()
-            if not any(k in low for k in ("h3", "minimax", "viggle", "dasiwa")) or "music3" in low:
-                continue
-            if re.search(r"roformer|melband|vae|umt5|t5xxl|clip_|text_enc", p.name, re.I):     # 和主模型放在同一个文件夹里的音频分离、VAE、文本编码器，不是主模型
-                continue
-            # 旧版（2.8 及以前）在 VAE、LoRA 等别的文件缺权重时也会把主模型记成不支持；文件头是剪枝版的就不信那条旧记录
-            ckpts.append({"path": str(p), "name": p.name, "rel": rel, "gb": round(p.stat().st_size / 2**30, 1), "bad": ckpt_blocked(p, bad)})
-    loras, more = [], []      # more：名字看不出是 H3 的，放在「更多 LoRA」里让用户自己选
-    lr = m / "loras"
-    if lr.is_dir():
-        for p in sorted(lr.rglob("*.safetensors"), key=lambda x: x.name.lower()):
-            rel = p.relative_to(lr).as_posix()
-            low = rel.lower()
-            if low.startswith("_h3tela_ascii/") or low.startswith("dials/"):     # 给中文名 LoRA 建的英文名链接、dial 文件，不当 LoRA 列出来
-                continue
-            item = {"file": rel, "name": p.stem, "mb": round(p.stat().st_size / 2**20)}
-            (loras if low.startswith("h3/") or any(k in low for k in ("minimax_h3", "pika_h3", "pi_h3")) else more).append(item)
-    more.sort(key=lambda x: (x["file"].rsplit("/", 1)[0].lower() if "/" in x["file"] else "", x["name"].lower()))
-    return {"checkpoints": ckpts, "loras": loras, "loras_more": more, **scan_extras(m)}
+    for root_index, m in enumerate(model_roots()):
+        dm = m / "diffusion_models"
+        if dm.is_dir():
+            for p in sorted(dm.rglob("*.safetensors"), key=lambda x: x.name.lower()):
+                rel = p.relative_to(dm).as_posix()
+                low = rel.lower()
+                if p.name.lower().startswith("_h3tela_") or not any(k in low for k in ("h3", "minimax", "viggle", "dasiwa")) or "music3" in low:
+                    continue
+                ckpts.append({"path": str(p), "name": p.name, "rel": rel, "source": str(m), "root_index": root_index,
+                              "gb": round(p.stat().st_size / 2**30, 1), "bad": p.name in bad or ckpt_unreadable(p)})
+        lr = m / "loras"
+        if lr.is_dir():
+            for p in sorted(lr.rglob("*.safetensors"), key=lambda x: x.name.lower()):
+                rel = p.relative_to(lr).as_posix()
+                low = rel.lower()
+                if p.name.lower().startswith("_h3tela_") or low.startswith("_h3tela_ascii/") or low.startswith("dials/"):
+                    continue
+                item = {"file": str(p), "name": p.stem, "mb": round(p.stat().st_size / 2**20),
+                        "source": str(m), "root_index": root_index}
+                (loras if low.startswith("h3/") or any(k in low for k in ("minimax_h3", "pika_h3", "pi_h3")) else more).append(item)
+    more.sort(key=lambda x: (x["source"].lower(), x["file"].lower()))
+    return {"checkpoints": ckpts, "loras": loras, "loras_more": more, **scan_extras_all()}
 
 
 EXTRA_DIRS = {"latent_upscalers": ("latent_upscale_models",), "controlnets": ("model_patches",), "dials": ("dials", "loras/dials")}
@@ -2734,13 +2754,36 @@ def scan_extras(m=None):
     return out
 
 
+def scan_extras_all():
+    roots = model_roots()
+    merged = {k: [] for k in EXTRA_DIRS}
+    ups = {}
+    for root in roots:
+        data = scan_extras(root)
+        for key in EXTRA_DIRS:
+            merged[key].extend(data.get(key, []))
+        for key, value in data.get("upscalers", {}).items():
+            ups[key] = ups.get(key, False) or value
+    merged["upscalers"] = ups
+    return merged
+
+
 def extra_path(rel):
-    """界面传来的 models 下相对路径（如 latent_upscale_models/xxx.safetensors）→ tela 能读的完整路径。"""
-    rel = str(rel or "").replace("\\", "/").lstrip("/")
-    p = (models_dir() / rel).resolve()
-    if ".." in Path(rel).parts or not p.is_file():
-        raise RuntimeError(f"模型文件不在了：{rel}。检查设置里的模型目录")
-    return str(p)                    # 发给 tela 前由 tela_asset_opts 换成模型名
+    """界面传来的模型绝对路径或模型根目录相对路径 → tela 能读的完整路径。"""
+    value = str(rel or "").replace("\\\\", "/").strip()
+    candidate = Path(value)
+    if candidate.is_absolute():
+        p = candidate.resolve()
+        allowed = any(p == root.resolve() or root.resolve() in p.parents for root in model_roots())
+    else:
+        if ".." in candidate.parts:
+            raise RuntimeError(f"模型文件路径不合法：{value}")
+        matches = [(root / candidate).resolve() for root in model_roots()]
+        p = next((x for x in matches if x.is_file()), matches[0])
+        allowed = any(p == root.resolve() or root.resolve() in p.parents for root in model_roots())
+    if not allowed or not p.is_file():
+        raise RuntimeError(f"模型文件不在了：{value}。检查设置里的模型目录")
+    return ascii_path(p)
 
 
 # ---------------------------------------------------------------- GPU 状态（后台采样）
@@ -3244,6 +3287,8 @@ class TelaServe:
                 env["TELA_MODELS"] = ascii_path(mdir)
                 log(f"建不了模型链接文件夹 {view}（{e}）：子文件夹里的超分、dial 等模型可能找不到")
             env["COMFYUI_MODELS"] = ascii_path(mdir)
+            if len(model_roots()) > 1:
+                env["TELA_MODEL_PATHS"] = "\\n".join(ascii_path(x) for x in model_roots()[1:])
             # 选了显卡：按 nvidia-smi 的编号顺序（PCI 总线顺序）只把这一块给 tela 看见，tela 里它就是第 0 块
             if len(GPUS) > 1 or gpu_index():
                 env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
