@@ -71,6 +71,18 @@ jobs:
           $prefix = ($env:RUNNER_TEMP -replace '\\', '/') + "/codec_gazer"
           & C:\msys64\usr\bin\bash.exe -lc "set -euo pipefail; (command -v make >/dev/null && command -v patch >/dev/null) || pacman -Sy --noconfirm --needed make patch; cd '$env:GITHUB_WORKSPACE/tela-src'; scripts/build_codec_gazer.sh '$prefix'"
           if ($LASTEXITCODE -ne 0) { throw "build_codec_gazer.sh failed with exit code $LASTEXITCODE" }
+          "$env:RUNNER_TEMP\codec_gazer\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Install FFmpeg for CPU/media tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          choco install ffmpeg --no-progress --yes
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg install failed" }
+          $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
+          $ffmpeg = (Get-Command ffmpeg -ErrorAction Stop).Source
+          (Split-Path -Parent $ffmpeg) | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & $ffmpeg -version
+
       - name: Configure Tela 0.6.3
         shell: pwsh
         run: |
@@ -83,6 +95,8 @@ jobs:
           cmake --build tela-src/build --parallel 4 --target tela tela-cli tela_cpu_tests
       - name: Run Tela CPU tests
         shell: pwsh
+        env:
+          H3_REQUIRE_CODEC_GAZER: "1"
         run: |
           $ErrorActionPreference = "Stop"
           ctest --test-dir tela-src/build -L cpu --output-on-failure
