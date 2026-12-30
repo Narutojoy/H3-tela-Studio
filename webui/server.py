@@ -988,7 +988,7 @@ def auto_vae():
     for kind in ("int8", "fp16"):
         if kind in best:
             _, f, std = best[kind]
-            return (None if std and f.parent == models_dir() / "vae" else f), kind
+            return (None if std and any(f.parent == root / "vae" for root in model_roots()) else f), kind
     return None, ""
 
 
