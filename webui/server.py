@@ -949,14 +949,15 @@ def video_vaes():
 
 
 def auto_vae():
-    """没手动选视频 VAE 时用哪个：(文件, 精度)。vae 第一层有标准名字的，tela 自己找得到，文件返回 None；
-    否则用 vae 里（含子文件夹）认得出的那个，int8 优先、再 fp16，交给 tela_models 用链接挂过去。都没有返回 (None, "")。"""
-    v = models_dir() / "vae"
+    """在所有模型根目录中自动找视频 VAE；int8 优先，标准文件名可直接交给 tela。"""
     best = {}
-    if v.is_dir():
+    for root_index, root in enumerate(model_roots()):
+        v = root / "vae"
+        if not v.is_dir():
+            continue
         for f in sorted(v.rglob("*.safetensors"), key=lambda x: (len(x.parts), x.name.lower())):
             try:
-                if f.stat().st_size < 2**20:
+                if f.name.lower().startswith("_h3tela_") or f.stat().st_size < 2**20:
                     continue
             except OSError:
                 continue
@@ -964,12 +965,13 @@ def auto_vae():
             if lv == "no" or kind not in VAE_NAMES:
                 continue
             std = f.parent == v and f.name == VAE_NAMES[kind]
-            if kind not in best or (std and not best[kind][1]):
-                best[kind] = (f, std)
+            rank = (root_index, not std, len(f.parts), f.name.lower())
+            if kind not in best or rank < best[kind][0]:
+                best[kind] = (rank, f, std)
     for kind in ("int8", "fp16"):
         if kind in best:
-            f, std = best[kind]
-            return (None if std else f), kind
+            _, f, std = best[kind]
+            return (None if std and f.parent == models_dir() / "vae" else f), kind
     return None, ""
 
 
@@ -4981,7 +4983,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_file(p, download=q.get("dl", ["0"])[0] == "1")
             return self.send_json({"ok": False, "error": "not found"}, 404)
         if path == "/api/config":
-            return self.send_json({"ok": True, "models_dir": str(models_dir()), **scan_models(), "model_links": MODEL_LINKS, "lora_links": LORA_LINKS})
+            return self.send_json({"ok": True, "models_dir": str(models_dir()), "model_dirs": [str(x) for x in model_roots()], **scan_models(), "model_links": MODEL_LINKS, "lora_links": LORA_LINKS})
         if path == "/api/depth":
             return self.send_json({"ok": True, **depth_info()})
         if path == "/api/announce":
