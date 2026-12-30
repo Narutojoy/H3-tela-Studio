@@ -2305,10 +2305,21 @@ def refmod_dir():
 
 
 def list_refmods():
-    d = refmod_dir()
-    if not d.is_dir():
-        return []
-    return [{"name": f.stem, "kb": round(f.stat().st_size / 1024)} for f in sorted(d.glob("*.safetensors"), key=lambda x: x.name.lower())]
+    items, seen = [], set()
+    for root in model_roots():
+        d = root / "refmods"
+        if not d.is_dir():
+            continue
+        for f in sorted(d.glob("*.safetensors"), key=lambda x: x.name.lower()):
+            key = f.stem.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                items.append({"name": f.stem, "kb": round(f.stat().st_size / 1024), "source": str(root)})
+            except OSError:
+                continue
+    return items
 
 
 def build_refmod(name, refs, size="1.0mp", concept="", description=""):
