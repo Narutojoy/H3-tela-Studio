@@ -32,6 +32,8 @@ jobs:
           git -C tela-src diff --exit-code -- native/src/core/parse.h || test $? -eq 1
       - name: Compile Python modules
         run: python -m compileall -q webui
+      - name: Run mobile and model-path regression tests
+        run: python -m unittest discover -s tests -v
       - name: Check JavaScript syntax
         run: |
           node --check webui/static/app.js
