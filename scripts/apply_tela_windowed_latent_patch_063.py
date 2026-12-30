@@ -184,4 +184,11 @@ replace_once(
     "    } else if (sub) {"
 )
 
+# Update the CPU fail-fast table: windowed stage-1 early stopping is now supported.
+replace_once(
+    "native/tests/cpu/cli/engine_failfast_guards.cpp",
+    '{"windowed + stop-after-step", &g_t2v, &win, {.audio_mode = AM::generate, .stop_after_step = 6}, "pass --window-frames 0"},',
+    '{"windowed + stop-after-step", &g_t2v, &win, {.audio_mode = AM::generate, .stop_after_step = 6}, ""},'
+)
+
 print("Applied Tela 0.6.3 windowed latent split adapter.")
