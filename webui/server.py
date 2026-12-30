@@ -5805,6 +5805,8 @@ class Handler(BaseHTTPRequestHandler):
         for k in ("tela_exe", "models_dir", "vram_budget", "preload_codecs", "extra_args", "notify", "spark", "crf", "text_encoder", "vae_enc", "vae_dec", "vae_file", "gpu_limit", "text_quant", "spark_reuse", "spectral", "step_cache", "video_codec", "sample_preview", "idle_unload"):
             if k in body and body[k] is not None:
                 SETTINGS[k] = body[k]
+        if "models_dir" in body:
+            SETTINGS["model_dirs"] = []  # 统一由分号分隔的 models_dir 输入维护，避免旧数组覆盖新设置
         save_json(SETTINGS_FILE, SETTINGS)
         return self.send_json({"ok": True, "settings": SETTINGS,
                                "note": "下次启动 tela 时生效" if TELA.alive() else ""})
