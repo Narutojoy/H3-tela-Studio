@@ -30,6 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # 自带的精简版 Python 不会自动把脚本目录加进来
 import updater
 import tela_errors
+from model_paths import compatibility_link_path
 
 ROOT = Path(__file__).resolve().parent            # .../H3-tela/webui
 TELA_HOME = ROOT.parent                           # .../H3-tela
@@ -801,52 +802,55 @@ SUPPORT_MODELS = [
 
 
 def support_models(fix=False):
-    """查配套模型齐不齐。fix=True 时给名字不标准的建硬链接。
-    返回 (linked, missing)：linked = [(说明, 原文件名, 标准名)]；missing = [给用户看的一句话]（只含必需的）。"""
-    m = models_dir()
+    """检查所有模型根目录中的必需配套模型；不跨盘复制或移动用户文件。"""
+    roots = model_roots()
     linked, missing = [], []
     for label, sub, name, dirs, pat, prefer, required in SUPPORT_MODELS:
-        dst = m / sub / name
-        if dst.exists():
-            continue
-        if name == VAE_NAMES["int8"]:
-            # 视频 VAE：int8 或 fp16 版、放在 vae 第一层或子文件夹都行，启动时用链接交给 tela（tela_models），不往模型目录里写
-            if not auto_vae()[1] and required:
-                missing.append(f"缺少{label}：把 {name}（或 fp16 版 {VAE_NAMES['fp16']}）放到 {m / sub}")
+        # 标准文件名只要存在于任一根目录，就算已满足。
+        exact = [root / sub / name for root in roots if (root / sub / name).is_file()]
+        if exact:
             continue
         cands = []
-        for d in dirs:
-            if (m / d).is_dir():
-                for f in (m / d).rglob("*.safetensors"):
+        for root in roots:
+            for d in dirs:
+                base = root / d
+                if not base.is_dir():
+                    continue
+                for f in base.rglob("*.safetensors"):
                     try:
-                        if re.search(pat, f.name, re.I) and f.stat().st_size > 2**20 and not (sub == "text_encoders" and check_text_encoder(f)[0] == "no"):
+                        if not f.name.lower().startswith("_h3tela_") and re.search(pat, f.name, re.I) and f.stat().st_size > 2**20 and not (sub == "text_encoders" and check_text_encoder(f)[0] == "no"):
                             cands.append(f)
                     except OSError:
                         pass
-        # 名字最接近标准名的优先：先看有没有指定的精度，再挑名字最短的
-        cands.sort(key=lambda f: (0 if (prefer and prefer in f.name.lower()) else 1, len(f.name), f.name.lower()))
+        cands.sort(key=lambda f: (0 if (prefer and prefer in f.name.lower()) else 1, len(f.name), f.name.lower(), str(f).lower()))
         if not cands and sub == "text_encoders" and tela_caps()["new"]:
-            # 新引擎自己认官方的 4bit 编码器（int4 / nvfp4_awq），只有这种也能跑
             if any(re.search(r"qwen3vl[_-]?32b.*minimax[_-]?h3.*(int4|nvfp4)", f.name, re.I)
-                   for d in dirs if (m / d).is_dir() for f in (m / d).rglob("*.safetensors")):
+                   for root in roots for d in dirs if (root / d).is_dir() for f in (root / d).rglob("*.safetensors")):
                 continue
         if not cands:
             if required:
-                missing.append(f"缺少{label}：把 {name} 放到 {m / sub}")
+                missing.append(f"缺少{label}：需要 {name}，请放在任一已配置模型目录的 {sub} 文件夹")
             continue
         src = cands[0]
+        # 旧机制只在主目录创建硬链接；跨盘不复制。只有同盘时才允许建立兼容链接。
+        dst = compatibility_link_path(src, roots, sub, name, supports_multiple_roots=tela_caps().get("multi_paths"))
         if not fix:
-            continue                                  # 有可以代用的，启动时会自动处理，不算缺
+            continue
+        if src.anchor.casefold() != dst.anchor.casefold():
+            if required:
+                missing.append(f"{label}找到了替代文件 {src.name}，但它位于另一个磁盘，不能自动建立跨盘硬链接；请保留原文件并使用标准文件名 {name}")
+            continue
         try:
             dst.parent.mkdir(parents=True, exist_ok=True)
-            os.link(src, dst)
-            linked.append((label, src.name, name))
-            log(f"{label}：{src.name} 不是 tela 认的名字，已建立同名链接 {name}（不占空间，原文件没动）")
+            if not dst.exists():
+                os.link(src, dst)
+                linked.append((label, src.name, name))
+                log(f"{label}：已在模型所在目录建立同盘硬链接，原文件未移动")
         except OSError as e:
             if required:
-                missing.append(f"{label}找到了 {src.name}，但 tela 只认 {name}，自动建链接又失败了（{e.strerror or e}）。"
-                               f"请把它复制一份，改名为 {name}，放到 {m / sub}")
+                missing.append(f"{label}找到了 {src.name}，但兼容硬链接失败：{e.strerror or e}")
     return linked, missing
+
 
 
 # ---- 文本编码器 / 视频 VAE 的选项。
@@ -858,18 +862,25 @@ TE_NAME = "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
 
 def text_encoders():
     """text_encoders 里的文件。ok = 名字看起来是 tela 能用的（Qwen3-VL 32B 的 int8 版）。"""
-    d = models_dir() / "text_encoders"
-    out = []
-    if d.is_dir():
+    out, seen = [], set()
+    for root_index, root in enumerate(model_roots()):
+        d = root / "text_encoders"
+        if not d.is_dir():
+            continue
         for f in sorted(d.rglob("*.safetensors"), key=lambda x: x.name.lower()):
             try:
-                if f.stat().st_size < 2**20:
+                if f.name.lower().startswith("_h3tela_") or f.stat().st_size < 2**20:
                     continue
             except OSError:
                 continue
+            path = str(f.resolve())
+            if path.casefold() in seen:
+                continue
+            seen.add(path.casefold())
             lv, why = check_text_encoder(f)
-            out.append({"name": f.relative_to(d).as_posix(), "default": f.name == TE_NAME, "level": lv, "why": why, "ok": lv == "ok"})
+            out.append({"name": path, "label": f"{f.name} · {root}", "default": f.name == TE_NAME, "level": lv, "why": why, "ok": lv == "ok", "source": str(root), "root_index": root_index})
     return out
+
 
 
 # 模型去哪里下。只放确认过的地址
@@ -916,18 +927,25 @@ def check_video_vae(path):
 
 def video_vaes():
     """模型目录 vae 文件夹里的文件，逐个检测能不能当视频 VAE。"""
-    d = models_dir() / "vae"
-    out = []
-    if d.is_dir():
+    out, seen = [], set()
+    for root_index, root in enumerate(model_roots()):
+        d = root / "vae"
+        if not d.is_dir():
+            continue
         for f in sorted(d.rglob("*.safetensors"), key=lambda x: x.name.lower()):
             try:
-                if f.stat().st_size < 2**20:
+                if f.name.lower().startswith("_h3tela_") or f.stat().st_size < 2**20:
                     continue
             except OSError:
                 continue
+            path = str(f.resolve())
+            if path.casefold() in seen:
+                continue
+            seen.add(path.casefold())
             lv, kind, why = check_video_vae(f)
-            out.append({"name": f.relative_to(d).as_posix(), "level": lv, "kind": kind, "why": why})
+            out.append({"name": path, "label": f"{f.name} · {root}", "level": lv, "kind": kind, "why": why, "source": str(root), "root_index": root_index})
     return out
+
 
 
 def auto_vae():
@@ -966,11 +984,17 @@ def picked_vae():
     vf = str(SETTINGS.get("vae_file") or "")
     if not vf:
         return None, ""
-    f = models_dir() / "vae" / vf
+    candidate = Path(vf)
+    if candidate.is_absolute():
+        f = candidate
+    else:
+        f = next((root / "vae" / candidate for root in model_roots() if (root / "vae" / candidate).is_file()), model_roots()[0] / "vae" / candidate)
     if not f.is_file():
         return None, ""
     lv, kind, _ = check_video_vae(f)
     return (f, kind) if lv != "no" else (None, "")
+
+
 _HEAD_CACHE = {}
 _GPU_CC = {"cc": None, "asked": False}
 
@@ -2747,7 +2771,7 @@ def scan_extras(m=None):
                     continue                     # 名字像、但不是 tela 认的格式（缺必需的权重），选了也会报错
                 if key == "controlnets" and not ("h3" in low or "minimax" in low):
                     continue
-                items.append({"file": f"{d}/{p.relative_to(base).as_posix()}", "name": p.stem, "mb": round(p.stat().st_size / 2**20)})
+                items.append({"file": str(p), "name": p.stem, "mb": round(p.stat().st_size / 2**20), "source": str(m)})
         out[key] = items
     uf = ups_files(m)       # 主模型和 VAE 都要有；放子目录也算
     out["upscalers"] = {("relayvsr-x2" if k == "relayvsr" else k): bool(v["dit"] and v["vae"]) for k, v in uf.items()}
