@@ -1190,9 +1190,9 @@ def _same(a, b):
         return False
 
 
-def shadow_dir():
-    """影子模型目录：和链接文件夹放在一起（同一个盘、纯英文路径），每个模型目录只有一个，不放进模型目录里。"""
-    v = tela_view_dir()
+def shadow_dir(root=None):
+    """影子模型目录：和指定模型根目录同盘，放在链接文件夹旁边，不放进模型目录里。"""
+    v = tela_view_dir(root)
     return v.parent / v.name.replace("view-", "shadow-", 1)
 
 
@@ -1218,61 +1218,63 @@ def _shadow_file(src, dst):
 
 
 def tela_models():
-    """交给 tela 的模型目录和缓存标记。没手动换文本编码器、视频 VAE 就是原目录。
-    换了的话另建一个「影子」目录（shadow_dir，在链接文件夹旁边，不在模型目录里）：模型目录下每个类别都用目录链接挂过去，
-    只把选中的文本编码器 / 视频 VAE 用文件链接挂在 tela 认的名字上。全是链接，原文件不动、不占空间；每个模型目录只有一个影子。"""
+    """返回 tela 的模型根目录和缓存标记。新版引擎直接接收文本编码器完整路径；
+    只有旧版文本编码器兼容或手动指定 VAE 时才需要影子目录。"""
     m = models_dir()
     te = tela_opts()[0]
-    te_src = m / "text_encoders" / te if te else None
+    if os.name != "nt":
+        return m, ""
+    roots = model_roots()
+    te_candidate = Path(te) if te else None
+    te_src = (te_candidate if te_candidate.is_absolute() else next((root / "text_encoders" / te_candidate for root in roots if (root / "text_encoders" / te_candidate).is_file()), m / "text_encoders" / te_candidate)) if te_candidate else None
     if te_src and not te_src.is_file():
         log(f"设置里选的文本编码器不在了：{te}，改用默认的")
         te_src = None
     vae_src, kind = picked_vae()
     if SETTINGS.get("vae_file") and not vae_src:
         log(f"设置里选的视频 VAE 不在了或用不了：{SETTINGS.get('vae_file')}，改用自动扫描")
-    if not vae_src:
-        vae_src, kind = auto_vae()                       # 只在子文件夹里有、或名字不标准时，也用链接挂过去
-    if vae_src and vae_src.parent == m / "vae" and vae_src.name == VAE_NAMES[kind]:
-        vae_src = None                                   # 选的就是标准名字的那个，不用绕
-    _drop_old_shadows(m)
-    sh = shadow_dir()
-    if not te_src and not vae_src:
-        if sh.exists():
-            _remove_links(sh)                            # 改回默认后，影子目录用不着了
-        return m, ""
+    if vae_src and any(vae_src.parent == root / "vae" and vae_src.name == VAE_NAMES[kind] for root in roots):
+        vae_src = None
+    # 新版 tela 有 --text-encoder 完整路径参数，不必为文本编码器创建影子硬链接。
+    shadow_te_src = te_src if not tela_caps()["new"] else None
     te_tag = hashlib.sha1(str(te_src).lower().encode("utf-8")).hexdigest()[:8] if te_src else ""
-    own = {x for x, on in (("text_encoders", te_src), ("vae", vae_src)) if on}      # 这两个文件夹在影子里是真文件夹，里面是文件链接
+    if not shadow_te_src and not vae_src:
+        return m, te_tag
+    # 把影子目录放在需要硬链接的模型所在根目录，避免跨磁盘硬链接失败。
+    anchor_src = vae_src or shadow_te_src
+    shadow_owner = next((root for root in roots if root == anchor_src or root in anchor_src.parents), m)
+    if shadow_te_src and vae_src and shadow_te_src.anchor.casefold() != vae_src.anchor.casefold():
+        raise RuntimeError("当前引擎需要为所选文本编码器和视频 VAE 建立兼容链接，但它们位于不同磁盘。请使用新版引擎，或把其中一个改回自动选择")
+    tag = te_tag if not vae_src else hashlib.sha1(f"{te_src}|{vae_src}".lower().encode("utf-8")).hexdigest()[:8]
+    sh = shadow_dir(shadow_owner) / tag
     try:
         sh.mkdir(parents=True, exist_ok=True)
-        subs = {p.name: p for p in m.iterdir() if p.is_dir() and not p.name.startswith((".", "_h3tela"))}
-        for e in list(sh.iterdir()):                     # 上次留下、这次用不着或类型变了的（文件夹链接 ↔ 真文件夹）先拿掉
-            link = _is_dir_link(e)
-            if e.name not in subs or (e.name in own) == link or (link and not _same(e, subs[e.name])):
-                _remove_links(e)
-        for name, p in subs.items():                     # 模型目录下的每个类别都挂过去（latent 放大、ControlNet、dial、超分……），不只是主模型和 LoRA
-            if name not in own and not (sh / name).exists():
-                _mkjunction(p, sh / name)
-        if te_src:
-            d = sh / "text_encoders"
-            d.mkdir(exist_ok=True)
-            if (m / "text_encoders" / "qwen2-tokenizer").is_dir() and not (d / "qwen2-tokenizer").exists():
-                _mkjunction(m / "text_encoders" / "qwen2-tokenizer", d / "qwen2-tokenizer")
-            _shadow_file(te_src, d / TE_NAME)
+        for sub in ("diffusion_models", "loras", "refmods") + (() if shadow_te_src else ("text_encoders",)) + (() if vae_src else ("vae",)):
+            # 影子目录只代理其所属根目录；其他根目录由 TELA_MODEL_PATHS 明确提供，
+            # 避免把已移除的旧根目录留在影子目录的 junction 中。
+            source_dir = shadow_owner / sub
+            if source_dir.is_dir():
+                _mkjunction(source_dir, sh / sub)
+        if shadow_te_src:
+            (sh / "text_encoders").mkdir(exist_ok=True)
+            tokenizer = next((root / "text_encoders" / "qwen2-tokenizer" for root in roots
+                              if (root / "text_encoders" / "qwen2-tokenizer").is_dir()), None)
+            if tokenizer:
+                _mkjunction(tokenizer, sh / "text_encoders" / "qwen2-tokenizer")
+            _hardlink(shadow_te_src, sh / "text_encoders" / TE_NAME)
         if vae_src:
-            d = sh / "vae"
-            d.mkdir(exist_ok=True)
-            for f in (m / "vae").iterdir():              # 其余的 VAE（音频、生图、另一种精度的视频 VAE）照原样带过去
-                if f.is_file() and f.suffix == ".safetensors" and f.name != VAE_NAMES[kind]:
-                    _shadow_file(f, d / f.name)
-            _shadow_file(vae_src, d / VAE_NAMES[kind])
-        if not (sh / "diffusion_models").exists():
-            raise OSError("目录链接没建成")
+            (sh / "vae").mkdir(exist_ok=True)
+            # 仅链接影子目录所在根目录中的其他 VAE；其他根目录由 TELA_MODEL_PATHS 搜索。
+            for f in (shadow_owner / "vae").glob("*.safetensors") if (shadow_owner / "vae").is_dir() else ():
+                if f.name.casefold() != VAE_NAMES[kind].casefold():
+                    _hardlink(f, sh / "vae" / f.name)
+            _hardlink(vae_src, sh / "vae" / VAE_NAMES[kind])
     except OSError as e:
         raise RuntimeError(f"换模型文件失败：建链接时出错（{e.strerror or e}）。可以在设置里把文本编码器、视频 VAE 改回默认 / 自动")
-    if te_src:
-        log(f"文本编码器：用 {te}（通过链接交给 tela，原文件没动）")
+    if shadow_te_src:
+        log(f"文本编码器：用 {te}（通过同盘链接交给 tela，原文件没动）")
     if vae_src:
-        log(f"视频 VAE：用 {vae_src.name}（{kind}，通过链接交给 tela，原文件没动）")
+        log(f"视频 VAE：用 {vae_src.name}（{kind}，通过同盘链接交给 tela，原文件没动）")
     return sh, te_tag
 
 
@@ -1496,9 +1498,9 @@ ASSET_CAT = {"upscaler": "diffusion_models", "latent-upscaler": "latent_upscale_
 _VIEW_LOCK = threading.Lock()
 
 
-def tela_view_dir():
+def tela_view_dir(root=None):
     """链接文件夹：要和模型在同一个盘上（硬链接不能跨盘），路径纯英文。"""
-    root = models_dir().resolve()
+    root = Path(root or models_dir()).resolve()
     key = hashlib.sha1(str(root).lower().encode("utf-8")).hexdigest()[:8]
     if os.name != "nt":                                  # Linux：放在模型目录里（同一块盘，硬链接才建得了）
         return root / ".h3tela-paths" / f"view-{key}"
@@ -1558,38 +1560,84 @@ def _view_link(P, link):
 
 
 def asset_name(path, cat):
-    """模型文件 → 发给 tela 的名字。第一层的英文名直接用；其它的在链接文件夹 <cat> 里建硬链接。"""
+    """把模型文件映射成其所属模型根目录中的英文一层别名，避免跨盘硬链接。"""
     P = Path(path)
     if not P.is_file():
         raise RuntimeError(f"模型文件不在了：{P}")
-    root = models_dir().resolve()
-    # 第一层判断只解析文件夹、不解析文件本身：模型文件是指到别的盘的链接时，P.resolve() 会落到别的盘，
-    # 和模型根比不上，本来按名字就找得到的第一层模型被当成要建链接，跨盘建硬链接又报 WinError 17
-    if P.parent.resolve() == (models_dir() / cat).resolve() and _is_ascii(P.name) and ":" not in P.name:
+    resolved = P.resolve()
+    owner = None
+    for root in model_roots():
+        try:
+            rel = resolved.relative_to(root.resolve())
+            owner = root.resolve()
+            break
+        except ValueError:
+            continue
+    if owner is None:
+        # 模型根目录以外的绝对路径由新版 Tela 直接读取。
+        return ascii_path(P)
+
+    category = owner / cat
+    category.mkdir(parents=True, exist_ok=True)
+    try:
+        rel = resolved.relative_to(owner)
+    except ValueError:
+        rel = Path(cat) / P.name
+    safe = _is_ascii(P.name) and ":" not in P.name
+    # 若其它模型根目录有同名文件，不能只传裸文件名，否则 Tela 会优先命中别的盘。
+    collision = any(
+        (root.resolve() / cat / P.name).is_file()
+        and not os.path.samefile(root.resolve() / cat / P.name, P)
+        for root in model_roots()
+        if root.resolve() != owner
+    ) if safe else True
+    if len(rel.parts) == 2 and rel.parts[0].casefold() == cat.casefold() and safe and not collision:
         return P.name
-    view = tela_view_dir()
-    name = P.name if _is_ascii(P.name) and ":" not in P.name else _ascii_name(P)
-    top = root / cat / name
-    if top.is_file() and not os.path.samefile(top, P):          # 第一层已经有一个同名的别的文件：换个名字免得拿错
-        name = _ascii_name(P)
-    link = view / cat / name
+
+    safe_name = P.name if safe else _ascii_name(P)
+    digest = hashlib.sha1(str(resolved).casefold().encode("utf-8")).hexdigest()[:10]
+    alias_name = f"_h3tela_{digest}_{safe_name}"
+    alias = category / alias_name
     with _VIEW_LOCK:
         try:
-            link.parent.mkdir(parents=True, exist_ok=True)
-            if link.exists() and not os.path.samefile(link, P):
-                link.unlink()
-            if not link.exists():
-                _view_link(P, link)
+            if alias.exists() and not os.path.samefile(alias, P):
+                alias.unlink()
+            if not alias.exists():
+                os.link(P, alias)
+            manifest_path = category / ".h3tela_aliases.json"
+            manifest = load_json(manifest_path, {})
+            manifest[alias_name] = str(P)
+            save_json(manifest_path, manifest)
         except OSError as e:
-            raise RuntimeError(f"{P.name} 在子文件夹里或名字带中文，tela 按名字找不到，给它建链接也没成（{e}）。"
-                               f"把它移到 {root / cat} 第一层、改成英文名再试")
-        man = _view_manifest(view)
-        if man.get(f"{cat}/{name}") != str(P):
-            man[f"{cat}/{name}"] = str(P)
-            save_json(view / "links.json", man)
-    return name
+            raise RuntimeError(f"{P.name} 无法在所属模型目录建立同盘兼容链接：{e}")
+    return alias_name
 
 
+def prune_model_aliases():
+    """只清理由 Studio 创建、且源文件已不存在或已更换的硬链接。"""
+    for root in model_roots():
+        for cat in set(ASSET_CAT.values()) | {"vae"}:
+            category = root / cat
+            manifest_path = category / ".h3tela_aliases.json"
+            manifest = load_json(manifest_path, {})
+            if not isinstance(manifest, dict) or not manifest:
+                continue
+            keep = {}
+            for name, source in manifest.items():
+                link = category / name
+                try:
+                    if Path(source).is_file() and link.is_file() and os.path.samefile(link, source):
+                        keep[name] = source
+                        continue
+                except OSError:
+                    pass
+                try:
+                    if link.is_file() and name.startswith("_h3tela_"):
+                        link.unlink()
+                except OSError:
+                    pass
+            if keep != manifest:
+                save_json(manifest_path, keep)
 _ABS_TOK = re.compile(r"(?:(?<=^)|(?<=[:=]))([A-Za-z]:[\\/][^:]+)" if os.name == "nt" else r"(?:(?<=^)|(?<=[:=]))(/[^:]+)")
 
 
@@ -3303,7 +3351,11 @@ class TelaServe:
     def start(self, checkpoint, loras):
         with self.lock:
             self.stop()
-            # 配套模型（文本编码器、VAE）名字不标准的先补上链接；真缺的直接说清楚缺哪个、放哪里
+            # 清理各模型根目录中已失效的兼容硬链接；再补齐配套模型。
+            try:
+                prune_model_aliases()
+            except Exception as e:
+                log(f"清理旧模型兼容链接时出现提示：{e}")
             try:
                 _, miss = support_models(fix=True)
             except Exception as e:
