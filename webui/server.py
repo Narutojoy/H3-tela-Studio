@@ -762,6 +762,11 @@ def pick_tela_port():
 def model_roots():
     """按优先级返回模型根目录；models_dir 支持用分号填写多个目录。"""
     raw = SETTINGS.get("model_dirs")
+    if isinstance(raw, list) and raw:
+        # 旧版多目录配置迁移为设置页可见的分号分隔字符串。
+        SETTINGS["models_dir"] = ";".join(str(x).strip() for x in raw if str(x).strip())
+        SETTINGS["model_dirs"] = []
+        raw = []
     if not isinstance(raw, list) or not raw:
         value = str(SETTINGS.get("models_dir") or os.environ.get("TELA_STUDIO_MODELS", "") or "").strip()
         raw = value.split(";") if value else [str(OWN_MODELS)]
