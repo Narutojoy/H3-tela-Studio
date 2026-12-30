@@ -1073,18 +1073,21 @@ def gpu_cc():
 
 def vae_info():
     """视频 VAE 的两种精度各自能不能选。"""
-    v = models_dir() / "vae"
+    vs = [root / "vae" for root in model_roots()]
 
     def has(name, dtype):
-        h = st_header(v / name) if (v / name).is_file() else None
-        return bool(h) and any(isinstance(x, dict) and x.get("dtype") == dtype for x in h.values())
+        for v in vs:
+            h = st_header(v / name) if (v / name).is_file() else None
+            if h and any(isinstance(x, dict) and x.get("dtype") == dtype for x in h.values()):
+                return True
+        return False
     cc = gpu_cc()
     pk = picked_vae()[1]
     kinds = {x["kind"] for x in video_vaes() if x["level"] != "no"}
     return {"int8": pk == "int8" or "int8" in kinds or has("minimax_h3_video_vae_int8_convrot.safetensors", "I8"),
             "fp16": pk == "fp16" or "fp16" in kinds or has("minimax_h3_video_vae_fp16.safetensors", "F16"), "auto_kind": video_vae_kind(),
             "files": video_vaes(), "picked": pk,
-            "fp16_file": "minimax_h3_video_vae_fp16.safetensors", "dir": str(v), "cc": cc, "int4": None if cc is None else cc < 90}
+            "fp16_file": "minimax_h3_video_vae_fp16.safetensors", "dir": " / ".join(str(v) for v in vs), "cc": cc, "int4": None if cc is None else cc < 90}
 
 
 def _mkjunction(target: Path, link: Path):
@@ -1258,8 +1261,8 @@ def tela_models():
 
 def models_note():
     """设置里模型目录下面的提示。没问题返回空串。"""
-    if not (models_dir() / "diffusion_models").is_dir():
-        return "这个目录里还没有 diffusion_models 文件夹，模型列表会是空的"
+    if not any((root / "diffusion_models").is_dir() for root in model_roots()):
+        return "已配置的模型目录里都没有 diffusion_models 文件夹，模型列表会是空的"
     try:
         return "；".join(support_models(False)[1])
     except Exception:
