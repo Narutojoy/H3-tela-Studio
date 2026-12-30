@@ -2543,28 +2543,29 @@ def _seedvr2_ok(f):
 
 
 def ups_files(m=None):
-    """在 models 里找各个超分模型的主模型和 VAE，子目录也找。
-    返回 {名字: {"dit": Path|None, "dit_top": 主模型是否在第一层, "vae": Path|None, "vae_top": ...}}。
-    同一种有好几个文件时：先 fp16、再 fp32、再 fp8、再其它；第一层的优先。7B sharp 单独算一种。"""
-    m = m or models_dir()
+    """在一个或全部模型根目录中找超分模型主模型和 VAE，子目录也找。
+    不传 m 时按 model_roots() 优先级扫描所有根；传 m 时保留单根扫描行为。"""
+    roots = [Path(m)] if m is not None else model_roots()
     dits, vaes = {}, {}
-    for d in UPS_DIRS:
-        base = m / d
+    for root_index, root in enumerate(roots):
+        for d in UPS_DIRS:
+            base = root / d
+            if base.is_dir():
+                for f in base.rglob("*.safetensors"):
+                    k, role = _ups_kind(f.name)
+                    if role == "dit" and not f.name.lower().startswith("_h3tela_") and (not k.startswith("seedvr2") or _seedvr2_ok(f)):
+                        dits.setdefault(k, []).append((f, f.parent == base, root_index))
+        base = root / "vae"
         if base.is_dir():
             for f in base.rglob("*.safetensors"):
                 k, role = _ups_kind(f.name)
-                if role == "dit" and (not k.startswith("seedvr2") or _seedvr2_ok(f)):
-                    dits.setdefault(k, []).append((f, f.parent == base))
-    if (m / "vae").is_dir():
-        for f in (m / "vae").rglob("*.safetensors"):
-            k, role = _ups_kind(f.name)
-            if role == "vae":
-                vaes.setdefault(k, []).append((f, f.parent == m / "vae"))
+                if role == "vae" and not f.name.lower().startswith("_h3tela_"):
+                    vaes.setdefault(k, []).append((f, f.parent == base, root_index))
     def best(lst):
         if not lst:
             return None, False
-        rank = lambda x: (not x[1], 0 if "fp16" in x[0].name.lower() else 1 if "fp32" in x[0].name.lower() else 2 if "fp8" in x[0].name.lower() else 3, x[0].name.lower())
-        f, top = sorted(lst, key=rank)[0]
+        rank = lambda x: (x[2], not x[1], 0 if "fp16" in x[0].name.lower() else 1 if "fp32" in x[0].name.lower() else 2 if "fp8" in x[0].name.lower() else 3, x[0].name.lower())
+        f, top, _ = sorted(lst, key=rank)[0]
         return f, top
     out = {}
     for name, vk in (("relayvsr", "relayvsr"), ("relayvsr-x4", "relayvsr-x4"), ("seedvr2", "seedvr2-vae"), ("seedvr2-7b", "seedvr2-vae"),
@@ -2787,13 +2788,16 @@ def scan_extras_all():
     roots = model_roots()
     merged = {k: [] for k in EXTRA_DIRS}
     ups = {}
-    for root in roots:
-        data = scan_extras(root)
-        for key in EXTRA_DIRS:
-            merged[key].extend(data.get(key, []))
-        for key, value in data.get("upscalers", {}).items():
-            ups[key] = ups.get(key, False) or value
-    merged["upscalers"] = ups
+    for m in roots:
+        data = scan_extras(m)
+        for k in EXTRA_DIRS:
+            merged[k].extend(data.get(k, []))
+        for k, v in data.get("upscalers", {}).items():
+            ups[k] = ups.get(k, False) or v
+    # 超分主模型和 VAE 可以分散在不同根目录；统一用全局扫描结果判断是否齐全。
+    all_ups = ups_files()
+    merged["upscalers"] = {("relayvsr-x2" if k == "relayvsr" else k): bool(v["dit"] and v["vae"])
+                           for k, v in all_ups.items()}
     return merged
 
 
