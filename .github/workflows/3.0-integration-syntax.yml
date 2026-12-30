@@ -1,0 +1,29 @@
+name: 3.0 integration syntax checks
+
+on:
+  push:
+    branches:
+      - integration/official-3.0-mobile-multipath-latent
+  pull_request:
+    branches:
+      - integration/official-3.0-mobile-multipath-latent
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Compile Python modules
+        run: python -m compileall -q webui
+      - name: Check JavaScript syntax
+        run: |
+          node --check webui/static/app.js
+          node --check webui/mobile/app.js
+      - name: Check patch whitespace
+        run: git diff --check
