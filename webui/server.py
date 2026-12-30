@@ -3349,7 +3349,7 @@ class TelaServe:
                 log(f"建不了模型链接文件夹 {view}（{e}）：子文件夹里的超分、dial 等模型可能找不到")
             env["COMFYUI_MODELS"] = ascii_path(mdir)
             if len(model_roots()) > 1:
-                env["TELA_MODEL_PATHS"] = "\\n".join(ascii_path(x) for x in model_roots()[1:])
+                env["TELA_MODEL_PATHS"] = "\n".join(ascii_path(x) for x in model_roots()[1:])
             # 选了显卡：按 nvidia-smi 的编号顺序（PCI 总线顺序）只把这一块给 tela 看见，tela 里它就是第 0 块
             if len(GPUS) > 1 or gpu_index():
                 env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
