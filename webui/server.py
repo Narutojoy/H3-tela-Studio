@@ -785,6 +785,23 @@ def models_dir():
     """主模型根目录（兼容旧逻辑）；多目录扫描使用 model_roots()。"""
     return model_roots()[0]
 
+def normalize_legacy_model_selections():
+    """把旧版相对路径选择迁移为多根目录中的真实绝对路径。"""
+    for key, sub in (("text_encoder", "text_encoders"), ("vae_file", "vae")):
+        value = str(SETTINGS.get(key) or "").strip().strip('"')
+        if not value:
+            continue
+        candidate = Path(os.path.expandvars(os.path.expanduser(value)))
+        if candidate.is_absolute():
+            continue
+        found = next((root / sub / candidate for root in model_roots()
+                      if (root / sub / candidate).is_file()), None)
+        if found:
+            SETTINGS[key] = str(found.resolve())
+
+
+normalize_legacy_model_selections()
+
 
 # ---- tela 只认固定文件名的几个配套模型。用户的 ComfyUI 里常常是别的名字（比如 _uncensored 版、放在子文件夹里），
 #      这里放宽：找到同一种模型的其他名字，就在原地建一个标准名字的硬链接（不占空间，原文件不动）。
