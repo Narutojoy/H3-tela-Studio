@@ -3300,7 +3300,7 @@ async function openSettings() {
     <div class="upd" id="updBox"></div>
     <div class="set-tabs" role="tablist"><button data-stab="gen" class="${ptab === 'gen' ? 'on' : ''}">常规</button><button data-stab="gpu" class="${ptab === 'gpu' ? 'on' : ''}">显卡与速度</button><button data-stab="model" class="${ptab === 'model' ? 'on' : ''}">模型精度</button><button data-stab="cache" class="${ptab === 'cache' ? 'on' : ''}">缓存</button><button data-stab="ai" class="${ptab === 'ai' ? 'on' : ''}">AI 控制</button>${r.cloud ? '' : `<button data-stab="skills" class="${ptab === 'skills' ? 'on' : ''}">配套 Skills</button>`}</div>
     <div class="set-pane" data-pane="gen" ${ptab === 'gen' ? '' : 'hidden'}>
-    <div class="set-col"><b>模型目录</b><span>留空 = 用本程序文件夹里的 models（把模型包解压到那里，结构和 ComfyUI 的 models 一样：diffusion_models、loras、text_encoders、vae…）。也可以填别处的 models 文件夹，比如 ComfyUI 的；文本编码器和 VAE 名字不一样（比如 uncensored 版）会自动认</span><input class="inp" id="s_models" value="${esc(s.models_dir)}" placeholder="${esc(r.own_models || '')}">
+    <div class="set-col"><b>模型目录</b><span>留空 = 用本程序文件夹里的 models。也可以填一个或多个 ComfyUI models 根目录；多个目录用英文分号 ; 分隔，按填写顺序优先搜索。每个目录结构与 ComfyUI 的 models 一样（diffusion_models、loras、text_encoders、vae…）；文本编码器和 VAE 会跨目录扫描。</span><input class="inp" id="s_models" value="${esc(s.models_dir)}" placeholder="${esc(r.own_models || '')}">
       <span class="set-warn" id="s_mwarn" ${modelsNote(r) ? '' : 'hidden'}>${esc(modelsNote(r))}</span></div>
     ${loraRow()}
     <div class="set-col"><b>tela 程序</b><span>留空 = 用自带的 bin\\tela.exe</span><input class="inp" id="s_exe" value="${esc(s.tela_exe)}" placeholder="${esc(r.own_tela || '')}"></div>
