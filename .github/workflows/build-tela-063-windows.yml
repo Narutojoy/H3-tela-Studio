@@ -1,9 +1,9 @@
-name: Build patched Tela 0.6.3 for H3 Studio 3.0
+name: Build patched Tela 0.6.3 for H3 Studio 3.1
 
 on:
   push:
     branches:
-      - integration/official-3.0-mobile-multipath-latent
+      - integration/official-3.1-mobile-multipath-latent
     paths:
       - .github/workflows/build-tela-063-windows.yml
   workflow_dispatch:
@@ -28,7 +28,7 @@ jobs:
           repository: sfumato-ai/tela
           ref: v0.6.3
           path: tela-src
-      - name: Apply official preview and H3 integration patches
+      - name: Apply official 3.1 engine patch and H3 integration patches
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -82,7 +82,6 @@ jobs:
           $ffmpeg = (Get-Command ffmpeg -ErrorAction Stop).Source
           (Split-Path -Parent $ffmpeg) | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           & $ffmpeg -version
-
       - name: Configure Tela 0.6.3
         shell: pwsh
         run: |
@@ -116,10 +115,10 @@ jobs:
           if (-not (Test-Path "$bin\tela.exe")) { throw "Tela binary missing after install" }
           & "$bin\tela.exe" --help
           if ($LASTEXITCODE -ne 0) { throw "Patched tela.exe --help failed" }
-          Compress-Archive -Path stage\* -DestinationPath tela-h3-3.0-win-x64.zip -CompressionLevel Optimal
+          Compress-Archive -Path stage\* -DestinationPath tela-h3-3.1-win-x64.zip -CompressionLevel Optimal
       - name: Upload patched Tela 0.6.3 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tela-0.6.3-h3-studio-3.0-windows-x64
-          path: tela-h3-3.0-win-x64.zip
+          name: tela-0.6.3-h3-studio-3.1-windows-x64
+          path: tela-h3-3.1-win-x64.zip
           if-no-files-found: error
