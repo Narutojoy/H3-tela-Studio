@@ -1,16 +1,16 @@
-name: 3.0 integration syntax checks
+name: 3.1 integration syntax checks
 
 concurrency:
-  group: 3.0-integration-syntax
+  group: 3.1-integration-syntax
   cancel-in-progress: true
 
 on:
   push:
     branches:
-      - integration/official-3.0-mobile-multipath-latent
+      - integration/official-3.1-mobile-multipath-latent
   pull_request:
     branches:
-      - integration/official-3.0-mobile-multipath-latent
+      - integration/official-3.1-mobile-multipath-latent
 
 jobs:
   syntax:
@@ -29,12 +29,13 @@ jobs:
           repository: sfumato-ai/tela
           ref: v0.6.3
           path: tela-src
-      - name: Apply and verify 0.6.3 multi-model-path adapter
+      - name: Apply official 3.1 RAM fix and custom engine adapters
         run: |
+          git -C tela-src apply --check ../third_party/tela-serve-preview-0.6.3.patch
+          git -C tela-src apply ../third_party/tela-serve-preview-0.6.3.patch
           python scripts/apply_tela_multi_model_paths_063.py tela-src
           python scripts/apply_tela_windowed_latent_patch_063.py tela-src
           git -C tela-src diff --check
-          git -C tela-src diff --exit-code -- native/src/core/parse.h || test $? -eq 1
       - name: Compile integration scripts
         run: python -m py_compile scripts/apply_tela_multi_model_paths_063.py scripts/apply_tela_windowed_latent_patch_063.py
       - name: Compile Python modules
