@@ -48,8 +48,26 @@ def ensure_key():
     assert len(base64.b64decode(mod)) == 384
 
 
+def write_info():
+    """exe 的文件信息（公司、产品、版本、描述）。没有这些、版本号 0.0.0.0 的未签名 exe 容易被杀毒软件当成木马。版本号跟 webui/version.json 走。"""
+    v = json.loads((ROOT / "webui" / "version.json").read_text(encoding="utf-8-sig"))["version"]
+    assert re.fullmatch(r"\d+\.\d+\.\d+", v), v
+    (HERE / "AssemblyInfo.cs").write_text(
+        "using System.Reflection;\n"
+        '[assembly: AssemblyTitle("小肥猴 H3-tela Studio")]\n'
+        '[assembly: AssemblyDescription("小肥猴 H3-tela Studio：本地 MiniMax H3 视频生成工作台")]\n'
+        '[assembly: AssemblyCompany("小肥猴 FeiHou")]\n'
+        '[assembly: AssemblyProduct("小肥猴 H3-tela Studio")]\n'
+        '[assembly: AssemblyCopyright("Copyright © 2026 小肥猴 FeiHou")]\n'
+        f'[assembly: AssemblyVersion("{v}.0")]\n'
+        f'[assembly: AssemblyFileVersion("{v}.0")]\n'
+        f'[assembly: AssemblyInformationalVersion("{v}")]\n', encoding="utf-8")
+    return v
+
+
 def build(dest: Path):
     ensure_key()
+    ver = write_info()
     lib = dest / "desktop" / "lib"
     lib.mkdir(parents=True, exist_ok=True)
     for n in WV2_FILES:
@@ -64,14 +82,14 @@ def build(dest: Path):
                                          "System.Web.Extensions.dll", "System.IO.Compression.dll", "System.IO.Compression.FileSystem.dll")]
     cmd += [f"/reference:{WV2 / WV2_FILES[0]}", f"/reference:{WV2 / WV2_FILES[1]}"]
     cmd += [f"/resource:{HERE / 'splash-mascot.png'},splash-mascot.png"]              # 启动画面的头像，编进 exe
-    cmd += [str(HERE / n) for n in ("UpdateCore.cs", "UpdateTrust.cs", "Launcher.cs")]
+    cmd += [str(HERE / n) for n in ("AssemblyInfo.cs", "UpdateCore.cs", "UpdateTrust.cs", "Launcher.cs")]
     r = subprocess.run(cmd, capture_output=True)
     msg = (r.stdout + r.stderr).decode("utf-8", "replace").strip()
     if r.returncode:
         raise SystemExit("编译失败：\n" + msg)
     if msg:
         print(msg)
-    print("已编译：", out, f"{out.stat().st_size // 1024} KB")
+    print("已编译：", out, f"{out.stat().st_size // 1024} KB", "版本", ver)
 
 
 if __name__ == "__main__":
