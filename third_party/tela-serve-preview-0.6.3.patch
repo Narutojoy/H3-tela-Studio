@@ -1,7 +1,7 @@
 From 84ab2a73bf6d64a4f81b94fb66c2e91913bd6337 Mon Sep 17 00:00:00 2001
 From: FX-FeiHou <feihou@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 13:34:12 +0800
-Subject: [PATCH] serve: animated mp4 sampling preview at GET
+Subject: [PATCH 1/2] serve: animated mp4 sampling preview at GET
  /v1/videos/{id}/clip (Server v2 port)
 
 ---
@@ -417,6 +417,41 @@ index 0d6a227..0935cfb 100644
  void Server::on_videos_events(const HttpRequest& req, std::string_view video_id,
                                AsyncResponseHandle handle, std::string_view req_id,
                                Clock::SteadyPoint t0) {
+-- 
+2.56.0.windows.2
+
+
+From 920aaefc307e87f1706f47dcf68d4a0febfa833a Mon Sep 17 00:00:00 2001
+From: FX-FeiHou <ivever@msn.com>
+Date: Thu, 31 Dec 2026 10:06:26 +0800
+Subject: [PATCH 2/2] serve: refresh the host-RAM ledger before loading request
+ refs (upstream #635)
+
+load_request_refs skips the ledger refresh for every reference check, so
+the checks compared current free RAM against stale charged bytes from model
+loading and counted the same RAM twice. Low-RAM machines (and LoRA runs)
+failed with "needs 0.00 GiB host RAM, but only 0.00 GiB headroom".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ native/apps/tela/serve_cuda.cpp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/native/apps/tela/serve_cuda.cpp b/native/apps/tela/serve_cuda.cpp
+index c990e44..aec2128 100644
+--- a/native/apps/tela/serve_cuda.cpp
++++ b/native/apps/tela/serve_cuda.cpp
+@@ -601,6 +601,10 @@ serve::DecodedRefs<LoadedRefs> load_request_refs(
+     std::span<const engine::ClipScale> guide_scales) {
+   const fetch::ScopedOffline no_remote_fetch;
+   RefFitCredits credits;
++  // FeiHou fix (upstream #635): refresh the host-RAM ledger once here. The per-ref checks below skip the
++  // refresh, so without this they compare current free RAM against stale charged_bytes from model loading
++  // and count the same RAM twice: "needs 0.00 GiB host RAM, but only 0.00 GiB headroom is available".
++  (void)tela::cuda::refresh_host_memory();
+   credits.skip_ledger_refresh = true;
+   const std::size_t est_ref_bytes =
+       estimate_refs_host_bytes(refs, frames, clip_target_fps, credits, guide_scales);
 -- 
 2.56.0.windows.2
 
