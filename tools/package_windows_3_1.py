@@ -8,7 +8,7 @@ src = Path(os.environ["GITHUB_WORKSPACE"]).resolve()
 work = Path(os.environ["RUNNER_TEMP"]).resolve()
 base = work / "base"
 package = base / "小肥猴H3-tela Studio"
-engine = work / "engine" / "stage"
+engine = work / "engine"
 if not (package / "webui" / "version.json").exists():
     raise SystemExit(f"Official base package layout not found: {package}")
 if not (engine / "bin" / "tela.exe").exists():
