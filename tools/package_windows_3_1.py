@@ -100,4 +100,4 @@ assert exe.exists() and (bin_dir / "tela.exe").exists()
 assert (package / "webui" / "mobile" / "app.js").exists(), "Mobile web UI missing"
 assert (package / "webui" / "server.py").exists()
 print(json.dumps({"version": version, "package": str(package), "exe_bytes": exe.stat().st_size,
-                  "tela_bytes": (bin_dir / "tela.exe").stat().st_size}, ensure_ascii=False))
+                  "tela_bytes": (bin_dir / "tela.exe").stat().st_size}, ensure_ascii=True))
