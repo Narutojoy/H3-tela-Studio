@@ -24,7 +24,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.22"
+          python-version: "3.12"
 
       - name: Download official H3 Studio 3.0 full Windows runtime
         shell: pwsh
