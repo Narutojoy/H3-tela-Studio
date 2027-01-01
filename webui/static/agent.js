@@ -63,9 +63,9 @@
   function mdInfo() {
     if (!MDM) return null;
     const plans = planShotMd(MDM.md);
-    return { name: MDM.name, kind: MDM.md.pack ? 'pack' : 'md', current: MDM.cur, merge: !!MDM.merge, aspect: MDM.md.aspect || null, errors: MDM.md.errors, skipped: MDM.md.skipped, notes: MDM.md.notes || [],
+    return { name: MDM.name, kind: MDM.md.pack ? 'pack' : 'md', current: MDM.cur, merge: !!MDM.merge, no_video: !!MDM.noVideo, guide_video: (guideOf('ref') || {}).name || null, aspect: MDM.md.aspect || null, errors: MDM.md.errors, skipped: MDM.md.skipped, notes: MDM.md.notes || [],
       blocks: MDM.md.blocks.map((b, i) => ({ index: i, n: b.n, id: b.id, title: b.title || undefined, start: b.start, end: b.end,
-        ...(b.pack ? { images: b.pack.pics.length, videos: b.pack.vids.length, audios: b.pack.auds.length, transition: plans[i] && plans[i].cont ? '接续' : '硬切', transition_note: (plans[i] && plans[i].contLost) || undefined } : {}), seconds: plans[i] && +plans[i].len.toFixed(2), frames: plans[i] && plans[i].frames, on: !!MDM.on[i], problem: (plans[i] && plans[i].bad) || null, prompt: i === MDM.cur && tab === 'ref' ? ST.ref.prompt : b.prompt })) };
+        ...(b.pack ? { images: b.pack.pics.length, videos: b.pack.vids.length, audios: b.pack.auds.length, transition: plans[i] && plans[i].cont ? '接续' : '硬切', transition_note: (plans[i] && plans[i].contLost) || undefined } : {}), seconds: plans[i] && +plans[i].len.toFixed(2), frames: plans[i] && plans[i].frames, on: !!MDM.on[i], uses_video: !!(plans[i] && plans[i].video), problem: (plans[i] && plans[i].bad) || null, prompt: i === MDM.cur && tab === 'ref' ? ST.ref.prompt : b.prompt })) };
   }
   function derived(t) {
     return withTab(t, () => {
@@ -182,10 +182,11 @@
     need(MDM && MDM.md.pack, '没读出制作包'); return mdInfo();
   };
   A.load_md = ({ name, text }) => { need(text, 'md 内容是空的'); loadShotMd(name || 'storyboard.md', text, null); need(MDM, '没读出分镜块'); return mdInfo(); };
-  A.md_set = ({ on, merge, current }) => {
+  A.md_set = ({ on, merge, current, no_video }) => {
     need(MDM, '现在没有读入分镜 md');
     if (Array.isArray(on)) MDM.md.blocks.forEach((b, i) => { MDM.on[i] = on.includes(b.n) || on.includes(String(b.n)); });
     if (merge != null) MDM.merge = !!merge;
+    if (no_video != null) MDM.noVideo = !!no_video;
     if (current != null) { const i = MDM.md.blocks.findIndex(b => String(b.n) === String(current)); need(i >= 0, `没有分镜 ${current}`); if (tab !== 'ref') switchTab('ref'); mdSelect(i); }
     renderMdStrip(); return mdInfo();
   };
