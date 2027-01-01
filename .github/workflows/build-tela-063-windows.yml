@@ -1,0 +1,124 @@
+name: Build patched Tela 0.6.3 for H3 Studio 3.1
+
+on:
+  push:
+    branches:
+      - integration/official-3.1-mobile-multipath-latent
+    paths:
+      - .github/workflows/build-tela-063-windows.yml
+  workflow_dispatch:
+
+concurrency:
+  group: h3-tela-063-windows-build
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows-cuda:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - name: Checkout H3 Studio integration
+        uses: actions/checkout@v4
+      - name: Checkout Tela 0.6.3
+        uses: actions/checkout@v4
+        with:
+          repository: sfumato-ai/tela
+          ref: v0.6.3
+          path: tela-src
+      - name: Apply official 3.1 engine patch and H3 integration patches
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          git -C tela-src apply --check ../third_party/tela-serve-preview-0.6.3.patch
+          git -C tela-src apply ../third_party/tela-serve-preview-0.6.3.patch
+          python scripts/apply_tela_multi_model_paths_063.py tela-src
+          python scripts/apply_tela_windowed_latent_patch_063.py tela-src
+          git -C tela-src diff --check
+      - name: Setup Windows fast build environment
+        uses: ./tela-src/.github/actions/setup-windows-fast
+        with:
+          include-cuda: "true"
+      - name: Install CUDA 12.8.1
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = "$env:RUNNER_TEMP\cuda_12_8_windows_network.exe"
+          curl.exe -fsSL "https://developer.download.nvidia.com/compute/cuda/12.8.1/network_installers/cuda_12.8.1_windows_network.exe" -o $installer
+          $p = Start-Process -FilePath $installer -ArgumentList "-s nvcc_12.8 cudart_12.8 cublas_12.8 cublas_dev_12.8 nvml_dev_12.8" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "CUDA 12.8.1 installer failed with exit code $($p.ExitCode)" }
+          $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8"
+          if (-not (Test-Path "$cudaPath\bin\nvcc.exe")) { throw "nvcc.exe not found" }
+          & "$cudaPath\bin\nvcc.exe" --version
+          "CUDA_PATH=$cudaPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CUDA_PATH_V12_8=$cudaPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CUDACXX=$cudaPath\bin\nvcc.exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "$cudaPath\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Setup MSVC 2022 environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build CodecOPSD codec gazer
+        shell: pwsh
+        env:
+          MSYSTEM: MSYS
+          MSYS2_PATH_TYPE: inherit
+          CHERE_INVOKING: "1"
+        run: |
+          $ErrorActionPreference = "Stop"
+          $prefix = ($env:RUNNER_TEMP -replace '\\', '/') + "/codec_gazer"
+          & C:\msys64\usr\bin\bash.exe -lc "set -euo pipefail; (command -v make >/dev/null && command -v patch >/dev/null) || pacman -Sy --noconfirm --needed make patch; cd '$env:GITHUB_WORKSPACE/tela-src'; scripts/build_codec_gazer.sh '$prefix'"
+          if ($LASTEXITCODE -ne 0) { throw "build_codec_gazer.sh failed with exit code $LASTEXITCODE" }
+          "$env:RUNNER_TEMP\codec_gazer\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Install FFmpeg for CPU/media tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          choco install ffmpeg --no-progress --yes
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg install failed" }
+          $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
+          $ffmpeg = (Get-Command ffmpeg -ErrorAction Stop).Source
+          (Split-Path -Parent $ffmpeg) | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & $ffmpeg -version
+      - name: Configure Tela 0.6.3
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cmake -S tela-src/native -B tela-src/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded -DCMAKE_CUDA_ARCHITECTURES=89 -DTELA_CODEC_GAZER_ROOT="$env:RUNNER_TEMP\codec_gazer" -DTELA_WARNINGS_AS_ERRORS=ON -DTELA_TESTS=ON
+      - name: Build engine and CPU test targets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cmake --build tela-src/build --parallel 4 --target tela tela-cli tela_cpu_tests
+      - name: Run Tela CPU tests
+        shell: pwsh
+        env:
+          H3_REQUIRE_CODEC_GAZER: "1"
+        run: |
+          $ErrorActionPreference = "Stop"
+          ctest --test-dir tela-src/build -L cpu --output-on-failure
+      - name: Stage patched engine
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cmake --install tela-src/build --prefix stage
+          $bin = "stage\bin"
+          New-Item -ItemType Directory -Force -Path $bin | Out-Null
+          Copy-Item "$env:CUDA_PATH\bin\cudart64_12.dll" -Destination $bin
+          Copy-Item "$env:CUDA_PATH\bin\cublasLt64_12.dll" -Destination $bin
+          $codecDlls = Get-ChildItem "$env:RUNNER_TEMP\codec_gazer\bin\*" -Include "avformat-*.dll","avcodec-*.dll","avutil-*.dll" -File
+          if ($codecDlls.Count -lt 3) { throw "Expected FFmpeg codec_gazer DLLs" }
+          Copy-Item $codecDlls.FullName -Destination $bin
+          Copy-Item tela-src\LICENSE, tela-src\THIRD_PARTY_NOTICES.txt, tela-src\native\third_party\ffmpeg_gazer\LICENSE.LGPL-2.1 -Destination stage
+          if (-not (Test-Path "$bin\tela.exe")) { throw "Tela binary missing after install" }
+          & "$bin\tela.exe" --help
+          if ($LASTEXITCODE -ne 0) { throw "Patched tela.exe --help failed" }
+          Compress-Archive -Path stage\* -DestinationPath tela-h3-3.1-win-x64.zip -CompressionLevel Optimal
+      - name: Upload patched Tela 0.6.3 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tela-0.6.3-h3-studio-3.1-windows-x64
+          path: tela-h3-3.1-win-x64.zip
+          if-no-files-found: error
