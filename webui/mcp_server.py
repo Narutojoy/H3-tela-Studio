@@ -241,8 +241,8 @@ TOOLS = [
       "每个镜头用包里自己的参考图（references 的顺序 = <Picture 1…>），transition 接续 = 续写上一镜，硬切 = 重新生成；读完用 storyboard_md_set 勾选镜头（on 填镜头序号 n），再 generate。"
       "连续剧有好几组时用 page 指定组文件夹（相对路径）。",
       {"path": {"type": "string"}, "page": {"type": "string", "description": "连续剧：读哪一组（组文件夹的相对路径）"}}, ["path"]),
-    T("storyboard_md_set", "分镜 md：on = 要跑的分镜编号列表；merge = 跑完是否合并成一个视频；current = 在提示词框里显示/编辑哪一块。",
-      {"on": {"type": "array", "items": {"type": "integer"}}, "merge": {"type": "boolean"}, "current": {"type": "integer"}}),
+    T("storyboard_md_set", "分镜 md：on = 要跑的分镜编号列表；merge = 跑完是否合并成一个视频；current = 在提示词框里显示/编辑哪一块；no_video = true 时没写 @video 的块不送参考视频格里的视频（纯参考图出片的 md 用）。",
+      {"on": {"type": "array", "items": {"type": "integer"}}, "merge": {"type": "boolean"}, "current": {"type": "integer"}, "no_video": {"type": "boolean"}}),
     T("storyboard_md_exit", "退出分镜 md，提示词框恢复原样。"),
     T("preview_generation", "按当前参数拼出要发给引擎的任务（不提交），并检查分窗口的提示词段数。auto_window 不为空 = 这次给引擎的显存一次跑不完，引擎会自动分窗口（窗口数、原因、重启引擎能给多少显存都在里面），提交前先告诉用户。", {"tab": TAB_P}),
     T("generate", "按页面当前参数提交生成（等同于点「生成」；读入了分镜 md 时按勾选的块排队）。on_window_mismatch：分窗口提示词段数不对时怎么办——abort 报错（默认）、split 按 [Shot n] 自动拆、ignore 照样生成。wait=true 时等到生成完再返回。返回的 auto_window / warning：引擎会因为显存不够自动分窗口，要转告用户。",
@@ -387,7 +387,7 @@ def call(name, a):
     if name == "load_production_pack":
         return load_pack(a)
     if name == "storyboard_md_set":
-        return ui("md_set", {k: a.get(k) for k in ("on", "merge", "current")})
+        return ui("md_set", {k: a.get(k) for k in ("on", "merge", "current", "no_video")})
     if name == "storyboard_md_exit":
         return ui("md_exit")
     if name == "preview_generation":
