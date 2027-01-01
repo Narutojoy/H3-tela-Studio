@@ -1,0 +1,80 @@
+name: Package H3-tela Studio 3.2 custom Windows build
+
+on:
+  push:
+    branches:
+      - integration/official-3.2-mobile-multipath-latent
+    paths:
+      - .github/workflows/package-h3-studio-32-windows.yml
+      - tools/package_windows_3_2.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  package-windows:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Checkout 3.2 integration source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.22"
+
+      - name: Download official H3 Studio 3.0 full Windows runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url = "https://github.com/FX-FeiHou/H3-tela-Studio/releases/download/v3.0/H3-tela-Studio-Win-3.0-full.zip"
+          $zip = "$env:RUNNER_TEMP\official-3.0-full.zip"
+          curl.exe -fL --retry 3 --retry-delay 3 $url -o $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne "84bb71bcc267804092048adfacdf41e73c6f4193fe8642b71e6024c88760e049") {
+            throw "Official base package SHA256 mismatch: $hash"
+          }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\base" | Out-Null
+          Expand-Archive -LiteralPath $zip -DestinationPath "$env:RUNNER_TEMP\base" -Force
+
+      - name: Download the successful custom Tela engine build
+        uses: actions/download-artifact@v4
+        with:
+          name: tela-0.6.3-h3-studio-3.2-windows-x64
+          repository: Narutojoy/H3-tela-Studio
+          run-id: 53075390921
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}\engine-artifact
+
+      - name: Extract custom engine
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $inner = "$env:RUNNER_TEMP\engine-artifact\tela-h3-3.2-win-x64.zip"
+          if (-not (Test-Path $inner)) { throw "Nested engine ZIP missing: $inner" }
+          Expand-Archive -LiteralPath $inner -DestinationPath "$env:RUNNER_TEMP\engine" -Force
+          if (-not (Test-Path "$env:RUNNER_TEMP\engine\bin\tela.exe")) { throw "tela.exe missing" }
+
+      - name: Assemble standalone 3.2 package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python tools/package_windows_3_2.py
+          if ($LASTEXITCODE -ne 0) { throw "Package assembly failed" }
+          $folder = "$env:RUNNER_TEMP\base\小肥猴H3-tela Studio"
+          $zip = "$env:RUNNER_TEMP\H3-tela-Studio-3.2-custom-Win-x64.zip"
+          Compress-Archive -Path "$folder\*" -DestinationPath $zip -CompressionLevel Optimal
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "Package SHA256: $hash"
+          "Package bytes: $((Get-Item $zip).Length)"
+
+      - name: Upload standalone Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: H3-tela-Studio-3.2-custom-Win-x64
+          path: ${{ runner.temp }}\H3-tela-Studio-3.2-custom-Win-x64.zip
+          if-no-files-found: error
+          retention-days: 90
