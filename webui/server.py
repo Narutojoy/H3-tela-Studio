@@ -4672,6 +4672,12 @@ def apply_extras(job, req, inp):
     opts = list(req.get("options") or [])
     num = lambda v, lo, hi, d: max(lo, min(hi, float(v))) if str(v).strip() not in ("", "None") else d
     lup, ups, cn = ex.get("lup"), ex.get("ups"), ex.get("cn")
+    # tela 明确禁止 --extend 与 --latent-upscaler 同时使用。
+    # 制作包 / 分镜的接续任务仍可保留像素超分等其他参数，但本次续写必须先跳过 latent 二采。
+    continuing = bool(job.get("extend") or (job.get("chain") or {}).get("cont"))
+    if lup and continuing:
+        lup = None
+        log("续写与 latent 二采不能同时使用：本次已自动关闭 latent 二采；续写出片后可从历史单独放大")
     if lup and ups:
         if not ups.get("after"):
             raise RuntimeError("latent 二采和像素超分只能选一个")
