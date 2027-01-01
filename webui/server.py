@@ -3196,7 +3196,17 @@ def gpu_sampler():
         try:
             r = run(["nvidia-smi", "--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,driver_version",
                      "--format=csv,noheader,nounits"], timeout=10)
-            rows = [[x.strip() for x in ln.split(",")] for ln in r.stdout.decode().splitlines() if ln.strip()]\n            # 跳过显存读数为 [N/A] 的 NPU 等设备，避免整组 GPU 状态解析失败。\n            rows = [x + [""] * (7 - len(x)) for x in rows if len(x) >= 5 and x[0].isdigit() and x[4].isdigit()]\n            if not rows:\n                raise ValueError("no GPU with readable memory")\n            GPUS[:] = [{"index": int(x[0]), "name": x[1].replace("NVIDIA GeForce ", ""), "mem_total": int(x[4])} for x in rows]\n            want = gpu_index()\n            idx, name, util, used, total, temp, drv = next((x for x in rows if int(x[0]) == want), rows[0])[:7]\n            GPU.update(index=int(idx), name=name.replace("NVIDIA GeForce ", ""), util=int(util) if util.isdigit() else None,\n                       mem_used=int(used) if used.isdigit() else 0, mem_total=int(total), temp=int(temp) if temp.isdigit() else None,\n                       count=len(rows), driver=drv)
+            rows = [[x.strip() for x in ln.split(",")] for ln in r.stdout.decode().splitlines() if ln.strip()]
+            # 跳过显存读数为 [N/A] 的 NPU 等设备，避免整组 GPU 状态解析失败。
+            rows = [x + [""] * (7 - len(x)) for x in rows if len(x) >= 5 and x[0].isdigit() and x[4].isdigit()]
+            if not rows:
+                raise ValueError("no GPU with readable memory")
+            GPUS[:] = [{"index": int(x[0]), "name": x[1].replace("NVIDIA GeForce ", ""), "mem_total": int(x[4])} for x in rows]
+            want = gpu_index()
+            idx, name, util, used, total, temp, drv = next((x for x in rows if int(x[0]) == want), rows[0])[:7]
+            GPU.update(index=int(idx), name=name.replace("NVIDIA GeForce ", ""), util=int(util) if util.isdigit() else None,
+                       mem_used=int(used) if used.isdigit() else 0, mem_total=int(total), temp=int(temp) if temp.isdigit() else None,
+                       count=len(rows), driver=drv)
         except Exception:
             pass
         time.sleep(2)
