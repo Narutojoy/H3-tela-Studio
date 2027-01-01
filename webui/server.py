@@ -4525,6 +4525,11 @@ def run_job(job):
             raise RuntimeError("接续镜头的帧数不对")
     ext_job = job.get("extend")
     if ext_job:
+        # 最终防线：不论 latent-upscaler 从哪个参数入口进入，本次续写都不能带它。
+        opts_before = list(req.get("options") or [])
+        req["options"] = [o for o in opts_before if not str(o).startswith("latent-upscaler=")]
+        if len(req["options"]) != len(opts_before):
+            log("续写任务自动跳过 latent 二采；出片后可在历史记录中单独放大")
         job["stage"] = "截取视频"
         log(f"续写：截取原片最后 {ext_job['tail']} 帧当开头")
         tail_clip = extend_tail(ext_job["src"], int(ext_job["tail"]), float(ext_job["dur"]), job["id"])
