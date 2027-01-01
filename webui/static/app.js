@@ -3590,7 +3590,7 @@ async function init() {
   poll(); setInterval(poll, 1000);
   renderVer();
   setTimeout(annBoot, 1200);
-  setTimeout(promoBoot, 600);
+  // 3.2 定制版：关闭顶部广告条，不请求 /api/promo，也不占用页面顶部空间。
   setTimeout(mdRestore, 300);
 }
 
