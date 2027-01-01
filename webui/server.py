@@ -2911,7 +2911,7 @@ def driver_major():
     if not v:
         try:
             r = run(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"], timeout=10)
-            v = next((x.strip() for x in r.stdout.decode(errors="replace").splitlines() if re.match(r"\\s*\\d", x)), "")
+            v = next((x.strip() for x in r.stdout.decode(errors="replace").splitlines() if re.match(r"\s*\d", x)), "")
         except Exception:
             return None
     m = re.match(r"(\d+)", v)
@@ -3181,7 +3181,9 @@ def vram_view():
 def gpu_index():
     """设置里选的显卡编号（nvidia-smi 的顺序）；没选或那块卡不在了就用第一块。"""
     g = str(SETTINGS.get("gpu") or "")
-    if g.isdigit() and (not GPUS or any(x["index"] == int(g) for x in GPUS)):\n        return int(g)\n    return GPUS[0]["index"] if GPUS else 0                         # 默认：第一块读得到显存的卡（NPU 之类显存报 [N/A] 的不算）
+    if g.isdigit() and (not GPUS or any(x["index"] == int(g) for x in GPUS)):
+        return int(g)
+    return GPUS[0]["index"] if GPUS else 0                         # 默认：第一块读得到显存的卡（NPU 之类显存报 [N/A] 的不算）
 
 
 def gpu_sampler():
