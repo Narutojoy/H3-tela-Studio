@@ -5,7 +5,7 @@ on:
     branches:
       - integration/official-3.2-mobile-multipath-latent
     paths:
-      - .github/workflows/build-tela-063-windows.yml
+      - .github/workflows/build-tela-063-windows-32.yml
   workflow_dispatch:
 
 concurrency:
