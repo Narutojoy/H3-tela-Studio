@@ -1202,7 +1202,7 @@ def shadow_dir(root=None):
 
 
 def _drop_old_shadows(m):
-    """2.3 及以前的影子目录建在 模型目录\_h3tela_shadow\<编号> 里，换一次设置多一个。只删链接，原模型不动。"""
+    r"""2.3 及以前的影子目录建在 模型目录\\_h3tela_shadow\\<编号> 里，换一次设置多一个。只删链接，原模型不动。"""
     old = m / "_h3tela_shadow"
     if old.is_dir() and not _is_dir_link(old):
         left = _remove_links(old)
@@ -2911,7 +2911,7 @@ def driver_major():
     if not v:
         try:
             r = run(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"], timeout=10)
-            v = r.stdout.decode(errors="replace").strip().splitlines()[0].strip()
+            v = next((x.strip() for x in r.stdout.decode(errors="replace").splitlines() if re.match(r"\\s*\\d", x)), "")
         except Exception:
             return None
     m = re.match(r"(\d+)", v)
@@ -3181,7 +3181,7 @@ def vram_view():
 def gpu_index():
     """设置里选的显卡编号（nvidia-smi 的顺序）；没选或那块卡不在了就用第一块。"""
     g = str(SETTINGS.get("gpu") or "")
-    return int(g) if g.isdigit() and (not GPUS or any(x["index"] == int(g) for x in GPUS)) else 0
+    if g.isdigit() and (not GPUS or any(x["index"] == int(g) for x in GPUS)):\n        return int(g)\n    return GPUS[0]["index"] if GPUS else 0                         # 默认：第一块读得到显存的卡（NPU 之类显存报 [N/A] 的不算）
 
 
 def gpu_sampler():
@@ -3196,12 +3196,7 @@ def gpu_sampler():
         try:
             r = run(["nvidia-smi", "--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,driver_version",
                      "--format=csv,noheader,nounits"], timeout=10)
-            rows = [[x.strip() for x in ln.split(",")] for ln in r.stdout.decode().splitlines() if ln.strip()]
-            GPUS[:] = [{"index": int(x[0]), "name": x[1].replace("NVIDIA GeForce ", ""), "mem_total": int(x[4])} for x in rows]
-            want = gpu_index()
-            idx, name, util, used, total, temp, drv = (next((x for x in rows if int(x[0]) == want), rows[0]) + [""])[:7]
-            GPU.update(index=int(idx), name=name.replace("NVIDIA GeForce ", ""), util=int(util),
-                       mem_used=int(used), mem_total=int(total), temp=int(temp) if temp.isdigit() else None, count=len(rows), driver=drv)
+            rows = [[x.strip() for x in ln.split(",")] for ln in r.stdout.decode().splitlines() if ln.strip()]\n            # 跳过显存读数为 [N/A] 的 NPU 等设备，避免整组 GPU 状态解析失败。\n            rows = [x + [""] * (7 - len(x)) for x in rows if len(x) >= 5 and x[0].isdigit() and x[4].isdigit()]\n            if not rows:\n                raise ValueError("no GPU with readable memory")\n            GPUS[:] = [{"index": int(x[0]), "name": x[1].replace("NVIDIA GeForce ", ""), "mem_total": int(x[4])} for x in rows]\n            want = gpu_index()\n            idx, name, util, used, total, temp, drv = next((x for x in rows if int(x[0]) == want), rows[0])[:7]\n            GPU.update(index=int(idx), name=name.replace("NVIDIA GeForce ", ""), util=int(util) if util.isdigit() else None,\n                       mem_used=int(used) if used.isdigit() else 0, mem_total=int(total), temp=int(temp) if temp.isdigit() else None,\n                       count=len(rows), driver=drv)
         except Exception:
             pass
         time.sleep(2)
