@@ -3868,7 +3868,7 @@ function parseShotMd(text) {
   // @segment context,window=192,overlap=39 / @分段 上下文窗口 窗口=260 重叠=34：窗口和重叠的帧数也读出来
   const segNum = v => { const o = {}; String(v || '').split(/[,，;；、\s]+/).forEach(x => { const m = /^(window|length|窗口|长度|overlap|重叠)\s*[=＝:：]\s*(\d+)/i.exec(x); if (m) o[/^(overlap|重叠)$/i.test(m[1]) ? 'ov' : 'win'] = +m[2]; });
     if (o.ov) o.ov = { 34: 39, 68: 73, 102: 107 }[o.ov] || o.ov; return o; };
-  const md = { hold: 'hold' in head ? Math.max(0, parseFloat(head.hold) || 0) : 0, seg: seg(head.segment), segNum: segNum(head.segment), blur: mdFace(head),
+  const md = { hold: 'hold' in head ? Math.max(0, parseFloat(head.hold) || 0) : 0, motion: 'hold' in head, seg: seg(head.segment), segNum: segNum(head.segment), blur: mdFace(head),
     aspect: (m => m && +m[1] > 0 && +m[2] > 0 ? `${+m[1]}:${+m[2]}` : '')(/^(\d+)\s*[:：xX×\/]\s*(\d+)$/.exec((head.aspect || '').trim())), blocks: [], errors: [], skipped: new Set() };
   Object.keys(head).forEach(k => { if (MD_SKIP[k] && !(k === 'mode')) md.skipped.add(MD_SKIP[k]); });
   for (const b of raw) {
@@ -3888,7 +3888,12 @@ function parseShotMd(text) {
     let pics = null;
     if ('pictures' in d) pics = (!d.pictures || MD_NONE.includes(d.pictures.toLowerCase())) ? [] : d.pictures.split(/[\s,，;；、]+/).map(x => parseInt(x, 10)).filter(x => x > 0);
     const blk = { n: b.n, start: tt[0], end: tt[1], pics, prompt,
-      video: !('video' in d && MD_NONE.includes(d.video.toLowerCase())),
+      video: !('video' in d && MD_NONE.includes(d.video.toLowerCase())), vauto: !('video' in d),
+      // 换人 / 打码这类只有用参考视频才有意义的字段（和 Easy H3 节点同一套）：没写 @video、参考视频又空着时要报错，不能悄悄按纯图出片
+      // 块里写了按块里的，没写继承页头（@face_mode off 写在块里就不算）
+      motion: /^(swap|replace|remake|换人|替换|人物替换)/i.test(String(('mode' in d ? d.mode : head.mode) || '').trim())
+        || (('blur_people' in d) ? flag(d.blur_people) : ('blur_people' in head && flag(head.blur_people)))
+        || (mdFace(d) != null ? !!mdFace(d) : !!md.blur),
       cont: ('continue' in d && flag(d.continue)) || ('relay' in d && flag(d.relay)), pass: 'passthrough' in d && flag(d.passthrough),
       audio: MD_SOUND[(d.sound || '').toLowerCase()] || '', seg: seg(d.segment), segNum: segNum(d.segment), blur: mdFace(d), first: parseInt(d.first, 10) || 0 };
     if (!blk.pass && !prompt) { md.errors.push(`分镜 ${b.n} 没有提示词`); continue; }
@@ -3902,15 +3907,21 @@ function parseShotMd(text) {
 function planShotMd(md) {
   const s = S(), g = guideOf('ref'), d = (g && g.meta && g.meta.duration) || 0, np = s.assets.pics.length;
   if (md.pack) return planPack(md);
+  const noVid = !!(MDM && MDM.md === md && MDM.noVideo);
   const rows = md.blocks.map(b => {
     const p = { b, len: b.end - b.start, bad: '', vs: 0, ve: 0 };
+    // 没写 @video 的块：提示词里有 <Video 1> 或写了换人 / 打码 / 页头 @hold 这类字段 → 一定要参考视频（空着就报错，「不用参考视频」也不管它）；
+    // 其余的块参考视频空着就自动按纯参考图出片，放了视频照用，点了「不用参考视频」才不送。规则和 Easy H3 节点一致
+    const need = b.motion || md.motion || /<\s*video\s*1\s*>/i.test(b.prompt);
+    p.auto = b.vauto && !b.pass && b.video && !need;
+    p.video = b.pass || (b.video && !(p.auto && (!g || noVid)));
     // 分窗口只看 @segment（块里写的优先，其次页头）；@continue / @relay 是接上一块，在下面处理
     const win = (b.seg || md.seg) ? (b.seg || md.seg) !== 'whole' : null;
     p.win = win;
-    p.blur = b.video && !b.pass ? (b.blur != null ? b.blur : md.blur != null ? md.blur : (s.faceBlur || '')) : '';      // md 里写了就按 md，没写按页面设置
+    p.blur = p.video && !b.pass ? (b.blur != null ? b.blur : md.blur != null ? md.blur : (s.faceBlur || '')) : '';      // md 里写了就按 md，没写按页面设置
     const sn = b.seg ? b.segNum : md.segNum;
     if (win && sn.win >= 22 && (sn.win - 5) % 17 === 0) { p.winFrames = sn.win; if (sn.ov >= 5 && sn.ov < sn.win && (sn.ov - 5) % 17 === 0) p.winOverlap = sn.ov; }
-    if (b.video || b.pass) {
+    if (p.video) {
       p.vs = Math.max(0, b.start - md.hold); p.ve = b.end - md.hold;
       if (!g) p.bad = '要用参考视频，但还没放参考视频';
       else if (p.ve - p.vs < 0.2) p.bad = '这一块落在开头定格的时间里，没有可用的参考视频';
@@ -3931,7 +3942,7 @@ function planShotMd(md) {
     if (!b.cont || p.bad) return;
     p.contLost = !ext ? '内核不支持续写' : !prev ? '前面没有块可接' : prev.bad || !on[i - 1] ? '上一块没勾或跑不了'
       : b.pass ? '原片直出的块不重新生成' : b.first ? '已经指定了首帧'
-      : b.video && p.vs < CHAIN_TAIL / FPS - 0.01 ? `参考视频在这一块前面不够 ${(CHAIN_TAIL / FPS).toFixed(1)} 秒`
+      : p.video && p.vs < CHAIN_TAIL / FPS - 0.01 ? `参考视频在这一块前面不够 ${(CHAIN_TAIL / FPS).toFixed(1)} 秒`
       : p.len > CONT_MAX + 0.02 ? `接续的块一次采完，最长 ${CONT_MAX} 秒` : '';
     if (p.contLost) return;
     p.cont = true; p.win = false; p.frames = framesFor(p.len + CHAIN_TAIL / FPS);
@@ -3949,7 +3960,7 @@ function mdSave() {
     const sp = (MDM.src || {}).spath || '', pack = !!MDM.md.pack;
     if (pack && !sp) return localStorage.removeItem(MDM_KEY);
     localStorage.setItem(MDM_KEY, JSON.stringify({ v: 1, pack, spath: sp, name: MDM.name, text: pack ? '' : MDM.md.text || '', page: MDM.page || '',
-      on: MDM.on, cur: MDM.cur, merge: MDM.merge, own: MDM.own, ownRatio: MDM.ownRatio, prompts: MDM.md.blocks.map(b => b.prompt),
+      on: MDM.on, cur: MDM.cur, merge: MDM.merge, noVideo: !!MDM.noVideo, own: MDM.own, ownRatio: MDM.ownRatio, prompts: MDM.md.blocks.map(b => b.prompt),
       ownAssets: MDM.ownAssets || null, refs: pack ? MDM.md.blocks.map(b => ({ pics: b.pack.pics, auds: b.pack.auds, vids: b.pack.vids })) : null,
       items: pack && MDM.items ? [...MDM.items.values()] : null }));
   } catch (e) { }
@@ -3966,6 +3977,7 @@ async function mdRestore() {
   if (Array.isArray(s.on) && s.on.length === n) MDM.on = s.on;
   if (Array.isArray(s.prompts) && s.prompts.length === n) MDM.md.blocks.forEach((b, i) => { if (typeof s.prompts[i] === 'string') b.prompt = s.prompts[i]; });
   if (s.merge != null) MDM.merge = !!s.merge;
+  MDM.noVideo = !!s.noVideo;
   if (s.own != null) { MDM.own = s.own; MDM.ownRatio = s.ownRatio; }
   if (s.ownAssets && MDM.md.pack) MDM.ownAssets = s.ownAssets;
   if (Array.isArray(s.items) && MDM.items) for (const it of s.items) if (it && it.path && !MDM.items.has(it.path)) MDM.items.set(it.path, it);
@@ -4015,7 +4027,7 @@ function loadShotMd(name, text, src = null, keep = false) {
   if (MDM) { st.prompt = MDM.own; mdOwnAssetsBack(); }
   const old = keep && MDM && MDM.md.blocks.length === md.blocks.length ? MDM : null;
   if (MDM) st.ratio = MDM.ownRatio;
-  MDM = { name, md, src, cur: old ? old.cur : 0, on: old ? old.on : md.blocks.map(() => true), own: st.prompt, ownRatio: st.ratio, merge: old ? old.merge : md.blocks.length > 1, cid: old ? old.cid : null };
+  MDM = { name, md, src, cur: old ? old.cur : 0, on: old ? old.on : md.blocks.map(() => true), own: st.prompt, ownRatio: st.ratio, merge: old ? old.merge : md.blocks.length > 1, noVideo: old ? !!old.noVideo : false, cid: old ? old.cid : null };
   st.prompt = md.blocks[MDM.cur].prompt;
   if (md.aspect) st.ratio = md.aspect;          // md 页头的 @aspect：画幅跟着 md 走（退出时恢复）
   if (tab !== 'ref') switchTab('ref'); else { renderComposer(); renderInspector(); renderAssets(); }
@@ -4057,7 +4069,7 @@ function renderMdStrip() {
     if ((STATUS.queue || []).some(q => same(q) && q.chain.n === n)) return 'wait';
     const h = HIST.find(x => same(x) && x.chain.n === n); return h ? (h.status === 'done' ? 'done' : 'fail') : ''; };
   const chip = (p, i) => { const b = p.b, stt = stateOf(b.n);
-    const tags = b.pack ? packTags(p) : [p.cont ? '接续上一块' : p.contLost ? `接续→硬切（${p.contLost}）` : '', b.pass ? '原片直出' : '', !b.video && !b.pass ? '不送视频' : '', b.pics ? (b.pics.length ? '图片 ' + b.pics.join('、') : '不送图片') : '', b.first ? '首帧=图片 ' + b.first : '',
+    const tags = b.pack ? packTags(p) : [p.cont ? '接续上一块' : p.contLost ? `接续→硬切（${p.contLost}）` : '', b.pass ? '原片直出' : '', !p.video ? '不送视频' : '', b.pics ? (b.pics.length ? '图片 ' + b.pics.join('、') : '不送图片') : '', b.first ? '首帧=图片 ' + b.first : '',
       p.win === true ? '分窗口' + (p.winFrames ? ' ' + p.winFrames : '') : p.win === false ? '不分段' : '', b.audio ? (b.audio === 'forced' ? '原声' : '生成声音') : '', p.blur ? faceText(p.blur) : ''].filter(Boolean);
     return `<div class="mdc ${i === MDM.cur ? 'on' : ''} ${p.bad ? 'bad' : ''} ${stt ? 's-' + stt : ''}" data-mdi="${i}" title="${esc(p.bad || '点一下：勾选或取消这一块，并在下面看和改它的提示词')}">
       <input type="checkbox" data-mdk="${i}" ${p.bad ? 'disabled' : MDM.on[i] ? 'checked' : ''} title="生成时要不要跑这一块">
@@ -4072,6 +4084,10 @@ function renderMdStrip() {
       ${md.pack && (MDM.src || {}).spath && !CLOUD ? `<button class="link" data-mdwb="1"></button>` : ''}
       <button class="link" data-mdx="1" title="退出分镜 md，提示词框恢复成读取之前的内容">退出</button></div>
     <div class="mds-l">${plans.map(chip).join('')}</div>
+    ${(() => { const g = guideOf('ref'), na = plans.filter(p => p.auto).length; if (md.pack || !g || !na) return '';
+      const nm = esc(g.name || '参考视频'), dur = g.meta && g.meta.duration ? `（${g.meta.duration.toFixed(1)} 秒）` : '';
+      return MDM.noVideo ? `<div class="hint">已设为不用参考视频：没写 @video 的 ${na} 块按纯参考图出片，参考视频格里的 ${nm}${dur} 不送。<button class="link" data-mdnov="0">改回用参考视频</button></div>`
+        : `<div class="hint warn">会用参考视频 ${nm}${dur}：没写 @video none 的 ${na} 块都拿它当动作参考。纯参考图出片的 md 请点这里 → <button class="link" data-mdnov="1">不用参考视频</button></div>`; })()}
     ${cur && cur.bad ? `<div class="hint warn">分镜 ${cur.b.n} 现在跑不了：${esc(cur.bad)}</div>` : ''}
     ${md.errors.length ? `<div class="hint warn">${md.errors.map(esc).join('；')}</div>` : ''}
     ${md.skipped.length ? `<div class="hint">这些字段这里不处理，已忽略：${md.skipped.map(esc).join('、')}</div>` : ''}
@@ -4091,7 +4107,7 @@ function mdJobs(rows, cid) {
       job.chain = { id: cid, index: k, total: rows.length, n: b.n, merge: !!MDM.merge, last: k === rows.length - 1, pack: true, cont: !!p.cont, cont_any: anyCont };
       return job;
     }
-    const [job] = buildJobs({ prompt: b.prompt.trim() || '原片直出', pics: b.pics, video: (b.video || b.pass) ? { s: p.cont ? Math.max(0, p.vs - CHAIN_TAIL / FPS) : p.vs, e: p.ve } : null, len: p.len + (p.cont ? CHAIN_TAIL / FPS : 0), audio: b.audio, win: p.win, winFrames: p.winFrames, winOverlap: p.winOverlap, first: b.first, pass: b.pass, blur: p.blur });
+    const [job] = buildJobs({ prompt: b.prompt.trim() || '原片直出', pics: b.pics, video: p.video ? { s: p.cont ? Math.max(0, p.vs - CHAIN_TAIL / FPS) : p.vs, e: p.ve } : null, len: p.len + (p.cont ? CHAIN_TAIL / FPS : 0), audio: b.audio, win: p.win, winFrames: p.winFrames, winOverlap: p.winOverlap, first: b.first, pass: b.pass, blur: p.blur });
     job.chain = { id: cid, index: k, total: rows.length, n: b.n, merge: !!MDM.merge, last: k === rows.length - 1, cont: !!p.cont, cont_any: anyCont };
     if (b.pass) job.copy = true;
     return job;
@@ -4386,6 +4402,8 @@ document.addEventListener('click', e => {
   if (e.target.id === 'mdMerge') { MDM.merge = e.target.checked; return; }
   if (e.target.closest('.mds-m')) return;
   if (e.target.closest('[data-mdx]')) return mdExit();
+  const nv = e.target.closest('[data-mdnov]');
+  if (nv) { MDM.noVideo = nv.dataset.mdnov === '1'; return renderMdStrip(); }
   if (e.target.closest('[data-mdwb]')) return packWriteBack();
   // 点分镜块上任意位置：勾选 / 取消勾选，同时在下面显示这一块的提示词
   const c = e.target.closest('[data-mdi]');
