@@ -43,9 +43,9 @@ jobs:
       - name: Download the successful custom Tela engine build
         uses: actions/download-artifact@v4
         with:
-          name: tela-0.6.3-h3-studio-3.2-windows-x64
+          name: tela-0.6.3-h3-studio-3.1-windows-x64
           repository: Narutojoy/H3-tela-Studio
-          run-id: 53075390921
+          run-id: 52911713343
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}\engine-artifact
 
@@ -53,7 +53,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $inner = "$env:RUNNER_TEMP\engine-artifact\tela-h3-3.2-win-x64.zip"
+          $inner = "$env:RUNNER_TEMP\engine-artifact\tela-h3-3.1-win-x64.zip"
           if (-not (Test-Path $inner)) { throw "Nested engine ZIP missing: $inner" }
           Expand-Archive -LiteralPath $inner -DestinationPath "$env:RUNNER_TEMP\engine" -Force
           if (-not (Test-Path "$env:RUNNER_TEMP\engine\bin\tela.exe")) { throw "tela.exe missing" }
