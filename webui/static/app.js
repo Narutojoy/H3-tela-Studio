@@ -2113,7 +2113,7 @@ async function extendBox(h) {
       <div class="row"><div class="f" style="flex:1"><div class="lb">声音</div>${segHtml('sound', [['generate', '生成'], ['none', '无声']], 'generate')}</div>
       <div class="f" style="flex:1.4"><div class="lb">&nbsp;</div><label class="chk"><input type="checkbox" name="audio" ${hasAudio ? 'checked' : 'disabled'}> 接上原片结尾的声音${hasAudio ? '' : '（原片没有声音）'}</label>
       ${pics ? `<label class="chk"><input type="checkbox" name="pics" checked> 沿用原来的 ${pics} 张人物图</label>` : ''}</div></div>
-      <div class="hint">接续越长衔接越稳，但新内容占的比例小一些。画面大小跟原片一样；主模型、LoRA、采样设置都沿用这一条的。</div>` });
+      <div class="hint">接续越长衔接越稳，但新内容占的比例小一些。画面大小跟原片一样；主模型、LoRA、采样设置都沿用这一条的。续写与 latent 二采不能同时运行，本次会自动关闭 latent 放大；续写完成后可在历史记录里单独点「放大」。</div>` });
   if (!v) return;
   const r = await api('/api/extend', { id: h.id, params: { prompt: v.prompt, sec: +v.sec || 5, tail: +v.tail || 39, sound: v.sound || 'generate', audio: !!v.audio, pics: v.pics !== false } });
   toast(r.ok ? '续写已排进队列，接好的整条会作为新的一条出现在历史里' : (r.error || '没排上'), r.ok ? 'ok' : 'err', 4800); if (r.ok) poll();
