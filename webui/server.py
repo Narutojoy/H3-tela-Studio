@@ -1202,7 +1202,7 @@ def shadow_dir(root=None):
 
 
 def _drop_old_shadows(m):
-    r"""2.3 及以前的影子目录建在 模型目录\\_h3tela_shadow\\<编号> 里，换一次设置多一个。只删链接，原模型不动。"""
+    r"""2.3 及以前的影子目录建在 模型目录\_h3tela_shadow\<编号> 里，换一次设置多一个。只删链接，原模型不动。"""
     old = m / "_h3tela_shadow"
     if old.is_dir() and not _is_dir_link(old):
         left = _remove_links(old)
